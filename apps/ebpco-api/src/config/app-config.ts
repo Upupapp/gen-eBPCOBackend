@@ -299,6 +299,14 @@ const schema = z
      * production, where every account the role requires it of keeps it.
      */
     MFA_EXEMPT_TEST_ACCOUNTS: boolFromEnv(false),
+    /**
+     * Named accounts sign-in stops asking for an authenticator code, super
+     * admins included: comma-separated emails. The owner's temporary
+     * switch-off for the testing period (6 Oct 2026); empty by default and
+     * refused in production. Remove the line and restart to restore the code.
+     */
+    MFA_EXEMPT_ACCOUNTS: z.string().optional().transform((v) =>
+      (v ?? '').split(',').map((email) => email.trim().toLowerCase()).filter((email) => email.length > 0)),
 
     /**
      * Where the admin portal is reachable, for building a link a browser can
@@ -438,6 +446,14 @@ const schema = z
         code: z.ZodIssueCode.custom,
         path: ['MFA_EXEMPT_TEST_ACCOUNTS'],
         message: 'must be false in production — every account whose role requires a second factor keeps it',
+      });
+    }
+
+    if (config.EBPCO_ENVIRONMENT === 'production' && config.MFA_EXEMPT_ACCOUNTS.length > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['MFA_EXEMPT_ACCOUNTS'],
+        message: 'must be empty in production — every account whose role requires a second factor keeps it',
       });
     }
 

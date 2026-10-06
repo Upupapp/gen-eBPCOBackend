@@ -44,6 +44,13 @@ async function main(): Promise<void> {
     });
   }
 
+  if (config.MFA_EXEMPT_ACCOUNTS.length > 0) {
+    logger.warn('named accounts sign in without an authenticator code', {
+      accounts: config.MFA_EXEMPT_ACCOUNTS.join(', '),
+      consequence: 'those accounts are protected by their password alone',
+    });
+  }
+
   if (config.EBPCO_ENVIRONMENT !== 'development') {
     logger.warn('uploads are scanned by a stub, not by a malware scanner', {
       malwareScanner: 'local-signature-stub',

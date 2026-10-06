@@ -246,7 +246,8 @@ import { ErasureService } from '../compliance/application/erasure.service';
         (action, cause) => logger.error('audit entry could not be written', {
           action, reason: cause instanceof Error ? cause.message : String(cause),
         }),
-        (account) => config.MFA_EXEMPT_TEST_ACCOUNTS && mfaExemptTestAccount(account),
+        (account) => (config.MFA_EXEMPT_TEST_ACCOUNTS && mfaExemptTestAccount(account))
+          || config.MFA_EXEMPT_ACCOUNTS.includes(account.email.trim().toLowerCase()),
       ),
     },
 
