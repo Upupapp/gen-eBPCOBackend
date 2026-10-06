@@ -34,6 +34,12 @@ export interface ArchivedItem {
   readonly reason: string | null;
   /** Whether the officer asking may restore it. */
   readonly canRestore: boolean;
+  /**
+   * A citizen account erased on request (RA 10173 §16(e)). Listed so the
+   * Archive accounts for every account that left, but never restorable: its
+   * sign-in and contact details are gone. See ErasureService.
+   */
+  readonly erased: boolean;
 }
 
 export type ArchiveOutcome =
@@ -103,6 +109,7 @@ export class ArchiveService {
     );
     for (const row of applications.rows) {
       items.push({
+        erased: false,
         kind: 'application', id: row.id, title: row.reference_number,
         subtitle: [row.permit_type, row.applicant, row.lifecycle_status].filter(Boolean).join(' · '),
         archivedAt: when(row.archived_at), archivedBy: row.by_name, reason: row.archive_remarks,
@@ -127,11 +134,59 @@ export class ArchiveService {
     for (const row of accounts.rows) {
       const staff = row.kind === 'staff';
       items.push({
+        erased: false,
         kind: staff ? 'staff' : 'citizen', id: row.id,
         title: (staff ? row.full_name : row.citizen)?.trim() || row.email,
         subtitle: staff ? [row.email, ...(row.roles ?? [])].join(' · ') : row.email,
         archivedAt: when(row.removed_at), archivedBy: row.by_name, reason: row.removed_reason,
         canRestore: may.get(staff ? 'staff' : 'citizen')!,
+      });
+    }
+
+    // Citizen accounts erased on request. Owner request 2026-10-06: they showed
+    // as "Erased" in Citizens and nowhere in the Archive. Who asked comes from
+    // the audit trail: a staff-initiated erasure is logged first as
+    // `citizen.erasure.requested` with the officer, reason and reference;
+    // "Delete my account" logs only `account.erased`, with no actor.
+    const erasedAccounts = await this.db.query<{
+      id: string; citizen: string | null; erased_at: Date | null;
+      by_name: string | null; reason: string | null; reference: string | null; logged: boolean;
+    }>(
+      `select a.id, a.erased_at,
+              trim(concat_ws(' ', ap.first_name, ap.last_name)) as citizen,
+              req.by_name, req.reason, req.reference,
+              exists (select 1 from audit_events e
+                       where e.action = 'account.erased' and e.subject_id = a.id::text) as logged
+         from accounts a
+         left join applicants ap on ap.account_id = a.id
+         left join lateral (
+           select coalesce(nullif(trim(s.full_name), ''), s.email) as by_name,
+                  e.after_state ->> 'reason' as reason,
+                  e.after_state ->> 'requestReference' as reference
+             from audit_events e
+             left join accounts s on s.id = e.actor_account_id
+            where e.action = 'citizen.erasure.requested' and e.subject_id = a.id::text
+            order by e.sequence desc
+            limit 1
+         ) req on true
+        where a.kind = 'applicant' and a.erased_at is not null
+        order by a.erased_at desc`,
+    );
+    for (const row of erasedAccounts.rows) {
+      const byStaff = row.by_name !== null;
+      items.push({
+        erased: true,
+        kind: 'citizen', id: row.id,
+        title: row.citizen?.trim() || 'Erased citizen account',
+        subtitle: 'Erased account — sign-in and contact details removed',
+        archivedAt: when(row.erased_at),
+        archivedBy: byStaff ? row.by_name : row.logged ? 'The citizen' : null,
+        reason: byStaff
+          ? [row.reason, row.reference ? `Request ${row.reference}` : null].filter(Boolean).join(' · ')
+          : row.logged
+            ? 'Deleted their own account.'
+            : 'Erased at the citizen’s request.',
+        canRestore: false,
       });
     }
 
@@ -148,6 +203,7 @@ export class ArchiveService {
     );
     for (const row of businesses.rows) {
       items.push({
+        erased: false,
         kind: 'business', id: row.id, title: row.name,
         subtitle: [row.registration_number, row.owner].filter(Boolean).join(' · '),
         archivedAt: when(row.archived_at), archivedBy: row.by_name, reason: row.archive_reason,
@@ -166,6 +222,7 @@ export class ArchiveService {
     );
     for (const row of requirements.rows) {
       items.push({
+        erased: false,
         kind: 'requirement', id: row.id, title: row.label,
         subtitle: `Checklist: ${row.permit_type}${row.application_action ? ` (${row.application_action})` : ''}`,
         archivedAt: when(row.archived_at), archivedBy: row.by_name, reason: null,
@@ -181,6 +238,7 @@ export class ArchiveService {
     );
     for (const row of permitTypes.rows) {
       items.push({
+        erased: false,
         kind: 'permit-type', id: row.permit_type, title: row.permit_type,
         subtitle: 'Permit type — no longer offered for filing',
         archivedAt: when(row.retired_at), archivedBy: row.by_name,

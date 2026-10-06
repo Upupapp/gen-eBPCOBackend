@@ -12,6 +12,7 @@ import { StructuredLogger } from '../src/common/logging/logger';
 import { TokenService } from '../src/modules/identity/application/token.service';
 import { scopesFor, StaffRole } from '../src/modules/identity/domain/account';
 import { LifecycleStatus } from '../src/modules/applications/domain/lifecycle';
+import { ErasureService } from '../src/modules/compliance/application/erasure.service';
 
 /**
  * A lead and members for every office, and archive -- never delete -- for
@@ -277,6 +278,37 @@ describe('archive, never delete', () => {
     expect((await send('POST', `/staff/archive/business/${business}/restore`, records)).statusCode).toBe(200);
     const again = (await send('GET', '/staff/businesses', records)).json<{ data: { id: string }[] }>();
     expect(again.data.map((b) => b.id)).toContain(business);
+  });
+
+  // Owner request 2026-10-06: erased accounts showed "Erased" in Citizens and
+  // nowhere in the Archive. They are listed now, and can never be restored.
+  it('lists a citizen erased by an officer, with who asked and why, and never restores it', async () => {
+    const erased = await send('POST', `/staff/citizens/${CITIZEN}/erasure`, superAdmin, {
+      reason: 'Written request from the citizen', requestReference: 'DPO-2026-014',
+    });
+    expect(erased.statusCode).toBe(202);
+
+    const listed = (await send('GET', '/staff/archive', superAdmin)).json<{ data: Record<string, unknown>[] }>();
+    const item = listed.data.find((i) => i['id'] === CITIZEN);
+    expect(item).toEqual(expect.objectContaining({
+      kind: 'citizen', erased: true, canRestore: false, title: 'Maria Santos',
+      archivedBy: 'Paul Admin', reason: 'Written request from the citizen · Request DPO-2026-014',
+    }));
+    expect(item?.['archivedAt']).toEqual(expect.any(String));
+    // Every other item says it is not an erasure.
+    expect(listed.data.filter((i) => i['id'] !== CITIZEN).every((i) => i['erased'] === false)).toBe(true);
+
+    const restore = await send('POST', `/staff/archive/citizen/${CITIZEN}/restore`, superAdmin);
+    expect(restore.statusCode).toBeGreaterThanOrEqual(400);
+  });
+
+  it('lists a citizen who deleted their own account as erased by the citizen', async () => {
+    const result = await app.get(ErasureService).erase(CITIZEN);
+    expect(result.ok).toBe(true);
+    const listed = (await send('GET', '/staff/archive', superAdmin)).json<{ data: Record<string, unknown>[] }>();
+    expect(listed.data).toContainEqual(expect.objectContaining({
+      id: CITIZEN, erased: true, canRestore: false, archivedBy: 'The citizen', reason: 'Deleted their own account.',
+    }));
   });
 
   it('will not archive a citizen with an application still being processed', async () => {
