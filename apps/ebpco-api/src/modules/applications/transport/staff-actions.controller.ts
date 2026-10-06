@@ -247,6 +247,23 @@ export class StaffActionsController {
         applicationId, refusal: 'refusal' in moved ? moved.refusal : 'reused',
       });
     }
+    // Passing the Initial stage while the application is still at Document
+    // Verification also sends it to evaluation. It used to stay there until the
+    // officer found Action > Send to Evaluation as well, so it looked stuck, and
+    // the Zoning list showed it with the Initial Evaluator as Assigned To
+    // (found in the 6 Oct 2026 live test). The move keeps its own rule and
+    // preconditions; if refused, the pass still stands and Send to Evaluation
+    // remains, which will say why.
+    if (input.result === 'Passed' && input.stage === 'Initial') {
+      const before = await this.lifecycle.snapshot(applicationId);
+      if (before?.status === 'Document Verification') {
+        const moved = await this.lifecycle.transition({ applicationId, caller, to: 'Under Evaluation' });
+        if (moved.ok) status = moved.status;
+        else this.logger.warn('Initial stage passed but the application did not move to Under Evaluation', {
+          applicationId, refusal: 'refusal' in moved ? moved.refusal : 'reused',
+        });
+      }
+    }
     // `complete` is returned so the portal knows whether the application can now
     // be assessed, without a second request that would race the first.
     return {

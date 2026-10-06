@@ -246,6 +246,55 @@ describe('recording an evaluation', () => {
     expect(results).toEqual([false, false, false, false, true]);
   });
 
+  // Found in the 6 Oct 2026 live test: Advance Stage recorded "Initial — Passed"
+  // but the application stayed at Document Verification until the officer also
+  // used Action > Send to Evaluation, and the Zoning list named the Initial
+  // Evaluator as Assigned To meanwhile.
+  it('passing the Initial stage at Document Verification sends the application to evaluation', async () => {
+    const id = await file('BP-INIT-1', 'Document Verification');
+    await db.query(
+      `insert into documents (id, application_id, uploaded_by, label, file_name, content_type, byte_size,
+                              sha256, storage_key, status, scan_cleared)
+       values ($1,$2,$3,'Valid Government-Issued ID of Applicant/Owner','id.png','image/png',1024,repeat('d',64),$4,'Approved',true)`,
+      [randomUUID(), id, APPLICANT_ACCOUNT, `key-${randomUUID()}`]);
+
+    const response = await post(`/staff/applications/${id}/evaluations`,
+      await staffToken('evaluator'), { stage: 'Initial', result: 'Passed' });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json<{ status: string }>().status).toBe('Under Evaluation');
+    const row = await db.query<{ lifecycle_status: string }>('select lifecycle_status from applications where id = $1', [id]);
+    expect(row.rows[0]?.lifecycle_status).toBe('Under Evaluation');
+  });
+
+  it('keeps the Initial pass when the move to evaluation is refused, and stays put', async () => {
+    // No valid ID on file: Document Verification -> Under Evaluation is refused
+    // by its own precondition. The stage result still stands; Send to
+    // Evaluation remains for the officer, and says why.
+    const id = await file('BP-INIT-2', 'Document Verification');
+
+    const response = await post(`/staff/applications/${id}/evaluations`,
+      await staffToken('evaluator'), { stage: 'Initial', result: 'Passed' });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json<{ status?: string }>().status).toBeUndefined();
+    const row = await db.query<{ lifecycle_status: string }>('select lifecycle_status from applications where id = $1', [id]);
+    expect(row.rows[0]?.lifecycle_status).toBe('Document Verification');
+    const passed = await db.query('select 1 from evaluations where application_id = $1 and stage = $2 and result = $3',
+      [id, 'Initial', 'Passed']);
+    expect(passed.rows.length).toBe(1);
+  });
+
+  it('does not try to move an application already under evaluation', async () => {
+    const id = await file('BP-INIT-3', 'Under Evaluation');
+
+    const response = await post(`/staff/applications/${id}/evaluations`,
+      await staffToken('evaluator'), { stage: 'Initial', result: 'Passed' });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json<{ status?: string }>().status).toBeUndefined();
+  });
+
   it('refuses an adverse result with nothing the applicant can act on', async () => {
     const id = await file('BP-1', 'Under Evaluation');
 
