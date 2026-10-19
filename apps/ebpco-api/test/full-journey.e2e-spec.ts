@@ -166,12 +166,13 @@ describe('a citizen files a permit, and it really reflects in the admin queue an
     const citizen = signIn.json<{ accessToken: string }>().accessToken;
 
     // A real upload, scanned by the real (stubbed-clean) scanner — not a
-    // raw insert of an already-'Approved' row. The label is the real one
-    // every permit type's requirements-catalog.ts actually uses; nothing
+    // raw insert of an already-'Approved' row. Code and label are the
+    // checklist's own (066), as the portals' wizard sends them; nothing
     // matches on the substring 'identity'.
     const uploaded = await post('/documents', citizen, {
       fileName: 'valid-id.pdf',
-      label: 'Valid Government-Issued ID of Applicant/Owner',
+      label: 'Valid ID of Applicant and Owner of Lot',
+      requirementCode: 'valid-id',
       contentBase64: PDF.toString('base64'),
     });
     expect(uploaded.statusCode).toBe(201);

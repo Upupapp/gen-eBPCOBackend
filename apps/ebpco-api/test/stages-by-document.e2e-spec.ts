@@ -158,21 +158,60 @@ describe('which stages each permit goes through', () => {
     }
   });
 
-  it('skips Fire Safety for the permits the BFP has nothing to check on', async () => {
-    for (const permit of [
-      'Fencing Permit', 'Sign Permit', 'Demolition Permit', 'Excavation Permit', 'Electrical Permit',
-      'Architectural Permit', 'Civil / Structural Permit', 'Mechanical Permit', 'Plumbing Permit',
-      'Sanitary Permit', 'Electronics Permit', 'Interior Design Permit',
-    ]) {
+  it('routes each permit type only through the offices its sources name (066)', async () => {
+    // Zoning where the sources require a zoning clearance (Sorsogon City's
+    // charter: fences and signs); never for the ancillary permits, which go
+    // with a building permit (IRR 301.2.a, 303.1.d), nor for demolition or
+    // excavation. Fire Safety for none of these.
+    const OBO_ONLY = ['Initial', 'OBO', 'Final Approval'];
+    const routes: Record<string, readonly string[]> = {
+      'Fencing Permit': ['Initial', 'Zoning', 'OBO', 'Final Approval'],
+      'Sign Permit': ['Initial', 'Zoning', 'OBO', 'Final Approval'],
+      'Demolition Permit': OBO_ONLY,
+      'Excavation Permit': OBO_ONLY,
+      'Architectural Permit': OBO_ONLY,
+      'Civil / Structural Permit': OBO_ONLY,
+      'Electrical Permit': OBO_ONLY,
+      'Mechanical Permit': OBO_ONLY,
+      'Sanitary Permit': OBO_ONLY,
+      'Plumbing Permit': OBO_ONLY,
+      'Electronics Permit': OBO_ONLY,
+      'Interior Design Permit': OBO_ONLY,
+    };
+    for (const [permit, stages] of Object.entries(routes)) {
       expect({ permit, stages: stagesForChecklist(await requirements.forPermitType(permit, 'New')) })
-        .toEqual({ permit, stages: ['Initial', 'Zoning', 'OBO', 'Final Approval'] });
+        .toEqual({ permit, stages });
     }
   });
 
-  it('sends a Certificate of Occupancy to Fire Safety for the FSIC', async () => {
+  it('sends a renovation or addition to Fire Safety but not Zoning (IRR 303.1.d)', async () => {
+    for (const action of ['Renewal', 'Amendment'] as const) {
+      expect({ action, stages: stagesForChecklist(await requirements.forPermitType('Building Permit', action)) })
+        .toEqual({ action, stages: ['Initial', 'Fire Safety', 'OBO', 'Final Approval'] });
+    }
+  });
+
+  it('sends a Certificate of Occupancy to the BFP and the OBO, not to Zoning', async () => {
     const checklist = await requirements.forPermitType('Certificate of Occupancy', 'New');
-    expect(checklist.find((document) => document.code === 'coo-fsic')?.stage).toBe('Fire Safety');
-    expect(stagesForChecklist(checklist)).toEqual(['Initial', 'Zoning', 'Fire Safety', 'OBO', 'Final Approval']);
+    expect(checklist.find((document) => document.code === 'coo-fsccr')?.stage).toBe('Fire Safety');
+    expect(stagesForChecklist(checklist)).toEqual(['Initial', 'Fire Safety', 'OBO', 'Final Approval']);
+  });
+
+  it('keeps exactly one valid ID on every checklist, the document Send to Evaluation needs', async () => {
+    // lifecycle.service.ts: Document Verification -> Under Evaluation requires
+    // an approved document whose label matches '%valid%id%'. A checklist
+    // without one strands every application; a second match (a licence
+    // labelled "Valid ... ID") would let a licence stand in for the ID.
+    const { rows: types } = await db.query<{ permit_type: string }>(
+      'select permit_type from permit_types where retired_at is null order by permit_type');
+    for (const { permit_type: permit } of types) {
+      for (const action of ['New', 'Renewal', 'Amendment'] as const) {
+        const matches = (await requirements.forPermitType(permit, action))
+          .filter((document) => /valid.*id/i.test(document.label));
+        expect({ permit, action, matches: matches.map((document) => ({ label: document.label, required: document.required })) })
+          .toEqual({ permit, action, matches: [{ label: 'Valid ID of Applicant and Owner of Lot', required: true }] });
+      }
+    }
   });
 
   it('keeps a Zoning / Locational Clearance with the MPDO: no Fire Safety, no OBO', async () => {
