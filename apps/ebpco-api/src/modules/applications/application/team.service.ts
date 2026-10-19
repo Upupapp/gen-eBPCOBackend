@@ -67,9 +67,9 @@ export class TeamService {
 
     // Where every live application stands: which team's step it is at.
     const live = await this.db.query<{
-      id: string; lifecycle_status: LifecycleStatus; required_documents: unknown; passed: string[] | null;
+      id: string; lifecycle_status: LifecycleStatus; permit_type: string; required_documents: unknown; passed: string[] | null;
     }>(
-      `select a.id, a.lifecycle_status, a.required_documents,
+      `select a.id, a.lifecycle_status, a.permit_type, a.required_documents,
               array(select e.stage from evaluations e where e.application_id = a.id and e.result = 'Passed') as passed
          from applications a
          join lifecycle_statuses ls on ls.status = a.lifecycle_status
@@ -80,7 +80,7 @@ export class TeamService {
       const passed = new Set((row.passed ?? []).filter(isEvaluationStage));
       const next = stagesForChecklist(row.required_documents).find((stage) => !passed.has(stage)) ?? null;
       const step = stepFor(row.lifecycle_status, next);
-      const team = teamForStep(step.scope, step.stage);
+      const team = teamForStep(step.scope, step.stage, row.permit_type);
       if (team !== null) atTeam.set(row.id, team);
     }
     const assignments = await this.db.query<{ application_id: string; team: TeamKey; assigned_to: string }>(

@@ -3,6 +3,8 @@ import { StaffRole } from '../../identity/domain/account';
 import { LifecycleStatus, TransitionRule } from '../../applications/domain/lifecycle';
 import { StaffNotice, awaitingYou } from '../domain/staff-catalog';
 import { recipientsFor, recipientsWhenApplicantStalls } from '../domain/staff-recipients';
+import { ISSUING_SCOPE } from '../../applications/domain/issuing-office';
+import { ZONING_CLEARANCE } from '../../applications/domain/teams';
 
 /**
  * Writing to an officer's worklist. TAB 14, owner decision D-7.
@@ -58,17 +60,27 @@ export class StaffNotificationService {
     rules: readonly TransitionRule[];
     /** The officer who made the move: never told about their own act. */
     actingAccountId: string | null;
+    /** The application's permit type: a zoning clearance's issuing steps are its Zoning officers'. */
+    permitType?: string;
   }): Promise<number> {
     const { tx, applicationId, reference, status, rules, actingAccountId } = options;
 
-    const decision = recipientsFor(status, rules);
-    if (decision.roles.length === 0) return 0;
+    const routed = recipientsFor(status, rules);
+    // A zoning clearance is issued by the Zoning team, not the Building
+    // Official (issuing-office.ts): its approve-and-generate steps are told to
+    // the evaluators who decide its Zoning stage instead.
+    const zoningIssues = options.permitType === ZONING_CLEARANCE && routed.awaiting?.requires === ISSUING_SCOPE;
+    const decision = zoningIssues
+      ? { ...routed, roles: routed.roles.filter((role) => role !== 'building-official') }
+      : routed;
+    if (decision.roles.length === 0 && !zoningIssues) return 0;
 
     const notice = awaitingYou(reference, status, applicationId);
     let written = 0;
     for (const role of decision.roles) {
       written += await this.writeTo(tx, role, notice, applicationId, actingAccountId);
     }
+    if (zoningIssues) written += await this.writeTo(tx, 'evaluator', notice, applicationId, actingAccountId, 'Zoning');
 
     // Zero is not automatically wrong -- the only holder may be the officer who
     // just made the move, and not telling them is deliberate. It is wrong when
@@ -158,9 +170,10 @@ export class StaffNotificationService {
     return held.rows.length > 0;
   }
 
+  /** `stage`: only the holders of `role` who decide that evaluation stage. */
   private async writeTo(
     tx: SqlClient, role: StaffRole, notice: StaffNotice,
-    applicationId: string | null, exceptAccountId: string | null,
+    applicationId: string | null, exceptAccountId: string | null, stage: string | null = null,
   ): Promise<number> {
     const result = await tx.query<{ id: string }>(
       `insert into staff_notifications
@@ -175,6 +188,8 @@ export class StaffNotificationService {
           -- the count returned here is what makes that visible.
           and a.disabled_at is null
           and ($8::uuid is null or a.id <> $8)
+          and ($9::text is null or exists (select 1 from staff_evaluation_stages s
+                                            where s.account_id = a.id and s.stage = $9))
        -- The partial unique index carries the rule: at most one UNREAD notice
        -- per officer per application. A re-arrival the officer has already read
        -- about is news and is written; a second copy of something still sitting
@@ -182,7 +197,7 @@ export class StaffNotificationService {
        on conflict do nothing
        returning id`,
       [notice.type, applicationId, role, notice.title, notice.body, notice.deepLink,
-       role, exceptAccountId],
+       role, exceptAccountId, stage],
     );
     return result.rows.length;
   }

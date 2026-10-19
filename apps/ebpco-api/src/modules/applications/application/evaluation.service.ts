@@ -5,6 +5,8 @@ import { Caller } from '../domain/application';
 import {
   EvaluationStage, describeHeld, evaluationStagesOf, holdsStage, stagesForChecklist,
 } from '../domain/evaluation-stages';
+import { stagesForPermit } from '../domain/issuing-office';
+import { ZONING_CLEARANCE } from '../domain/teams';
 import { visibleStatusesFor } from '../domain/visibility';
 import { LifecycleStatus } from '../domain/lifecycle';
 import { ASSIGNMENTS_COLUMN, Assignments, Responsibility, responsibilityFor, rosterOf } from './responsibility';
@@ -361,12 +363,16 @@ export class EvaluationService {
       // Safety stage is the BFP's, Zoning the MPDO's, and an evaluator decides
       // only the stages assigned to them. Checked before the ordering rule, so
       // an officer holding none of this is told that, not which stage is next.
-      const held = await evaluationStagesOf(tx, evaluator.accountId);
+      // A zoning clearance's Final Approval is its Zoning officers' (issuing-office.ts).
+      const held = stagesForPermit(await evaluationStagesOf(tx, evaluator.accountId), row.permit_type);
       if (!holdsStage(held, stage)) {
         return {
           ok: false,
           reason: 'not-your-stage',
-          detail: `The ${stage} stage is not assigned to your account. ${describeHeld(held)}`,
+          detail: stage === 'Final Approval' && row.permit_type === ZONING_CLEARANCE
+            ? 'A Zoning / Locational Clearance is issued by the Zoning Administrator: its Final Approval '
+              + 'is decided by the Zoning team, not the Building Official.'
+            : `The ${stage} stage is not assigned to your account. ${describeHeld(held)}`,
         };
       }
 

@@ -9,6 +9,7 @@ import { Refusal } from '../domain/lifecycle-errors';
 import { loadTransitions } from '../domain/transition-repository';
 import { StaffNotificationService } from '../../notifications/application/staff-notification.service';
 import { evaluationStagesOf, holdsStage, nextStageOf } from '../domain/evaluation-stages';
+import { scopesForPermit, stagesForPermit } from '../domain/issuing-office';
 import { DRAFT_REFERENCE_PREFIX } from '../domain/references';
 
 /**
@@ -281,6 +282,15 @@ export class LifecycleService {
 
       const rules = await loadTransitions(tx);
 
+      // THE ISSUING OFFICE (issuing-office.ts): a zoning clearance's issuing
+      // moves are the Zoning team's, so `staff:approve` and the Final Approval
+      // stage are judged as they apply to this permit type -- held by its
+      // Zoning officers, not by the Building Official.
+      const heldStages = caller.kind === 'staff' ? await evaluationStagesOf(tx, caller.accountId) : [];
+      const actor: Caller = caller.kind === 'staff'
+        ? { ...caller, scopes: scopesForPermit(caller.scopes, heldStages, snapshot.permitType) }
+        : caller;
+
       // THE STAGE ASSIGNMENT, on the write path (migration 057). A move that
       // needs `staff:evaluate` belongs to whoever holds the stage the
       // application is on: out of Document Verification, the Initial
@@ -293,7 +303,7 @@ export class LifecycleService {
         const stage = snapshot.status === 'Document Verification'
           ? 'Initial'
           : snapshot.status === 'Under Evaluation' ? await nextStageOf(tx, applicationId) : null;
-        if (stage !== null && !holdsStage(await evaluationStagesOf(tx, caller.accountId), stage)) {
+        if (stage !== null && !holdsStage(stagesForPermit(heldStages, snapshot.permitType), stage)) {
           return {
             ok: false,
             refusal: {
@@ -311,7 +321,7 @@ export class LifecycleService {
       const decision = decide({
         rules,
         snapshot,
-        caller,
+        caller: actor,
         to,
         now: this.clock(),
         ...(expectedVersion === undefined ? {} : { expectedVersion }),
@@ -391,6 +401,7 @@ export class LifecycleService {
           // Never told about their own act. An officer who has just moved an
           // application knows where it is.
           actingAccountId: caller.accountId,
+          permitType: snapshot.permitType,
         });
       }
 

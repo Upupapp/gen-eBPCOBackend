@@ -1,7 +1,8 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../domain/application';
-import { EvaluationStage, isEvaluationStage, stagesForChecklist } from '../domain/evaluation-stages';
+import { EvaluationStage, evaluationStagesOf, isEvaluationStage, stagesForChecklist } from '../domain/evaluation-stages';
+import { ISSUING_SCOPE, scopesForPermit } from '../domain/issuing-office';
 import { LifecycleStatus } from '../domain/lifecycle';
 import { STEP_TEAMS, TeamKey, teamByKey, teamForStep, teamsOf } from '../domain/teams';
 import { Step, stepFor } from './responsibility';
@@ -97,10 +98,10 @@ export async function officerOf(db: SqlClient, accountId: string): Promise<Offic
 export async function placementOf(db: SqlClient, applicationId: string): Promise<Placement | null> {
   if (!/^[0-9a-fA-F-]{36}$/.test(applicationId)) return null;
   const { rows } = await db.query<{
-    id: string; reference_number: string; lifecycle_status: LifecycleStatus;
+    id: string; reference_number: string; lifecycle_status: LifecycleStatus; permit_type: string;
     required_documents: unknown; passed: string[] | null;
   }>(
-    `select a.id, a.reference_number, a.lifecycle_status, a.required_documents,
+    `select a.id, a.reference_number, a.lifecycle_status, a.permit_type, a.required_documents,
             array(select e.stage from evaluations e where e.application_id = a.id and e.result = 'Passed') as passed
        from applications a where a.id = $1`,
     [applicationId],
@@ -116,7 +117,7 @@ export async function placementOf(db: SqlClient, applicationId: string): Promise
     status: row.lifecycle_status,
     nextStage,
     step,
-    team: teamForStep(step.scope, step.stage),
+    team: teamForStep(step.scope, step.stage, row.permit_type),
   };
 }
 
@@ -168,6 +169,23 @@ export class StepGuard {
     private readonly clock: () => Date = () => new Date(),
     private readonly audit: AuditService = new AuditService(db, clock),
   ) {}
+
+  /**
+   * Whether `caller` holds `staff:approve` for THIS application: for a zoning
+   * clearance that is its Zoning officers, not the Building Official
+   * (issuing-office.ts). For the routes that issue, where the scope cannot be
+   * required of the token because who holds it depends on the permit type.
+   */
+  async mayIssue(caller: Caller, applicationId: string): Promise<boolean> {
+    if (caller.kind !== 'staff') return false;
+    const { rows } = await this.db.query<{ permit_type: string }>(
+      `select permit_type from applications where id = $1`, [applicationId],
+    );
+    const permitType = rows[0]?.permit_type;
+    if (permitType === undefined) return caller.scopes.includes(ISSUING_SCOPE);
+    const held = await evaluationStagesOf(this.db, caller.accountId);
+    return scopesForPermit(caller.scopes, held, permitType).includes(ISSUING_SCOPE);
+  }
 
   /**
    * Whether `caller` may work on the application now. On yes, an unassigned

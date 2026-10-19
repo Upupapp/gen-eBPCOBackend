@@ -74,12 +74,33 @@ const ROLE_TEAM: Readonly<Record<string, TeamKey>> = {
   administrator: 'administration',
 };
 
+/** The one permit type the Building Official does not issue (see `issuingTeamFor`). */
+export const ZONING_CLEARANCE = 'Zoning / Locational Clearance';
+
+/**
+ * Who issues a permit type (owner ruling, 2026-10-19): the Building Official
+ * issues every permit this office handles except the Zoning / Locational
+ * Clearance, which the zoning office issues (JMC 2018-01 Sec. 6.1.7; Castilla's
+ * MPDO form FM-MPD-12 is addressed to the Zoning Administrator). So for a
+ * zoning clearance the issuing steps -- the Final Approval stage, approving,
+ * returning or rejecting it, generating the clearance, restoring a rejected
+ * one -- are the Zoning team's. See issuing-office.ts for the authority.
+ */
+export function issuingTeamFor(permitType: string | null | undefined): TeamKey {
+  return permitType === ZONING_CLEARANCE ? 'zoning' : 'building-official';
+}
+
 /**
  * The team a lifecycle step belongs to: the stage's office for an evaluation,
- * otherwise the office holding the step's scope. Null for a step no team owns
- * (the applicant's, or a closed application).
+ * otherwise the office holding the step's scope -- except the issuing steps
+ * (the Final Approval stage and `staff:approve`), which belong to the team that
+ * issues `permitType`. Null for a step no team owns (the applicant's, or a
+ * closed application).
  */
-export function teamForStep(scope: string | null, stage: EvaluationStage | null): TeamKey | null {
+export function teamForStep(
+  scope: string | null, stage: EvaluationStage | null, permitType?: string | null,
+): TeamKey | null {
+  if (stage === 'Final Approval' || (stage === null && scope === 'staff:approve')) return issuingTeamFor(permitType);
   if (stage !== null) return STAGE_TEAM[stage];
   if (scope === null) return null;
   return SCOPE_TEAM[scope] ?? null;

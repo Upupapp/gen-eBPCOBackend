@@ -164,18 +164,27 @@ export function responsibilityFor(
       step: step.step, holder: null, stage: null, awaitingApplicant: false, officers: [], team: null, assignee: null,
     };
   }
-  const team = teamForStep(step.scope, step.stage);
+  const team = teamForStep(step.scope, step.stage, permitType);
   const scope = step.scope;
+  // An issuing step of a permit the Building Official does not issue (a
+  // zoning clearance: issuing-office.ts) is held by that office's evaluators,
+  // not by whoever holds `staff:approve` or the Final Approval stage.
+  const issuedElsewhere = team !== null && team !== 'building-official'
+    && (step.stage === 'Final Approval' || (step.stage === null && scope === 'staff:approve'));
   const officers = roster
-    .filter((officer) => officer.roles.some((role) => role !== 'super-admin' && ROLE_SCOPES[role].includes(scope)))
+    .filter((officer) => issuedElsewhere
+      ? officer.roles.includes('evaluator') && officer.stages.includes('Zoning')
+      : officer.roles.some((role) => role !== 'super-admin' && ROLE_SCOPES[role].includes(scope))
+        && (step.stage === null || officer.stages.includes(step.stage)))
     .filter((officer) => officer.permitTypes.includes(permitType))
-    .filter((officer) => step.stage === null || officer.stages.includes(step.stage))
     .map((officer) => ({ id: officer.id, name: officer.name, lead: officer.lead }))
     // The lead first: "who is this with" reads from the top of the team down.
     .sort((a, b) => Number(b.lead) - Number(a.lead));
   return {
     step: step.step,
-    holder: step.stage === null ? POSITION_FOR_SCOPE[scope] ?? null : POSITION_FOR_STAGE[step.stage],
+    holder: issuedElsewhere
+      ? POSITION_FOR_STAGE.Zoning
+      : step.stage === null ? POSITION_FOR_SCOPE[scope] ?? null : POSITION_FOR_STAGE[step.stage],
     stage: step.stage,
     awaitingApplicant: false,
     officers,
