@@ -289,3 +289,17 @@ describe('the BFP issues its own clearances', () => {
     expect(retiredPermitDetail('Old Permit')).toMatch(/no longer issues/);
   });
 });
+
+describe('Business Permit is not an eBPCO service (065)', () => {
+  it('is retired, keeping its row on record', async () => {
+    const { rows } = await db.query<{ retired: boolean }>(
+      `select retired_at is not null as retired from permit_types where permit_type = 'Business Permit'`);
+    expect(rows).toEqual([{ retired: true }]);
+  });
+
+  it('sends an applicant who tries to file one to the business permits office', () => {
+    const detail = retiredPermitDetail('Business Permit');
+    expect(detail).toMatch(/not issued through eBPCO/);
+    expect(detail).not.toMatch(/no longer issues/);
+  });
+});

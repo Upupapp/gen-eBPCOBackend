@@ -37,11 +37,12 @@ const VOCABULARY = JSON.parse(
 ) as { admin: { commit: string; names: string[] }; portal: { commit: string; names: string[] } };
 
 /**
- * Not one of the office's nineteen construction permits, and deliberately kept.
+ * Not one of the office's nineteen construction permits.
  *
- * The clients' legacy business-permit flow still files against it. Naming it
- * here as the single exception is what stops it being read as drift -- and what
- * makes its removal, if that flow is ever retired, a visible edit.
+ * Kept for an early clients' business-permit flow, then retired by 065 (owner
+ * ruling, 2026-10-19: eBPCO issues no business permits). Retiring keeps the
+ * row, so the stored vocabulary still lists it; naming it here as the single
+ * exception is what stops it being read as drift.
  */
 const NOT_A_CONSTRUCTION_PERMIT = 'Business Permit';
 

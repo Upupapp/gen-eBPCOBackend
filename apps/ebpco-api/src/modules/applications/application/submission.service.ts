@@ -137,6 +137,11 @@ function sameName(a: { firstName: string; lastName: string }, b: { firstName: st
  * FSIC are the BFP's (migration 060): the applicant is told where to get them.
  */
 export function retiredPermitDetail(permitType: string): string {
+  if (permitType === 'Business Permit') {
+    // Retired by 065: eBPCO never issued business permits.
+    return 'Business permits (Mayor\'s permits) are not issued through eBPCO, which handles building permits and '
+      + 'certificates of occupancy. Apply at the Municipal Hall\'s business permits office.';
+  }
   return permitType.includes('(BFP)')
     ? `The ${permitType} is issued by the Bureau of Fire Protection, not the Municipality. Apply online at `
       + 'BFP-FSIS (fsis.e-bfp.com) or at the Castilla Fire Station, then upload it with your Building Permit or '
