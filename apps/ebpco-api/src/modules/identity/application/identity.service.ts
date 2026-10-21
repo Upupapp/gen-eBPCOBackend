@@ -234,6 +234,8 @@ export class IdentityService {
      * accounts with an unverified email exactly as it always has.
      */
     emailPreVerified?: boolean;
+    /** Migration 067: what they will mainly apply for. Never a restriction. */
+    registeredAs?: 'residential' | 'business' | 'both' | null | undefined;
   }): Promise<{ accepted: boolean; rejections: readonly PasswordRejection[] }> {
     // The password is checked before the address is looked up, because a weak
     // password must be reported to the person choosing it -- that is not an
@@ -287,6 +289,10 @@ export class IdentityService {
         sex: input.sex ?? null,
         civilStatus: input.civilStatus ?? null,
         nationality: input.nationality ?? null,
+        // A self-registered account files only once an officer has verified
+        // it (migration 067).
+        registeredAs: input.registeredAs ?? null,
+        awaitsVerification: true,
       });
     }
 

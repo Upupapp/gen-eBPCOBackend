@@ -85,6 +85,14 @@ export interface ApplicantProfile {
   readonly sex: 'Male' | 'Female' | 'Prefer not to say' | null;
   readonly civilStatus: 'Single' | 'Married' | 'Widowed' | 'Separated' | 'Divorced' | null;
   readonly nationality: string | null;
+  /**
+   * Migration 067. Written when the profile is CREATED, never changed by a
+   * later save: what the citizen said they would mainly apply for, and whether
+   * the account waits for an officer to verify it (only a public sign-up does;
+   * every other way an applicant is made -- seeds, the counter -- is verified).
+   */
+  readonly registeredAs?: 'residential' | 'business' | 'both' | null;
+  readonly awaitsVerification?: boolean;
 }
 
 /**

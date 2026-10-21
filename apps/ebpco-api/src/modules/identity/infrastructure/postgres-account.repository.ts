@@ -93,8 +93,9 @@ export class PostgresAccountRepository implements AccountRepository {
           // clearing is PATCH /me's job, which writes the column directly.
           `insert into applicants (id, account_id, first_name, middle_name, last_name,
                                    street, barangay, city, province, postal_code,
-                                   date_of_birth, sex, civil_status, nationality)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                                   date_of_birth, sex, civil_status, nationality,
+                                   registered_as, verification_status)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
            on conflict (account_id) do update set
              first_name    = excluded.first_name,
              middle_name   = coalesce(excluded.middle_name,   applicants.middle_name),
@@ -110,7 +111,10 @@ export class PostgresAccountRepository implements AccountRepository {
              nationality   = coalesce(excluded.nationality,   applicants.nationality)`,
           [randomUUID(), account.id, profile.firstName, profile.middleName, profile.lastName,
            profile.street, profile.barangay, profile.city, profile.province, profile.postalCode,
-           profile.dateOfBirth, profile.sex, profile.civilStatus, profile.nationality],
+           profile.dateOfBirth, profile.sex, profile.civilStatus, profile.nationality,
+           // Migration 067: on the insert only -- the conflict branch above
+           // leaves both alone, so a later save never un-verifies an account.
+           profile.registeredAs ?? null, profile.awaitsVerification === true ? 'unsubmitted' : 'verified'],
         );
       }
 

@@ -155,6 +155,8 @@ export class ErasureService {
     // the end of this method), and reading it in the same `for update` query
     // the transaction already runs is one round trip rather than two.
     let photoKeyToDelete: string | null = null;
+    // Migration 067: the ID sent for account verification goes with the account.
+    let idKeysToDelete: string[] = [];
     // Same reasoning, same moment: captured only on the branch below that
     // knows this erasure is genuinely happening, so a replay of an
     // already-erased account does not re-attempt a cascade the first call
@@ -197,6 +199,16 @@ export class ErasureService {
       // already-erased account's already-null key cannot be mistaken for one
       // still pointing at real bytes.
       photoKeyToDelete = row.photo_key;
+      const ids = await tx.query<{ id_front_key: string | null; id_back_key: string | null }>(
+        `update applicants ap
+            set id_type = null, id_number = null, id_front_key = null, id_front_content_type = null,
+                id_back_key = null, id_back_content_type = null, verification_note = null
+           from (select id_front_key, id_back_key from applicants where account_id = $1) old
+          where ap.account_id = $1
+          returning old.id_front_key, old.id_back_key`,
+        [accountId],
+      );
+      idKeysToDelete = ids.rows.flatMap((r) => [r.id_front_key, r.id_back_key]).filter((k): k is string => k !== null);
 
       // A citizen without an applicant profile (never filed anything) has
       // no cascade to run; `applicants` is never touched by the deletes
@@ -298,6 +310,9 @@ export class ErasureService {
     // behind this way is an orphaned key nothing references any more, not a
     // disclosure: `GET /me/photo` below refuses the instant `photo_key` is
     // null, which this transaction has already committed by the time this line runs.
+    for (const key of idKeysToDelete) {
+      await this.store?.delete(key).catch(() => undefined);
+    }
     if (photoKeyToDelete !== null && this.store !== undefined) {
       await this.store.delete(photoKeyToDelete).catch(() => undefined);
     }

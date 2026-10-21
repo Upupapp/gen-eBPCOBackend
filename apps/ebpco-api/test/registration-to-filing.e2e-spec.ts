@@ -7,6 +7,9 @@ import { StructuredLogger } from '../src/common/logging/logger';
 import { loadConfig } from '../src/config/app-config';
 import { loadMigrations, migrate } from '../src/persistence/migrator';
 import { PgliteClient } from '../src/persistence/pglite-client';
+import { TokenService } from '../src/modules/identity/application/token.service';
+import { scopesFor } from '../src/modules/identity/domain/account';
+import { makePng } from '../src/modules/documents/domain/__fixtures__';
 
 /**
  * The path a real applicant takes: register, sign in, file.
@@ -18,8 +21,13 @@ import { PgliteClient } from '../src/persistence/pglite-client';
  * applicant profile", and no route existed to create one. 1,621 tests passed.
  *
  * So this suite is defined by what it does NOT do: it never touches the
- * database except to migrate it. If a fixture appears below, the test has
- * stopped asking the question it exists to ask.
+ * citizen's side of the database except to migrate it. If a citizen fixture
+ * appears below, the test has stopped asking the question it exists to ask.
+ *
+ * Since migration 067 the seam has one more hop: a new account files only once
+ * the Municipality has verified it. The one fixture here is the Administrator
+ * who does that -- staff accounts are made by the office, never by a public
+ * route -- and the citizen's side of it is the real upload.
  */
 
 const ENV: NodeJS.ProcessEnv = {
@@ -101,6 +109,40 @@ describe('registering and then filing, with nothing seeded', () => {
     });
 
     expect(response.statusCode).toBe(200);
+  });
+
+  it('is refused until the Municipality verifies the account', async () => {
+    const signIn = await post('/auth/token', { grantType: 'password', email: EMAIL, password: PASSWORD });
+    const { accessToken } = JSON.parse(signIn.body) as { accessToken: string };
+    const auth = { authorization: `Bearer ${accessToken}`, 'idempotency-key': '0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8' };
+
+    const early = await post('/applications', {
+      permitType: 'Building Permit', applicationAction: 'New', location: 'Purok 3, Cumadcad, Castilla, Sorsogon',
+    }, auth);
+    expect(early.statusCode).toBe(422);
+
+    const sent = await app.inject({
+      method: 'PUT', url: '/me/verification', headers: { authorization: `Bearer ${accessToken}` },
+      payload: {
+        idType: "Driver's License", idNumber: 'N01-23-456789',
+        front: { fileName: 'license.png', contentBase64: makePng().toString('base64') },
+      },
+    });
+    expect(sent.statusCode).toBe(200);
+
+    const adminId = '6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d';
+    await db.query(
+      `insert into accounts (id, kind, email, email_normalised, password_hash)
+       values ($1,'staff','admin@lgu.gov.ph','admin@lgu.gov.ph','scrypt$1$1$1$a$b')`, [adminId]);
+    await db.query("insert into account_roles (account_id, role) values ($1,'administrator')", [adminId]);
+    const admin = (await app.get(TokenService).issueAccessToken({
+      sub: adminId, sid: '7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e', kind: 'staff',
+      scopes: [...scopesFor({ kind: 'staff', roles: ['administrator'] })],
+    })).token;
+    const me = await app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${accessToken}` } });
+    const verified = await post(`/staff/citizens/${(JSON.parse(me.body) as { id: string }).id}/verify`, {},
+      { authorization: `Bearer ${admin}` });
+    expect(verified.statusCode).toBe(200);
   });
 
   it('files an application — the hop that was impossible', async () => {

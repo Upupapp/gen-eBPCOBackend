@@ -11,6 +11,7 @@ import {
   CitizenDirectoryService, CitizenRefusal,
 } from '../application/citizen-directory.service';
 import { ProfilePhotoService } from '../application/profile-photo.service';
+import { CitizenVerificationService, DecideOutcome } from '../application/citizen-verification.service';
 import { CASTILLA_BARANGAYS, CASTILLA_CITY, CASTILLA_PROVINCE } from '../../businesses/castilla-barangays';
 
 /**
@@ -51,6 +52,20 @@ const rectifyShape = z.object({
   }).strict().refine((value) => Object.keys(value).length > 0, { message: 'name at least one field to correct' }),
 }).strict();
 
+const verifyShape = z.object({ note: z.string().max(500).nullable().optional() }).strict();
+const rejectVerificationShape = z.object({ reason: z.string().min(10).max(500) }).strict();
+
+function decided(outcome: DecideOutcome): Record<string, unknown> {
+  if (outcome.ok) return { verification: outcome.verification };
+  if (outcome.reason === 'not-found') throw ProblemException.notFound(outcome.detail);
+  if (outcome.reason === 'reason-required') {
+    throw ProblemException.validation([{ pointer: '/reason', message: outcome.detail }]);
+  }
+  throw new ProblemException(
+    ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT, outcome.detail,
+  );
+}
+
 const eraseShape = z.object({
   reason: z.string().min(5).max(500),
   requestReference: z.string().min(1).max(120),
@@ -60,6 +75,8 @@ const listQueryShape = z.object({
   search: z.string().max(200).optional(),
   status: z.enum(['active', 'disabled']).optional(),
   verified: z.coerce.boolean().optional(),
+  // Migration 067: the account verification an officer decides.
+  accountVerification: z.enum(['unsubmitted', 'pending', 'verified', 'rejected']).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(200).optional(),
 }).strict();
@@ -114,6 +131,7 @@ export class StaffCitizensController {
   constructor(
     private readonly citizens: CitizenDirectoryService,
     private readonly photos: ProfilePhotoService,
+    private readonly verification: CitizenVerificationService,
   ) {}
 
   @Get('metrics')
@@ -136,6 +154,7 @@ export class StaffCitizensController {
       ...(filters.search === undefined ? {} : { search: filters.search }),
       ...(filters.status === undefined ? {} : { status: filters.status }),
       ...(filters.verified === undefined ? {} : { verified: filters.verified }),
+      ...(filters.accountVerification === undefined ? {} : { accountVerification: filters.accountVerification }),
       page: filters.page ?? 1,
       pageSize: filters.pageSize ?? 25,
     });
@@ -150,7 +169,64 @@ export class StaffCitizensController {
     const actor = actorOf(request);
     const detail = await this.citizens.detail(citizenId, actor);
     if (detail === null) throw ProblemException.notFound('No such citizen account.');
-    return { ...detail };
+    // Migration 067: the ID they sent and where its review stands.
+    return { ...detail, verification: await this.verification.of(citizenId) };
+  }
+
+  /**
+   * One side of the valid ID a citizen sent for account verification, for the
+   * officer reviewing it. Same headers as the photo route below: the bytes
+   * were structurally checked as a JPEG or PNG on upload.
+   */
+  @Get(':citizenId/verification/:side')
+  @RequireScopes('citizens:read')
+  async verificationImage(
+    @Req() request: AuthenticatedRequest,
+    @Param('citizenId') citizenId: string,
+    @Param('side') side: string,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<Buffer> {
+    actorOf(request);
+    if (side !== 'front' && side !== 'back') throw ProblemException.notFound();
+    if (await this.citizens.byId(citizenId) === null) throw ProblemException.notFound('No such citizen account.');
+    const image = await this.verification.image(citizenId, side);
+    if (image === null) throw ProblemException.notFound('No ID on file.');
+    void reply
+      .header('content-disposition', 'inline')
+      .header('content-type', image.contentType)
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, no-store');
+    return image.bytes;
+  }
+
+  /**
+   * Verifying the account (migration 067): from the ID it sent, or in person
+   * when the citizen shows an ID at the counter. The Administrators and the
+   * Super Admin decide it, the officers who already manage citizen accounts.
+   */
+  @Post(':citizenId/verify')
+  @HttpCode(HttpStatus.OK)
+  @RequireScopes('staff:administer')
+  async verify(
+    @Req() request: AuthenticatedRequest, @Param('citizenId') citizenId: string, @Body() body: unknown,
+  ): Promise<Record<string, unknown>> {
+    const actor = actorOf(request);
+    const input = parse(verifyShape, body ?? {});
+    if (await this.citizens.byId(citizenId) === null) throw ProblemException.notFound('No such citizen account.');
+    return decided(await this.verification.verify(actor.accountId, citizenId, input.note ?? null));
+  }
+
+  /** Returning the ID with the reason; the citizen uploads again. */
+  @Post(':citizenId/verification/reject')
+  @HttpCode(HttpStatus.OK)
+  @RequireScopes('staff:administer')
+  async rejectVerification(
+    @Req() request: AuthenticatedRequest, @Param('citizenId') citizenId: string, @Body() body: unknown,
+  ): Promise<Record<string, unknown>> {
+    const actor = actorOf(request);
+    const input = parse(rejectVerificationShape, body);
+    if (await this.citizens.byId(citizenId) === null) throw ProblemException.notFound('No such citizen account.');
+    return decided(await this.verification.reject(actor.accountId, citizenId, input.reason));
   }
 
   /**

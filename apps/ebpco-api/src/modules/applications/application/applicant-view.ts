@@ -1,3 +1,4 @@
+import { applyingAsOf } from '../domain/applying-as';
 import {
   LifecycleStatus,
   applicantStatusOf,
@@ -121,6 +122,8 @@ export function toApplicantView(record: ApplicationRecord): Record<string, unkno
     applicationAction: record.applicationAction,
     businessId: record.businessId,
     businessName: record.businessName,
+    // Migration 067: residential or for a business, as the application says.
+    applyingAs: applyingAsOf(record.form, record.businessId),
     location: record.location,
     // Which permit this renews/amends, if any -- a resumed draft needs this
     // back to re-select the right radio and prefill the claim field.

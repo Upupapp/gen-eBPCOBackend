@@ -99,6 +99,8 @@ const CORRESPONDENCE = 'performance of a public task — correspondence with an 
 const PERMIT_RECORD = 'PD 1096 and the LGU records schedule: a permit record is evidence '
   + 'that a structure was authorised, and outlives the applicant’s relationship with the LGU';
 const SERVICE_DELIVERY = 'performance of a public task (RA 11032 service delivery)';
+const ACCOUNT_VERIFICATION = 'performance of a public task: confirming who holds an account '
+  + 'before it may file for a permit (RA 11032 service delivery; RA 10173 s.12(e))';
 const ACCOUNTABILITY = 'accountability under NPC Circular 16-01 — who did what to whose record';
 const ACCESS_ADMINISTRATION = 'administering staff access to a public service: knowing who '
   + 'asked for authority over permit records, who granted it, and over which forms';
@@ -316,6 +318,23 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     sex: direct('statutory', PERMIT_RECORD),
     civil_status: direct('statutory', PERMIT_RECORD),
     nationality: direct('statutory', PERMIT_RECORD),
+    // ── Account verification (migration 067) ────────────────────────────────
+    //
+    // The ID a citizen sends so an officer can verify who holds the account.
+    // It proves the account, not a permit, so it goes when the account goes;
+    // what the officer decided, and when, stays in the audit chain.
+    registered_as: none('account-lifetime'),
+    verification_status: none('account-lifetime'),
+    verification_submitted_at: none('account-lifetime'),
+    verification_decided_at: none('account-lifetime'),
+    verification_decided_by: linkable('account-lifetime', ACCOUNTABILITY),
+    verification_note: content('account-lifetime', ACCOUNT_VERIFICATION),
+    id_type: direct('account-lifetime', ACCOUNT_VERIFICATION),
+    id_number: direct('account-lifetime', ACCOUNT_VERIFICATION),
+    id_front_key: linkable('account-lifetime', ACCOUNT_VERIFICATION),
+    id_front_content_type: none('account-lifetime'),
+    id_back_key: linkable('account-lifetime', ACCOUNT_VERIFICATION),
+    id_back_content_type: none('account-lifetime'),
     created_at: none('statutory'),
     updated_at: none('statutory'),
   },

@@ -72,6 +72,11 @@ export interface CitizenListRow {
   readonly registeredAt: string;
   readonly businessCount: number;
   readonly applicationCount: number;
+  /** Migration 067: whether an officer has verified the account; filing needs 'verified'. */
+  readonly accountVerification: 'unsubmitted' | 'pending' | 'verified' | 'rejected';
+  readonly verificationSubmittedAt: string | null;
+  /** What they said they would mainly apply for at sign-up, or null. */
+  readonly registeredAs: 'residential' | 'business' | 'both' | null;
 }
 
 export interface CitizenMetrics {
@@ -81,6 +86,8 @@ export interface CitizenMetrics {
   readonly emailVerified: number;
   readonly mobileVerified: number;
   readonly newLast30Days: number;
+  /** Migration 067: accounts waiting for an officer to review their ID. */
+  readonly pendingVerification: number;
 }
 
 export interface CitizenSession {
@@ -162,6 +169,8 @@ interface ListRow {
   email_verified_at: Date | null; mobile_verified_at: Date | null; disabled_at: Date | null;
   has_photo: boolean; erased_at: Date | null;
   created_at: Date; business_count: number; application_count: number;
+  verification_status: 'unsubmitted' | 'pending' | 'verified' | 'rejected';
+  verification_submitted_at: Date | null; registered_as: 'residential' | 'business' | 'both' | null;
 }
 
 /**
@@ -174,6 +183,7 @@ const LIST_SELECT = `
   select a.id, ap.first_name, ap.last_name, a.email,
          a.email_verified_at, a.mobile_verified_at, a.disabled_at,
          (a.photo_key is not null) as has_photo, a.erased_at, a.created_at,
+         ap.verification_status, ap.verification_submitted_at, ap.registered_as,
          (select count(*)::int from businesses b where b.owner_applicant_id = ap.id) as business_count,
          (select count(*)::int from applications app where app.applicant_id = ap.id) as application_count
     from accounts a
@@ -195,6 +205,9 @@ function listRow(row: ListRow): CitizenListRow {
     registeredAt: row.created_at.toISOString(),
     businessCount: row.business_count,
     applicationCount: row.application_count,
+    accountVerification: row.verification_status,
+    verificationSubmittedAt: row.verification_submitted_at?.toISOString() ?? null,
+    registeredAs: row.registered_as,
   };
 }
 
@@ -214,6 +227,7 @@ export class CitizenDirectoryService {
 
   async list(options: {
     search?: string; status?: 'active' | 'disabled'; verified?: boolean;
+    accountVerification?: 'unsubmitted' | 'pending' | 'verified' | 'rejected';
     page: number; pageSize: number;
   }): Promise<{ rows: readonly CitizenListRow[]; page: number; pageSize: number; total: number }> {
     // An archived account (062) is in the Archive, not the working list.
@@ -229,6 +243,9 @@ export class CitizenDirectoryService {
     }
     if (options.verified !== undefined) {
       where.push(options.verified ? 'a.email_verified_at is not null' : 'a.email_verified_at is null');
+    }
+    if (options.accountVerification !== undefined) {
+      where.push(`ap.verification_status = ${bind(options.accountVerification)}`);
     }
     if (options.search !== undefined && options.search.trim() !== '') {
       // Escaped, not merely parameterised — `%`/`_` are ILIKE wildcards
@@ -268,6 +285,7 @@ export class CitizenDirectoryService {
     const result = await this.db.query<{
       total: number; active: number; disabled: number;
       email_verified: number; mobile_verified: number; new_last_30_days: number;
+      pending_verification: number;
     }>(
       `select
          count(*)::int as total,
@@ -275,7 +293,9 @@ export class CitizenDirectoryService {
          count(*) filter (where a.disabled_at is not null)::int as disabled,
          count(*) filter (where a.email_verified_at is not null)::int as email_verified,
          count(*) filter (where a.mobile_verified_at is not null)::int as mobile_verified,
-         count(*) filter (where a.created_at >= $1)::int as new_last_30_days
+         count(*) filter (where a.created_at >= $1)::int as new_last_30_days,
+         count(*) filter (where ap.verification_status = 'pending' and a.disabled_at is null)::int
+           as pending_verification
        from accounts a
        join applicants ap on ap.account_id = a.id
       where a.kind = 'applicant' and a.removed_at is null`,
@@ -289,6 +309,7 @@ export class CitizenDirectoryService {
       emailVerified: row.email_verified,
       mobileVerified: row.mobile_verified,
       newLast30Days: row.new_last_30_days,
+      pendingVerification: row.pending_verification,
     };
   }
 

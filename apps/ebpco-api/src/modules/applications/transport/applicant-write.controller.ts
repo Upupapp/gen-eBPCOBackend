@@ -198,6 +198,11 @@ export class ApplicantWriteController {
       },
     });
 
+    if (!result.ok && (result.reason === 'account-not-verified' || result.reason === 'applying-as')) {
+      throw new ProblemException(
+        ProblemType.unprocessable, 'A precondition is unmet', HttpStatus.UNPROCESSABLE_ENTITY, result.detail,
+      );
+    }
     if (!result.ok) {
       if (result.reason === 'form-rejected') {
         // 400 with field pointers, not 422. The answers are malformed rather
@@ -302,6 +307,15 @@ export class ApplicantWriteController {
 
     if (await this.applications.byId(caller.accountId, applicationId) === null) {
       throw ProblemException.notFound('No such application.');
+    }
+
+    // Migration 067: a verified account, and an application that says
+    // consistently whether it is residential or for a business.
+    const problem = await this.submissions.draftFilingProblem(caller, applicationId);
+    if (problem !== null) {
+      throw new ProblemException(
+        ProblemType.unprocessable, 'A precondition is unmet', HttpStatus.UNPROCESSABLE_ENTITY, problem.detail,
+      );
     }
 
     const result = await this.lifecycle.transition({

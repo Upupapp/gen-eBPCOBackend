@@ -12,6 +12,7 @@ import { StaffAccessService } from '../application/staff-access.service';
 import { RectificationService } from '../application/rectification.service';
 import { DataExportService } from '../../compliance/application/data-export.service';
 import { ProfilePhotoService } from '../application/profile-photo.service';
+import { ACCEPTED_IDS, CitizenVerificationService } from '../application/citizen-verification.service';
 import { Public, RequireScopes } from './guards/public.decorator';
 import type { AuthenticatedRequest } from './guards/authentication.guard';
 import { AccountRecoveryMailer } from '../application/account-recovery-mailer';
@@ -78,6 +79,10 @@ const registration = z.object({
   city: z.literal(CASTILLA_CITY).optional(),
   province: z.literal(CASTILLA_PROVINCE).optional(),
   postalCode: z.string().regex(/^[0-9]{4}$/, 'a Philippine postal code is four digits').optional(),
+  // Migration 067: what the citizen will mainly apply for -- their home or
+  // private property, a business, or both. Optional (older clients do not ask)
+  // and never a restriction: each application asks again.
+  registeredAs: z.enum(['residential', 'business', 'both']).optional(),
 // `.strict()`, because Zod's default SILENTLY STRIPS what it does not know.
 // A client adding an unlisted field here would get 202 and the field would
 // vanish -- success reported over data thrown away, which is the exact
@@ -137,6 +142,19 @@ const resetRequest = z.object({
 const changePasswordRequest = z.object({
   currentPassword: z.string().min(1).max(512),
   newPassword: z.string().min(1).max(512),
+}).strict();
+
+const idImage = z.object({
+  fileName: z.string().min(1).max(255),
+  contentBase64: z.string().min(1).max(11_000_000),
+}).strict();
+
+/** Migration 067: the valid ID a citizen sends to have their account verified. */
+const verificationRequest = z.object({
+  idType: z.enum(ACCEPTED_IDS),
+  idNumber: z.string().trim().min(3).max(40),
+  front: idImage,
+  back: idImage.nullable().optional(),
 }).strict();
 
 const photoUploadRequest = z.object({
@@ -358,6 +376,7 @@ export class AuthController {
       province: input.province,
       postalCode: input.postalCode,
       emailPreVerified,
+      registeredAs: input.registeredAs,
     });
 
     // A weak password IS reported: that is the caller's own input, not a fact
@@ -453,6 +472,7 @@ export class MeController {
     private readonly staffAccess: StaffAccessService,
     private readonly rectification: RectificationService,
     private readonly photos: ProfilePhotoService,
+    private readonly verification: CitizenVerificationService,
   ) {}
 
   /**
@@ -583,6 +603,8 @@ export class MeController {
       civilStatus: profile?.civilStatus ?? null,
       nationality: profile?.nationality ?? null,
       mobileVerifiedAt: account?.mobileVerifiedAt?.toISOString() ?? null,
+      // Everything GET /me says, including the account verification (067).
+      ...(await this.verificationView(caller.sub)),
       // Stated, not implied. Changing the number cleared the verification that
       // belonged to the old one, and a client that does not re-prompt would
       // leave the citizen with an unverified contact they think is verified.
@@ -702,7 +724,64 @@ export class MeController {
       sex: profile?.sex ?? null,
       civilStatus: profile?.civilStatus ?? null,
       nationality: profile?.nationality ?? null,
+      // Migration 067: what they said they would mainly apply for, and where
+      // their account stands -- filing needs 'verified'.
+      ...(await this.verificationView(account.id)),
     };
+  }
+
+  private async verificationView(accountId: string): Promise<Record<string, unknown>> {
+    const verification = await this.verification.of(accountId);
+    return {
+      registeredAs: await this.verification.registeredAsOf(accountId),
+      verification: verification === null ? null : {
+        status: verification.status,
+        submittedAt: verification.submittedAt,
+        decidedAt: verification.decidedAt,
+        note: verification.note,
+        idType: verification.idType,
+      },
+    };
+  }
+
+  /**
+   * Migration 067: the citizen sends a valid government ID to have their
+   * account verified (or sends one again after it was returned). PUT: there
+   * is one ID on file, and sending again replaces it.
+   */
+  @Put('verification')
+  @HttpCode(HttpStatus.OK)
+  @RequireScopes('profile:write')
+  @UploadRoute()
+  async submitVerification(@Req() request: AuthenticatedRequest, @Body() body: unknown): Promise<Record<string, unknown>> {
+    const caller = request.caller;
+    if (caller === undefined) throw new ProblemException(ProblemType.unauthorized, 'Authentication is required', 401);
+    const input = parse(verificationRequest, body);
+    const decode = (image: { fileName: string; contentBase64: string }, pointer: string) => {
+      const bytes = Buffer.from(image.contentBase64, 'base64');
+      if (bytes.length === 0) {
+        throw ProblemException.validation([{ pointer, message: 'could not be decoded as base64' }]);
+      }
+      return { fileName: image.fileName, bytes };
+    };
+    const outcome = await this.verification.submit(caller.sub, {
+      idType: input.idType,
+      idNumber: input.idNumber,
+      front: decode(input.front, '/front/contentBase64'),
+      back: input.back ? decode(input.back, '/back/contentBase64') : null,
+    });
+    if (!outcome.ok) {
+      if (outcome.reason === 'invalid-file') {
+        throw ProblemException.validation([{ pointer: '/front', message: outcome.detail }]);
+      }
+      throw new ProblemException(
+        outcome.reason === 'already-verified' ? ProblemType.conflict : ProblemType.unprocessable,
+        'A precondition is unmet',
+        outcome.reason === 'already-verified' ? HttpStatus.CONFLICT : HttpStatus.UNPROCESSABLE_ENTITY,
+        outcome.detail,
+      );
+    }
+    return { ...(await this.verificationView(caller.sub)) };
   }
 
   /**

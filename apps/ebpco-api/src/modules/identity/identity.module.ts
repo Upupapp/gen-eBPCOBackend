@@ -45,6 +45,7 @@ import { mailerFor } from './infrastructure/mailer-factory';
 import { AccountRecoveryMailer } from './application/account-recovery-mailer';
 import { ContactVerificationMailer } from './application/contact-verification-mailer';
 import { ProfilePhotoService } from './application/profile-photo.service';
+import { CitizenVerificationService } from './application/citizen-verification.service';
 import { OBJECT_STORE, MALWARE_SCANNER } from '../documents/documents.module';
 import { ObjectStore } from '../documents/domain/object-store';
 import { MalwareScanner } from '../documents/domain/malware-scanner';
@@ -249,6 +250,13 @@ import { ErasureService } from '../compliance/application/erasure.service';
         (account) => (config.MFA_EXEMPT_TEST_ACCOUNTS && mfaExemptTestAccount(account))
           || config.MFA_EXEMPT_ACCOUNTS.includes(account.email.trim().toLowerCase()),
       ),
+    },
+
+    {
+      provide: CitizenVerificationService,
+      inject: [SQL_CLIENT, OBJECT_STORE, MALWARE_SCANNER],
+      useFactory: (db: SqlClient, store: ObjectStore, scanner: MalwareScanner) =>
+        new CitizenVerificationService(db, store, scanner),
     },
 
     {

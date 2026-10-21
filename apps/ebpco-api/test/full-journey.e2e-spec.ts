@@ -11,6 +11,7 @@ import { loadConfig } from '../src/config/app-config';
 import { StructuredLogger } from '../src/common/logging/logger';
 import { TokenService } from '../src/modules/identity/application/token.service';
 import { APPLICANT_SCOPES, StaffRole, scopesFor } from '../src/modules/identity/domain/account';
+import { makePng } from '../src/modules/documents/domain/__fixtures__';
 
 /**
  * One citizen, one application, filed to released — the whole loop, and
@@ -164,6 +165,19 @@ describe('a citizen files a permit, and it really reflects in the admin queue an
     });
     expect(signIn.statusCode).toBe(200);
     const citizen = signIn.json<{ accessToken: string }>().accessToken;
+
+    // A new account files only once the Municipality has verified it
+    // (migration 067): the citizen sends a valid ID, an Administrator checks it.
+    const idSent = await app.inject({
+      method: 'PUT', url: '/me/verification', headers: { authorization: `Bearer ${citizen}` },
+      payload: {
+        idType: 'PhilSys National ID (PhilID / ePhilID)', idNumber: '1234-5678-9012-3456',
+        front: { fileName: 'philid.png', contentBase64: makePng().toString('base64') },
+      },
+    });
+    expect(idSent.statusCode).toBe(200);
+    const citizenId = (await get('/me', citizen)).json<{ id: string }>().id;
+    expect((await post(`/staff/citizens/${citizenId}/verify`, await staffToken('administrator'))).statusCode).toBe(200);
 
     // A real upload, scanned by the real (stubbed-clean) scanner — not a
     // raw insert of an already-'Approved' row. Code and label are the

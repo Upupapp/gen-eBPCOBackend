@@ -10,6 +10,8 @@ import { RequirementDocument, RequirementsService } from './requirements.service
 import { RegistrationVerificationService } from '../../identity/application/registration-verification.service';
 import { RenewalRefusal, resolveRenewal } from './resolve-renewal';
 import { draftReference } from '../domain/references';
+import { applyingAsProblem } from '../domain/applying-as';
+import { VerificationStatus, filingBlockedBy } from '../../identity/application/citizen-verification.service';
 
 /**
  * Filing an application, exactly once.
@@ -39,11 +41,28 @@ export type SubmitResult =
       readonly ok: false;
       readonly reason: 'no-applicant-record' | 'unknown-permit-type' | 'business-not-yours'
         | 'documents-not-yours' | 'requirement-unknown' | 'key-reused' | 'form-rejected'
+        | 'account-not-verified' | 'applying-as'
         | RenewalRefusal | 'prior-permit-proof-required';
       readonly detail: string;
       /** Present for `form-rejected`, so a client can point at the field. */
       readonly violations?: readonly FormViolation[];
     };
+
+/** Why an applicant cannot file this yet (migration 067), or null. */
+async function filingProblem(
+  db: SqlClient, accountId: string, form: unknown, businessId: string | null,
+): Promise<{ reason: 'account-not-verified' | 'applying-as'; detail: string } | null> {
+  const { rows } = await db.query<{ verification_status: VerificationStatus; verification_note: string | null }>(
+    'select verification_status, verification_note from applicants where account_id = $1', [accountId],
+  );
+  const blocked = filingBlockedBy(rows[0] === undefined ? null : {
+    status: rows[0].verification_status, note: rows[0].verification_note,
+    submittedAt: null, decidedAt: null, idType: null, idNumber: null, hasFront: false, hasBack: false, decidedBy: null,
+  });
+  if (blocked !== null) return { reason: 'account-not-verified', detail: blocked };
+  const problem = applyingAsProblem(form, businessId);
+  return problem === null ? null : { reason: 'applying-as', detail: problem };
+}
 
 export interface Submission {
   readonly permitType: string;
@@ -210,6 +229,13 @@ export class SubmissionService {
           ok: false, reason: 'no-applicant-record',
           detail: 'This account has no applicant profile. Complete your profile before filing.',
         };
+      }
+
+      // Migration 067: filing needs a verified account, and a residential or
+      // business application that says which. A draft may wait for both.
+      if (submission.saveAsDraft !== true) {
+        const blocked = await filingProblem(tx, caller.accountId, submission.form, submission.businessId);
+        if (blocked !== null) return { ok: false, ...blocked };
       }
 
       const permitType = await tx.query<{ permit_type: string; retired_at: Date | null }>(
@@ -396,6 +422,24 @@ export class SubmissionService {
    * saves and the Admin Portal resuming a colleague's walk-in draft go
    * through this one method.
    */
+  /**
+   * Whether this applicant's draft can be filed now (migration 067): their
+   * account is verified, and the application says whether it is residential or
+   * for a business consistently with the business it names. Null when it can.
+   */
+  async draftFilingProblem(caller: Caller, applicationId: string): Promise<{
+    reason: 'account-not-verified' | 'applying-as'; detail: string;
+  } | null> {
+    const { rows } = await this.db.query<{ form: unknown; business_id: string | null }>(
+      `select a.form, a.business_id from applications a join applicants ap on ap.id = a.applicant_id
+        where a.id = $1 and ap.account_id = $2`,
+      [applicationId, caller.accountId],
+    );
+    const row = rows[0];
+    if (row === undefined) return null;
+    return filingProblem(this.db, caller.accountId, row.form, row.business_id);
+  }
+
   async updateDraft(options: {
     caller: Caller;
     applicationId: string;

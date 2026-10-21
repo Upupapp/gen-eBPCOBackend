@@ -25,6 +25,9 @@ export const STAFF_NOTICE_TYPES: readonly StaffNoticeType[] = [
   // Migration 064: someone asked for a staff account -- the Super Admin's to
   // approve or decline (AccessRequestService.raise).
   { type: 'access-requested', requiresAct: true },
+  // Migration 067: a citizen sent a valid ID to have their account verified --
+  // the Administrators' and the Super Admin's to decide (CitizenVerificationService).
+  { type: 'citizen-verification-requested', requiresAct: true },
 ];
 
 export interface StaffNotice {

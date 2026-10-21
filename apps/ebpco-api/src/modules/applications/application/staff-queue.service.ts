@@ -1,4 +1,5 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { ApplyingAs, applyingAsOf, propertyOwnerOf } from '../domain/applying-as';
 import { exactInteger } from '../../../persistence/numeric-parsing';
 import { EvaluationService } from './evaluation.service';
 import { CalendarRepository } from '../../compliance/application/calendar.repository';
@@ -69,6 +70,10 @@ export interface QueueRow {
   readonly lifecycleStatus: LifecycleStatus;
   readonly classification: string | null;
   readonly businessName: string | null;
+  /** Migration 067: residential (a private individual's property) or for a business. */
+  readonly applyingAs: ApplyingAs;
+  /** The lot owner a residential application names, when the applicant is not the owner. */
+  readonly propertyOwner: string | null;
   readonly applicantName: string;
   /**
    * Whether the applicant's account has a profile photo on file. The FLAG,
@@ -237,6 +242,7 @@ const QUEUE_SQL = `
     a.lifecycle_status,
     a.classification,
     b.name as business_name,
+    a.business_id as applying_business_id,
     ap.first_name || ' ' || ap.last_name as applicant_name,
     (acc.photo_key is not null) as applicant_has_photo,
     a.location,
@@ -851,6 +857,8 @@ export class StaffQueueService {
       lifecycleStatus: row['lifecycle_status'] as LifecycleStatus,
       classification: (row['classification'] as string | null) ?? null,
       businessName: (row['business_name'] as string | null) ?? null,
+      applyingAs: applyingAsOf(row['form'], (row['applying_business_id'] as string | null) ?? null),
+      propertyOwner: propertyOwnerOf(row['form']),
       applicantName: row['applicant_name'] as string,
       applicantHasPhoto: row['applicant_has_photo'] === true,
       location: (row['location'] as string | null) ?? null,

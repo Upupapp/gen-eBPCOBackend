@@ -134,7 +134,13 @@ export async function resolveRenewal(
   if (permit.business_id !== businessId) {
     return {
       ok: false, reason: 'permit-business-mismatch',
-      detail: `Permit "${permitNumber}" was issued to a different business than the one selected.`,
+      // Migration 067: a residential application has no business, so say which
+      // way round it is rather than naming a business that was never chosen.
+      detail: businessId === null
+        ? `Permit "${permitNumber}" was issued for one of your businesses. Apply as Business and choose it.`
+        : permit.business_id === null
+          ? `Permit "${permitNumber}" was issued to you as a private individual. Apply as Residential / Private Individual.`
+          : `Permit "${permitNumber}" was issued to a different business than the one selected.`,
     };
   }
   if (permitType !== null && permit.permit_type !== permitType) {

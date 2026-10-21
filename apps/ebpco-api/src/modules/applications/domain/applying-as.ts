@@ -1,0 +1,59 @@
+/**
+ * Who an application is for (owner request, 2026-10-21): "having a business
+ * should not be required to create a citizen account" -- a Building Permit or
+ * a Certificate of Occupancy is as often for a house as for a shop.
+ *
+ * Each application says it again, whatever the citizen chose at sign-up, so
+ * one account files both. It follows the Unified Building Permit form, whose
+ * one owner/applicant block takes a person, or an enterprise with its form of
+ * ownership:
+ *
+ *   - 'residential': a private individual for their own (or a family
+ *     member's) property. No business. `form.propertyOwner` says whether the
+ *     applicant owns the lot or names the owner they apply for.
+ *   - 'business': for a registered business or commercial establishment. The
+ *     business (with its DTI/SEC/CDA registration) is the owner of record.
+ *
+ * Kept in `applications.form` (`form.applyingAs`), and read back with the
+ * business as the tie-breaker, so an application filed before this existed
+ * -- every one of which named a business -- reads as 'business'.
+ */
+
+export type ApplyingAs = 'residential' | 'business';
+
+export function applyingAsOf(form: unknown, businessId: string | null): ApplyingAs {
+  const value = typeof form === 'object' && form !== null ? (form as Record<string, unknown>)['applyingAs'] : undefined;
+  if (value === 'residential' || value === 'business') return value;
+  return businessId === null ? 'residential' : 'business';
+}
+
+/** The lot owner a residential application names, or null when the applicant owns it. */
+export function propertyOwnerOf(form: unknown): string | null {
+  const owner = typeof form === 'object' && form !== null ? (form as Record<string, unknown>)['propertyOwner'] : undefined;
+  if (typeof owner !== 'object' || owner === null) return null;
+  const record = owner as Record<string, unknown>;
+  if (record['isApplicant'] !== false) return null;
+  return typeof record['name'] === 'string' && record['name'].trim() !== '' ? record['name'].trim() : null;
+}
+
+/**
+ * Why an application cannot be filed as it stands, in the applicant's words,
+ * or null. Checked when it is filed -- a draft may be half-chosen.
+ */
+export function applyingAsProblem(form: unknown, businessId: string | null): string | null {
+  const applyingAs = applyingAsOf(form, businessId);
+  if (applyingAs === 'business' && businessId === null) {
+    return 'Choose the business this application is for, or apply as Residential / Private Individual.';
+  }
+  if (applyingAs === 'residential' && businessId !== null) {
+    return 'A residential application is not filed for a business. Remove the business, or apply as Business.';
+  }
+  if (applyingAs === 'residential') {
+    const owner = typeof form === 'object' && form !== null ? (form as Record<string, unknown>)['propertyOwner'] : undefined;
+    if (typeof owner === 'object' && owner !== null && (owner as Record<string, unknown>)['isApplicant'] === false
+        && propertyOwnerOf(form) === null) {
+      return 'Name the owner of the property you are applying for.';
+    }
+  }
+  return null;
+}
