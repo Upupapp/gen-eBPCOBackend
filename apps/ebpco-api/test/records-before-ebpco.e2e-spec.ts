@@ -260,6 +260,10 @@ describe('matching records to the people they belong to', () => {
     expect(mine.json<{ data: { permitNumber: string }[] }>().data.map((p) => p.permitNumber).sort())
       .toEqual(['BP-2019-0412', 'CO 2020/0033']);
     expect(JSON.stringify(mine.json())).not.toContain('holderId');
+    expect(mine.json<{ data: Record<string, unknown>[] }>().data[0]).toHaveProperty('businessId', null);
+    const told = await db.query<{ deep_link: string }>(
+      "select deep_link from notifications where account_id = $1 and title = 'Your earlier records are on your account'", [citizenAccount]);
+    expect(told.rows).toEqual([{ deep_link: '/applications' }]);
     const businesses = await send('GET', '/businesses', citizen);
     expect(JSON.stringify(businesses.json())).toContain('"importedBeforeEbpco":true');
     // Not among the applications the citizen filed.

@@ -584,6 +584,7 @@ components:
         location: { type: [string, 'null'] }
         scopeOfWork: { type: [string, 'null'] }
         businessName: { type: [string, 'null'] }
+        businessId: { type: [string, 'null'], format: uuid, description: The business it was issued for, when it is on this account }
         issuedBy: { type: [string, 'null'] }
         registerRef: { type: [string, 'null'], description: The register's own page or logbook reference }
     RecordClaim:

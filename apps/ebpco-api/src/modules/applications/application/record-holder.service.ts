@@ -27,6 +27,8 @@ export interface EarlierPermit {
   readonly location: string | null;
   readonly scopeOfWork: string | null;
   readonly businessName: string | null;
+  /** The business it was issued for, when the citizen holds it in eBPCO (for a renewal filed for it). */
+  readonly businessId: string | null;
   readonly issuedBy: string | null;
   readonly registerRef: string | null;
   /** The register's person the record came with (staff views; left off the citizen's own list). */
@@ -94,7 +96,7 @@ const PERMIT_SQL = `
          to_char(g.issued_date at time zone 'Asia/Manila', 'YYYY-MM-DD') as date_issued,
          to_char(g.expires_on, 'YYYY-MM-DD') as valid_until, a.location, g.scope,
          coalesce(b.name, a.form->'imported'->>'businessName') as business_name,
-         g.approving_official, a.source_ref, a.record_holder_id
+         g.approving_official, a.source_ref, a.record_holder_id, a.business_id
     from applications a
     join generated_permits g on g.application_id = a.id
     left join businesses b on b.id = a.business_id`;
@@ -102,13 +104,13 @@ const PERMIT_SQL = `
 interface PermitRow {
   id: string; reference_number: string; permit_type: string; permit_number: string; date_issued: string;
   valid_until: string | null; location: string | null; scope: string | null; business_name: string | null;
-  approving_official: string | null; source_ref: string | null; record_holder_id: string;
+  approving_official: string | null; source_ref: string | null; record_holder_id: string; business_id: string | null;
 }
 
 const toPermit = (r: PermitRow): EarlierPermit => ({
   id: r.id, referenceNumber: r.reference_number, permitType: r.permit_type, permitNumber: r.permit_number,
   dateIssued: r.date_issued, validUntil: r.valid_until, location: r.location, scopeOfWork: r.scope,
-  businessName: r.business_name, issuedBy: r.approving_official, registerRef: r.source_ref,
+  businessName: r.business_name, businessId: r.business_id, issuedBy: r.approving_official, registerRef: r.source_ref,
   holderId: r.record_holder_id,
 });
 
@@ -345,7 +347,7 @@ export class RecordHolderService {
         businesses.rowCount > 0 ? `${businesses.rowCount} business${businesses.rowCount === 1 ? '' : 'es'}` : null,
       ].filter((p) => p !== null).join(' and ');
       await tx.query(
-        `insert into notifications (account_id, type, title, body) values ($1, 'account-update', $2, $3)`,
+        `insert into notifications (account_id, type, title, body, deep_link) values ($1, 'account-update', $2, $3, '/applications')`,
         [citizen.account_id, 'Your earlier records are on your account',
          `The Municipality matched ${what} from before eBPCO to your account. `
            + 'You can see them under "Issued before eBPCO".'],
@@ -598,7 +600,7 @@ export class RecordHolderService {
         `update record_claims set status = 'rejected', note = $2, decided_at = $3, decided_by = $4 where id = $1`,
         [options.claimId, options.note.trim(), this.clock(), options.officer.accountId]);
       await tx.query(
-        `insert into notifications (account_id, type, title, body) values ($1, 'account-update', $2, $3)`,
+        `insert into notifications (account_id, type, title, body, deep_link) values ($1, 'account-update', $2, $3, '/applications')`,
         [view.citizen.accountId, 'About your earlier permit',
          `The Municipality could not confirm permit ${view.permitNumber} as yours: ${options.note.trim()}`]);
       await this.audit.append({
