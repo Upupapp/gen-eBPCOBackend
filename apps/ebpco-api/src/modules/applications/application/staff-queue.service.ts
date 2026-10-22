@@ -41,6 +41,27 @@ export interface QueueFilters {
   readonly submittedTo?: Date;
   readonly limit?: number;
   readonly cursor?: string;
+  /**
+   * Live applications (the default), records imported from before eBPCO
+   * (migration 069), or both. Imported records are finished history: in the
+   * working queue they would only bury the work.
+   */
+  readonly source?: 'live' | 'imported' | 'all';
+}
+
+/** What marks a record imported from before eBPCO (migration 069), on every row that is one. */
+export interface ImportedMark {
+  readonly importRef: string | null;
+  /** The permit number in the Municipality's register, as issued. */
+  readonly permitNumber: string | null;
+  readonly dateIssued: string | null;
+  /** The person the register names, as it writes them. */
+  readonly holderName: string | null;
+  readonly holderId: string;
+  /** The register's own page or logbook reference. */
+  readonly registerRef: string | null;
+  /** Whether an officer has linked the record to a citizen's account. */
+  readonly linked: boolean;
 }
 
 export interface QueueRow {
@@ -140,6 +161,8 @@ export interface QueueRow {
    * (responsibility.ts, migration 057). Derived on every read, never stored.
    */
   readonly responsibility: Responsibility;
+  /** Set on a record imported from before eBPCO; null on everything filed in eBPCO. */
+  readonly imported: ImportedMark | null;
 }
 
 export interface QueuePage {
@@ -293,7 +316,14 @@ const QUEUE_SQL = `
     ${ASSIGNMENTS_COLUMN},
     a.prior_permit_claim,
     (select g.permit_number from generated_permits g where g.application_id = a.renews_permit_id)
-      as renews_permit_number
+      as renews_permit_number,
+    a.import_id,
+    a.source_ref,
+    a.record_holder_id,
+    a.applicant_id,
+    (select i.ref from record_imports i where i.id = a.import_id) as import_ref,
+    case when a.import_id is not null
+      then (select g.permit_number from generated_permits g where g.application_id = a.id) end as imported_permit_number
   from applications a
   join applicants ap on ap.id = a.applicant_id
   join accounts acc on acc.id = ap.account_id
@@ -359,6 +389,9 @@ export class StaffQueueService {
       "(a.lifecycle_status <> 'Draft' or exists(select 1 from accounts c where c.id = a.created_by and c.kind = 'staff'))",
       'a.archived_at is null',
     ];
+    const source = filters.source ?? 'live';
+    if (source === 'live') where.push('a.import_id is null');
+    if (source === 'imported') where.push('a.import_id is not null');
     const values: unknown[] = [];
     const bind = (value: unknown): string => {
       values.push(value);
@@ -391,8 +424,11 @@ export class StaffQueueService {
       // Fresh" must not silently match everything.
       const term = `%${filters.search.trim().replace(/([%_\\])/g, '\\$1')}%`;
       const t = bind(term);
+      // An imported record is looked up by the number on the paper permit.
       where.push(`(a.reference_number ilike ${t} or b.name ilike ${t}
-                   or (ap.first_name || ' ' || ap.last_name) ilike ${t})`);
+                   or (ap.first_name || ' ' || ap.last_name) ilike ${t}
+                   or (a.import_id is not null and exists (
+                         select 1 from generated_permits g where g.application_id = a.id and g.permit_number ilike ${t})))`);
     }
 
     // Keyset, not offset. An officer working a queue is changing the very rows
@@ -627,7 +663,7 @@ export class StaffQueueService {
       permit: one(permit),
       release: one(release),
       openInstructions: many(instructions),
-      timeline: (timeline.rows as Record<string, unknown>[]).map((entry) => {
+      timeline: (timeline.rows).map((entry) => {
         const { actor_kind: kind, actor_roles: roles, actor_stages: stages, ...rest } = entry;
         return {
           ...camelKeys(rest),
@@ -671,7 +707,7 @@ export class StaffQueueService {
       `select a.lifecycle_status, count(*) as n
          from applications a
         where (a.lifecycle_status <> 'Draft' or exists(select 1 from accounts c where c.id = a.created_by and c.kind = 'staff'))
-          and a.archived_at is null${clause}${formsClause}
+          and a.archived_at is null and a.import_id is null${clause}${formsClause}
         group by a.lifecycle_status`,
       values,
     );
@@ -752,7 +788,7 @@ export class StaffQueueService {
               case when a.submitted_at >= $2 then 'recent' else 'previous' end as bucket,
               count(*) as n
          from applications a
-        where a.lifecycle_status <> 'Draft' and a.archived_at is null
+        where a.lifecycle_status <> 'Draft' and a.archived_at is null and a.import_id is null
           and a.submitted_at >= $1 and a.submitted_at < $3${clause}${formsClause}
         group by a.lifecycle_status, bucket`,
       values,
@@ -883,6 +919,16 @@ export class StaffQueueService {
         roster,
         (row['assignments'] as Assignments | null) ?? {},
       ),
+      imported: row['import_id'] === null || row['import_id'] === undefined ? null : {
+        importRef: (row['import_ref'] as string | null) ?? null,
+        permitNumber: (row['imported_permit_number'] as string | null) ?? null,
+        dateIssued: submitted === null || submitted === undefined
+          ? null : new Date(new Date(submitted as string).getTime() + 8 * 3600_000).toISOString().slice(0, 10),
+        holderName: ((row['form'] as { imported?: { holderName?: string } } | null)?.imported?.holderName) ?? null,
+        holderId: row['record_holder_id'] as string,
+        registerRef: (row['source_ref'] as string | null) ?? null,
+        linked: row['applicant_id'] !== row['record_holder_id'],
+      },
     };
   }
 

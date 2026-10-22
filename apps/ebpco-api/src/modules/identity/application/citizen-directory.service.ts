@@ -189,6 +189,9 @@ const LIST_SELECT = `
     from accounts a
     join applicants ap on ap.account_id = a.id
    where a.kind = 'applicant'
+     -- A record holder (migration 069) is a person named in an imported
+     -- register, not a citizen with an account: never listed, never acted on.
+     and not ap.record_holder
 `;
 
 function listRow(row: ListRow): CitizenListRow {
@@ -266,7 +269,7 @@ export class CitizenDirectoryService {
 
     const counted = await this.db.query<{ total: number }>(
       `select count(*)::int as total from accounts a join applicants ap on ap.account_id = a.id
-        where a.kind = 'applicant' ${clause}`,
+        where a.kind = 'applicant' and not ap.record_holder ${clause}`,
       values,
     );
     const total = counted.rows[0]?.total ?? 0;
@@ -298,7 +301,7 @@ export class CitizenDirectoryService {
            as pending_verification
        from accounts a
        join applicants ap on ap.account_id = a.id
-      where a.kind = 'applicant' and a.removed_at is null`,
+      where a.kind = 'applicant' and a.removed_at is null and not ap.record_holder`,
       [new Date(this.clock().getTime() - 30 * 24 * 60 * 60 * 1000)],
     );
     const row = result.rows[0]!;
@@ -369,6 +372,9 @@ export class CitizenDirectoryService {
            from applications app
            join applicants ap on ap.id = app.applicant_id
           where ap.account_id = $1
+            -- Permits from before eBPCO (migration 069) are listed apart, under
+            -- "Records before eBPCO" (GET /staff/records/citizens/:id).
+            and app.import_id is null
           order by app.created_at desc`,
         [citizenId],
       ),

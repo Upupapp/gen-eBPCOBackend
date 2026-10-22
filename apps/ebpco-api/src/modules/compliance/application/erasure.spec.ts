@@ -344,6 +344,10 @@ describe('the deletion list and the register agree', () => {
     // all. `erase()` deletes it explicitly, matched on the account's own
     // current email, in its own step — see that method's own comment.
     erasedTables.add('registration_email_challenges');
+    // `applicants` keeps the name and address on the permit record (statutory),
+    // and `erase()` clears its account-lifetime columns -- the valid ID and the
+    // officer's note on it (migration 067) -- in an update of its own.
+    erasedTables.add('applicants');
 
     const missing = [...new Set(accountLifetimeColumns().map((column) => column.table))]
       .filter((table) => !erasedTables.has(table));

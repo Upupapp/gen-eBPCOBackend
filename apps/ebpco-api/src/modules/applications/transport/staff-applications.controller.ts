@@ -46,6 +46,8 @@ const queryShape = z.object({
   to: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   cursor: z.string().max(400).optional(),
+  // Migration 069: live applications (default), records imported from before eBPCO, or both.
+  source: z.enum(['live', 'imported', 'all']).optional(),
 });
 
 const transitionShape = z.object({
@@ -196,6 +198,7 @@ export class StaffApplicationsController {
       ...(input.to === undefined ? {} : { submittedTo: new Date(input.to) }),
       ...(input.limit === undefined ? {} : { limit: input.limit }),
       ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+      ...(input.source === undefined ? {} : { source: input.source }),
     });
 
     return { items: page.rows, nextCursor: page.nextCursor };

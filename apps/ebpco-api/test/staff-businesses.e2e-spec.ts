@@ -231,7 +231,7 @@ describe('what a row carries', () => {
 
     expect(Object.keys(response.json<Record<string, unknown>>()).sort()).toEqual([
       'applicationCount', 'applications', 'barangay', 'category', 'city', 'createdAt',
-      'dateRegistered', 'id', 'name', 'owner', 'province', 'registrationNumber', 'status', 'street',
+      'dateRegistered', 'id', 'imported', 'name', 'owner', 'province', 'registrationNumber', 'status', 'street',
     ]);
   });
 
@@ -258,7 +258,7 @@ describe('what a row carries', () => {
     const maria = response.json<{ data: { owner: Record<string, unknown> }[] }>().data
       .find((business) => business.owner['accountId'] === mariaAccount);
     expect(Object.keys(maria!.owner).sort()).toEqual([
-      'accountId', 'applicantId', 'email', 'hasPhoto', 'mobileNumber', 'name',
+      'accountId', 'applicantId', 'email', 'hasPhoto', 'isRecordHolder', 'mobileNumber', 'name',
     ]);
   });
 

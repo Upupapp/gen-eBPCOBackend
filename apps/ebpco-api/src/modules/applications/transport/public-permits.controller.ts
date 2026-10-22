@@ -31,15 +31,19 @@ export class PublicPermitsController {
   @Get(':permitNumber')
   @HttpCode(HttpStatus.OK)
   async verify(@Param('permitNumber') permitNumber: string): Promise<Record<string, unknown>> {
-    const number = permitNumber.trim().toUpperCase();
-    if (!/^[A-Z0-9-]{3,40}$/.test(number)) throw ProblemException.notFound('No permit with this number is on record.');
+    const number = permitNumber.replace(/\s+/g, ' ').trim().toUpperCase();
+    // eBPCO's own numbers are letters, digits and dashes; a register from
+    // before eBPCO (migration 069) also wrote slashes, dots and spaces.
+    if (!/^[A-Z0-9][A-Z0-9\-/. ]{2,39}$/.test(number)) throw ProblemException.notFound('No permit with this number is on record.');
 
     const found = await this.db.query<{
       permit_number: string; issued_date: Date; permit_type: string;
       business_name: string | null; release_status: string | null; released_at: Date | null;
       archived_at: Date | null; expires_on: string | null; approving_office: string | null;
+      imported: boolean; imported_business: string | null;
     }>(
       `select g.permit_number, g.issued_date, a.permit_type, b.name as business_name,
+              (a.import_id is not null) as imported, a.form->'imported'->>'businessName' as imported_business,
               r.status as release_status, r.released_at, a.archived_at,
               to_char(g.expires_on, 'YYYY-MM-DD') as expires_on, g.approving_office
          from generated_permits g
@@ -56,9 +60,12 @@ export class PublicPermitsController {
     return {
       permitNumber: row.permit_number,
       permitType: row.permit_type,
-      businessName: row.business_name,
+      businessName: row.business_name ?? row.imported_business,
       issuedDate: row.issued_date.toISOString(),
-      released: row.release_status === 'Released',
+      // Issued on paper before eBPCO and carried in from the Municipality's
+      // register: a real permit, but not one eBPCO printed.
+      issuedBeforeEbpco: row.imported,
+      released: row.imported || row.release_status === 'Released',
       releasedAt: row.released_at === null ? null : row.released_at.toISOString(),
       // So a scanned permit can be checked for still being in force (TC-04).
       expiresOn: row.expires_on,

@@ -78,7 +78,8 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 
 const SELECT = `
   select b.id, b.name, b.category, b.street, b.barangay, b.city, b.province,
-         b.registration_number, to_char(b.date_registered, 'YYYY-MM-DD') as date_registered, b.status
+         b.registration_number, to_char(b.date_registered, 'YYYY-MM-DD') as date_registered, b.status,
+         (b.import_id is not null) as imported
     from businesses b
     join applicants ap on ap.id = b.owner_applicant_id
 `;
@@ -95,6 +96,9 @@ function onTheWire(row: Record<string, unknown>): Record<string, unknown> {
     registrationNumber: row.registration_number,
     dateRegistered: row.date_registered,
     status: row.status,
+    // Migration 069: from the Municipality's registry before eBPCO, matched to
+    // this citizen by an officer -- shown with an "Issued before eBPCO" mark.
+    importedBeforeEbpco: row.imported === true,
   };
 }
 

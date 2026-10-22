@@ -55,7 +55,9 @@ export const registrationDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'mu
  */
 export async function filedUnder(db: SqlClient, businessId: string): Promise<boolean> {
   const found = await db.query(
-    `select 1 from applications where business_id = $1 and lifecycle_status <> 'Draft' limit 1`, [businessId],
+    // A permit imported from before eBPCO (migration 069) was not filed through eBPCO.
+    `select 1 from applications where business_id = $1 and lifecycle_status <> 'Draft' and import_id is null limit 1`,
+    [businessId],
   );
   return found.rows.length > 0;
 }

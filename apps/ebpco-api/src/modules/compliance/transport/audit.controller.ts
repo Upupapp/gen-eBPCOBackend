@@ -48,7 +48,7 @@ import {
  */
 
 const SUBJECT_TYPES = [
-  'application', 'document', 'payment', 'order-of-payment', 'account', 'export',
+  'application', 'document', 'payment', 'order-of-payment', 'account', 'export', 'business', 'record-import',
 ] as const;
 
 /**

@@ -104,6 +104,8 @@ const ACCOUNT_VERIFICATION = 'performance of a public task: confirming who holds
 const ACCOUNTABILITY = 'accountability under NPC Circular 16-01 — who did what to whose record';
 const ACCESS_ADMINISTRATION = 'administering staff access to a public service: knowing who '
   + 'asked for authority over permit records, who granted it, and over which forms';
+const RECORDS_BEFORE_EBPCO = 'PD 1096 and the LGU records schedule: the Municipality’s own register of '
+  + 'permits and businesses from before eBPCO, carried into it (RA 10173 s.12(e), a public task)';
 const ABUSE_PREVENTION = 'refusing abuse of the one unauthenticated write in the admin '
   + 'surface (RA 10173 s.12(f), legitimate interest in the security of the service)';
 
@@ -337,6 +339,18 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     id_back_content_type: none('account-lifetime'),
     created_at: none('statutory'),
     updated_at: none('statutory'),
+    // ── Added by migration 069 (records before eBPCO) ─────────────────
+    // A record holder is the person a register names; the key is their name
+    // folded for matching, the facts the register wrote about them (mobile,
+    // email, suffix) that have no column here. Statutory with the records
+    // they hold.
+    record_holder: none('statutory'),
+    name_key: direct('statutory', RECORDS_BEFORE_EBPCO),
+    holder_facts: direct('statutory', RECORDS_BEFORE_EBPCO),
+    created_by_import: structural,
+    merged_into: linkable('statutory', RECORDS_BEFORE_EBPCO),
+    merged_at: none('statutory'),
+    merged_by: linkable('audit', ACCOUNTABILITY),
   },
 
   businesses: {
@@ -359,6 +373,11 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     archived_at: none('statutory'),
     archived_by: linkable('audit', ACCOUNTABILITY),
     archive_reason: content('statutory', ACCOUNTABILITY),
+    // Migration 069: imported from the business registry, the register's own
+    // reference, and the holder the import gave it.
+    import_id: structural,
+    source_ref: none('statutory'),
+    record_holder_id: linkable('statutory', RECORDS_BEFORE_EBPCO),
   },
 
   applications: {
@@ -401,6 +420,11 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     // than linked, and it names a permit issued to this person -- so content,
     // statutory like the rest of the permit record.
     prior_permit_claim: content('statutory', PERMIT_RECORD),
+    // Migration 069: imported from a register (the import, the register's own
+    // page or logbook reference, and the holder the import gave it).
+    import_id: structural,
+    source_ref: none('statutory'),
+    record_holder_id: linkable('statutory', RECORDS_BEFORE_EBPCO),
   },
 
   application_transitions: {
@@ -978,6 +1002,58 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     locked_by: none(), locked_until: none(),
   },
   schema_migrations: { version: none(), name: none(), checksum: none(), applied_at: none() },
+
+  // ── Migration 069: records before eBPCO ───────────────────────────────
+  // An import: which file, read how, by whom. The file name is the office's
+  // own (often a register's title), tagged in case it names a person.
+  record_imports: {
+    id: structural,
+    ref: none('statutory'),
+    kind: none('statutory'),
+    file_name: content('statutory', RECORDS_BEFORE_EBPCO),
+    file_sha256: none('statutory'),
+    columns: none('statutory'),
+    row_count: none('statutory'),
+    counts: none('statutory'),
+    created_by: linkable('audit', ACCOUNTABILITY),
+    created_at: none('statutory'),
+    finished_at: none('statutory'),
+    undone_at: none('statutory'),
+    undone_by: linkable('audit', ACCOUNTABILITY),
+    undo_reason: content('statutory', ACCOUNTABILITY),
+  },
+  // One answer per row; a row held back keeps what was sent, so the officer
+  // can correct it and send it again.
+  record_import_rows: {
+    import_id: structural,
+    row_number: structural,
+    outcome: none('statutory'),
+    message: none('statutory'),
+    application_id: structural,
+    business_id: structural,
+    payload: content('statutory', RECORDS_BEFORE_EBPCO),
+  },
+  // A citizen's claim that a record from before eBPCO is theirs.
+  record_claims: {
+    id: structural,
+    account_id: linkable('account-lifetime', RECORDS_BEFORE_EBPCO),
+    permit_number: content('account-lifetime', RECORDS_BEFORE_EBPCO),
+    date_issued: content('account-lifetime', RECORDS_BEFORE_EBPCO),
+    or_number: content('account-lifetime', RECORDS_BEFORE_EBPCO),
+    application_id: structural,
+    status: none('account-lifetime'),
+    note: content('account-lifetime', RECORDS_BEFORE_EBPCO),
+    created_at: none('account-lifetime'),
+    decided_at: none('account-lifetime'),
+    decided_by: linkable('audit', ACCOUNTABILITY),
+  },
+  // An officer's "not the same person" for a suggested match, so it is not suggested again.
+  record_match_dismissals: {
+    holder_id: structural,
+    applicant_id: linkable('statutory', RECORDS_BEFORE_EBPCO),
+    dismissed_by: linkable('audit', ACCOUNTABILITY),
+    dismissed_at: none('statutory'),
+  },
 };
 
 /** Every column that holds something about a person, with its class and basis. */

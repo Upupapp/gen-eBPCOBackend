@@ -254,6 +254,81 @@ paths:
           description: This account has no applicant profile to correct (a staff account).
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
 
+  /me/earlier-permits:
+    get:
+      operationId: listEarlierPermits
+      summary: Permits issued to you before eBPCO (migration 069)
+      description: |
+        The Municipality imports the permits it issued before eBPCO from its
+        registers. One appears here only after an officer has matched it to
+        this account; it is never among `/applications`, which are filings.
+        Show each with an "Issued before eBPCO" mark: it is the register's
+        record of a paper permit, so there is nothing to download or track.
+      security: [{ bearerAuth: [applications:read] }]
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/EarlierPermit' }
+
+  /me/record-claims:
+    get:
+      operationId: listRecordClaims
+      summary: Your claims of permits issued before eBPCO
+      security: [{ bearerAuth: [applications:read] }]
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/RecordClaim' }
+    post:
+      operationId: claimEarlierPermit
+      summary: Say a permit issued before eBPCO is yours
+      description: |
+        An officer decides. The answer is the same whether or not the number
+        is on file, so it never tells anyone which permits the Municipality
+        holds. Give the date issued or the OR number with the permit number.
+      security: [{ bearerAuth: [applications:write] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [permitNumber]
+              properties:
+                permitNumber: { type: string, minLength: 2, maxLength: 40 }
+                dateIssued: { type: [string, 'null'], pattern: '^\d{4}-\d{2}-\d{2}$' }
+                orNumber: { type: [string, 'null'], maxLength: 40 }
+      responses:
+        '201':
+          description: Sent to the Municipality.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [claim]
+                properties:
+                  claim: { $ref: '#/components/schemas/RecordClaim' }
+        '400': { description: Neither the date issued nor the OR number was given. }
+        '409': { description: This permit is already claimed and waiting. }
+        '429': { description: Ten claims are already waiting. }
+
   /applications/renewal-check:
     get:
       operationId: checkRenewalPermit
@@ -496,6 +571,33 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
 
   schemas:
+    EarlierPermit:
+      type: object
+      required: [id, referenceNumber, permitType, permitNumber, dateIssued]
+      properties:
+        id: { type: string, format: uuid }
+        referenceNumber: { type: string, description: 'PRE-<year>-<NNNNNN>, eBPCO''s own reference for the record' }
+        permitType: { type: string }
+        permitNumber: { type: string, description: The number on the paper permit, as the register writes it }
+        dateIssued: { type: string, format: date }
+        validUntil: { type: [string, 'null'], format: date }
+        location: { type: [string, 'null'] }
+        scopeOfWork: { type: [string, 'null'] }
+        businessName: { type: [string, 'null'] }
+        issuedBy: { type: [string, 'null'] }
+        registerRef: { type: [string, 'null'], description: The register's own page or logbook reference }
+    RecordClaim:
+      type: object
+      required: [id, permitNumber, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        permitNumber: { type: string }
+        dateIssued: { type: [string, 'null'], format: date }
+        orNumber: { type: [string, 'null'] }
+        status: { type: string, enum: [pending, confirmed, rejected] }
+        note: { type: [string, 'null'], description: The officer's reason, when declined }
+        createdAt: { type: string, format: date-time }
+        decidedAt: { type: [string, 'null'], format: date-time }
     Limits:
       type: object
       additionalProperties: false

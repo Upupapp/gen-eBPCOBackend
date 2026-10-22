@@ -35,6 +35,9 @@ import { StepGuard } from './application/step-guard';
 import { TeamService } from './application/team.service';
 import { ArchiveService } from './application/archive.service';
 import { StaffTeamsController } from './transport/staff-teams.controller';
+import { RecordImportService } from './application/record-import.service';
+import { RecordHolderService } from './application/record-holder.service';
+import { CitizenRecordsController, StaffRecordsController } from './transport/records.controller';
 
 // Re-exported where it used to be declared, so callers that reach for it here
 // keep working. It now lives beside the port -- see calendar.repository.ts for
@@ -124,6 +127,17 @@ export { CALENDAR_REPOSITORY };
       inject: [SQL_CLIENT],
       useFactory: (db: SqlClient) => new ArchiveService(db),
     },
+    // Records before eBPCO (migration 069).
+    {
+      provide: RecordImportService,
+      inject: [SQL_CLIENT],
+      useFactory: (db: SqlClient) => new RecordImportService(db),
+    },
+    {
+      provide: RecordHolderService,
+      inject: [SQL_CLIENT],
+      useFactory: (db: SqlClient) => new RecordHolderService(db),
+    },
   ],
   controllers: [
     ApplicantApplicationsController, ApplicantWriteController,
@@ -137,6 +151,7 @@ export { CALENDAR_REPOSITORY };
     // imported by identity — a cycle for the sake of tidier filing.
     ReportsController,
     StaffTeamsController,
+    StaffRecordsController, CitizenRecordsController,
   ],
   exports: [StaffQueueService, EvaluationService, StepGuard, CALENDAR_REPOSITORY],
 })

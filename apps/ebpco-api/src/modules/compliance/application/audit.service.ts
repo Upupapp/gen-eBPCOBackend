@@ -73,7 +73,9 @@ export interface AuditInput {
     // A business registered at the counter (StaffBusinessRegistrationService).
     // Not `'account'`: the subject is the business, and its owner's account is
     // a side effect of creating it, not what the event is about.
-    | 'business';
+    | 'business'
+    // An import of the Municipality's records from before eBPCO (RecordImportService).
+    | 'record-import';
   readonly subjectId: string | null;
   readonly outcome: AuditOutcome;
   readonly actorAccountId?: string | null;

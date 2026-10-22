@@ -51,6 +51,8 @@ const filtersShape = z.object({
   q: z.string().min(1).max(120).optional(),
   category: z.enum(BUSINESS_CATEGORIES).optional(),
   status: z.enum(['Active', 'Inactive']).optional(),
+  // Migration 069: businesses from the registry imported from before eBPCO, or the others.
+  source: z.enum(['live', 'imported', 'all']).optional(),
 }).strict();
 
 /**
@@ -74,7 +76,9 @@ const SELECT = `
          acc.email as owner_email,
          acc.mobile_number as owner_mobile_number,
          (acc.photo_key is not null) as owner_has_photo,
-         (select count(*)::int from applications a where a.business_id = b.id) as application_count
+         (select count(*)::int from applications a where a.business_id = b.id) as application_count,
+         b.import_id, b.source_ref, b.record_holder_id, ap.record_holder as owner_is_holder,
+         (select i.ref from record_imports i where i.id = b.import_id) as import_ref
     from businesses b
     join applicants ap on ap.id = b.owner_applicant_id
     join accounts acc on acc.id = ap.account_id
@@ -86,6 +90,8 @@ interface BusinessRow {
   status: string; created_at: Date; owner_applicant_id: string; owner_name: string;
   owner_account_id: string; owner_email: string; owner_mobile_number: string | null;
   owner_has_photo: boolean; application_count: number;
+  import_id: string | null; source_ref: string | null; record_holder_id: string | null;
+  owner_is_holder: boolean; import_ref: string | null;
 }
 
 function onTheWire(row: BusinessRow): Record<string, unknown> {
@@ -109,16 +115,26 @@ function onTheWire(row: BusinessRow): Record<string, unknown> {
       // The account id, not the applicant id — GET /staff/citizens/:id/photo
       // (staff-citizens.controller.ts) is keyed on accounts.id, the same id
       // space the Citizens module itself already uses for "citizenId".
-      accountId: row.owner_account_id,
+      // Null for the person an imported register names (migration 069): they
+      // have no account until an officer links them to one.
+      accountId: row.owner_is_holder ? null : row.owner_account_id,
       name: row.owner_name,
-      email: row.owner_email,
-      mobileNumber: row.owner_mobile_number,
+      email: row.owner_is_holder ? null : row.owner_email,
+      mobileNumber: row.owner_is_holder ? null : row.owner_mobile_number,
+      isRecordHolder: row.owner_is_holder,
       // Whether to even ask for a photo — same reason staff-queue.service.ts
       // sends `applicantHasPhoto` on every row: twenty businesses should not
       // become twenty 404s to find out none of their owners set one.
       hasPhoto: row.owner_has_photo,
     },
     applicationCount: row.application_count,
+    // Set on a business imported from the registry before eBPCO.
+    imported: row.import_id === null ? null : {
+      importRef: row.import_ref,
+      registerRef: row.source_ref,
+      holderId: row.record_holder_id,
+      linked: row.owner_applicant_id !== row.record_holder_id,
+    },
   };
 }
 
@@ -249,7 +265,7 @@ export class StaffBusinessesController {
        select distinct ap.account_id, 'account-update', $1, $2
          from businesses b
          join applicants ap on ap.id = b.owner_applicant_id
-         ${audience === 'active' ? "where b.status = 'Active'" : ''}
+        where not ap.record_holder${audience === 'active' ? " and b.status = 'Active'" : ''}
        returning account_id`,
       ['Announcement from the LGU', message],
     );
@@ -372,6 +388,8 @@ export class StaffBusinessesController {
 
     if (filters.category !== undefined) where.push(`b.category = ${bind(filters.category)}`);
     if (filters.status !== undefined) where.push(`b.status = ${bind(filters.status)}`);
+    if (filters.source === 'live') where.push('b.import_id is null');
+    if (filters.source === 'imported') where.push('b.import_id is not null');
     if (filters.q !== undefined) {
       // Name or registration number.
       //

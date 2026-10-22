@@ -28,6 +28,9 @@ export const STAFF_NOTICE_TYPES: readonly StaffNoticeType[] = [
   // Migration 067: a citizen sent a valid ID to have their account verified --
   // the Administrators' and the Super Admin's to decide (CitizenVerificationService).
   { type: 'citizen-verification-requested', requiresAct: true },
+  // Migration 069: a citizen claimed a permit issued before eBPCO -- the
+  // Records Officers', Administrators' and Super Admin's to confirm (RecordHolderService).
+  { type: 'record-claimed', requiresAct: true },
 ];
 
 export interface StaffNotice {

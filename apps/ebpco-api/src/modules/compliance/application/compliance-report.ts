@@ -75,7 +75,10 @@ export async function complianceReport(
          on c.permit_type = a.permit_type
         and c.effective_from <= a.submitted_at::date
         and (c.effective_to is null or c.effective_to > a.submitted_at::date)
-      where a.submitted_at >= $1 and a.submitted_at < $2`,
+      where a.submitted_at >= $1 and a.submitted_at < $2
+        -- Records imported from before eBPCO (migration 069) were processed on
+        -- paper; their dates say when a permit was issued, not how long eBPCO took.
+        and a.import_id is null`,
     [from, to],
   );
 

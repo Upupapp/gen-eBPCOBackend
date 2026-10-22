@@ -92,7 +92,9 @@ export class ApplicantQueryService {
 
   async list(accountId: string, limit = 50): Promise<ReadonlyArray<Record<string, unknown>>> {
     const result = await this.db.query<Record<string, never>>(
-      `${RECORD_SQL} where ap.account_id = $1 order by a.updated_at desc limit $2`,
+      // A permit imported from before eBPCO (migration 069) is not an
+      // application the citizen filed: it has its own list (/me/earlier-permits).
+      `${RECORD_SQL} where ap.account_id = $1 and a.import_id is null order by a.updated_at desc limit $2`,
       [accountId, Math.min(Math.max(limit, 1), 100)],
     );
     const calendar = await this.calendars.load();
@@ -111,7 +113,7 @@ export class ApplicantQueryService {
   async byId(accountId: string, applicationId: string): Promise<Record<string, unknown> | null> {
     if (!/^[0-9a-fA-F-]{36}$/.test(applicationId)) return null;
     const result = await this.db.query<Record<string, never>>(
-      `${RECORD_SQL} where ap.account_id = $1 and a.id = $2`,
+      `${RECORD_SQL} where ap.account_id = $1 and a.id = $2 and a.import_id is null`,
       [accountId, applicationId],
     );
     const row = (result.rows as unknown as Record<string, unknown>[])[0];
