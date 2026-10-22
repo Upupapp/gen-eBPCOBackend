@@ -64,11 +64,15 @@ const rowsShape = z.object({ rows: z.array(z.record(z.string(), z.unknown())).mi
 const reasonShape = z.object({ reason: z.string().trim().min(5).max(500) }).strict();
 const listShape = z.object({ kind: kindShape.optional() }).strict();
 
+// The citizen by applicant id (a suggestion) or by account id (found in the Citizens list).
 const linkShape = z.object({
-  applicantId: z.string().uuid(),
+  applicantId: z.string().uuid().optional(),
+  accountId: z.string().uuid().optional(),
   applicationIds: z.array(z.string().uuid()).max(500).optional(),
   businessIds: z.array(z.string().uuid()).max(500).optional(),
-}).strict();
+}).strict().refine((value) => (value.applicantId === undefined) !== (value.accountId === undefined), {
+  message: 'name the citizen by applicantId or by accountId, not both',
+});
 const unlinkShape = z.object({
   reason: z.string().trim().min(5).max(500),
   applicationIds: z.array(z.string().uuid()).max(500).optional(),
@@ -270,8 +274,15 @@ export class StaffRecordsController {
     @Req() request: AuthenticatedRequest, @Param('holderId') holderId: string, @Body() body: unknown,
   ): Promise<Record<string, unknown>> {
     const officer = keeperOf(request);
-    const input = parse(linkShape, body);
-    const outcome = await this.holders.link({ officer, holderId: parse(z.string().uuid(), holderId), ...input });
+    const { accountId, applicantId, ...records } = parse(linkShape, body);
+    const citizen = applicantId ?? await this.holders.applicantOfAccount(accountId!);
+    if (citizen === null) {
+      throw new ProblemException(ProblemType.unprocessable, 'A precondition is unmet', HttpStatus.UNPROCESSABLE_ENTITY,
+        'Records can only be linked to a citizen’s own account.');
+    }
+    const outcome = await this.holders.link({
+      officer, holderId: parse(z.string().uuid(), holderId), applicantId: citizen, ...records,
+    });
     if (!outcome.ok) refuse(outcome);
     return { permits: outcome.permits, businesses: outcome.businesses };
   }

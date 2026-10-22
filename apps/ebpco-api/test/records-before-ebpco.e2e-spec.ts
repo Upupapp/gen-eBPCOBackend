@@ -248,12 +248,18 @@ describe('matching records to the people they belong to', () => {
 
     const holderId = suggestions[0]!.holder.id;
     expect((await send('POST', `/staff/records/holders/${holderId}/link`, evaluator, { applicantId: citizenApplicant })).statusCode).toBe(403);
-    const linked = await send('POST', `/staff/records/holders/${holderId}/link`, records, { applicantId: citizenApplicant });
+    // By account id, as an officer who found the citizen in the Citizens list names them.
+    expect((await send('POST', `/staff/records/holders/${holderId}/link`, records,
+      { applicantId: citizenApplicant, accountId: citizenAccount })).statusCode).toBe(400);
+    const linked = await send('POST', `/staff/records/holders/${holderId}/link`, records, { accountId: citizenAccount });
     expect(linked.json()).toEqual({ permits: 2, businesses: 1 });
+    const after = await send('GET', `/staff/records/citizens/${citizenAccount}`, records);
+    expect(after.json<{ linked: { permits: { holderId: string }[] } }>().linked.permits[0]!.holderId).toBe(holderId);
 
     const mine = await send('GET', '/me/earlier-permits', citizen);
     expect(mine.json<{ data: { permitNumber: string }[] }>().data.map((p) => p.permitNumber).sort())
       .toEqual(['BP-2019-0412', 'CO 2020/0033']);
+    expect(JSON.stringify(mine.json())).not.toContain('holderId');
     const businesses = await send('GET', '/businesses', citizen);
     expect(JSON.stringify(businesses.json())).toContain('"importedBeforeEbpco":true');
     // Not among the applications the citizen filed.

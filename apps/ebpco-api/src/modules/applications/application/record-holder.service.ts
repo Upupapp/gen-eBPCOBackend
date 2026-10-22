@@ -29,6 +29,8 @@ export interface EarlierPermit {
   readonly businessName: string | null;
   readonly issuedBy: string | null;
   readonly registerRef: string | null;
+  /** The register's person the record came with (staff views; left off the citizen's own list). */
+  readonly holderId?: string;
 }
 
 export interface EarlierBusiness {
@@ -38,6 +40,7 @@ export interface EarlierBusiness {
   readonly dateRegistered: string;
   readonly barangay: string;
   readonly status: string;
+  readonly holderId?: string;
 }
 
 export interface HolderView {
@@ -91,7 +94,7 @@ const PERMIT_SQL = `
          to_char(g.issued_date at time zone 'Asia/Manila', 'YYYY-MM-DD') as date_issued,
          to_char(g.expires_on, 'YYYY-MM-DD') as valid_until, a.location, g.scope,
          coalesce(b.name, a.form->'imported'->>'businessName') as business_name,
-         g.approving_official, a.source_ref
+         g.approving_official, a.source_ref, a.record_holder_id
     from applications a
     join generated_permits g on g.application_id = a.id
     left join businesses b on b.id = a.business_id`;
@@ -99,22 +102,27 @@ const PERMIT_SQL = `
 interface PermitRow {
   id: string; reference_number: string; permit_type: string; permit_number: string; date_issued: string;
   valid_until: string | null; location: string | null; scope: string | null; business_name: string | null;
-  approving_official: string | null; source_ref: string | null;
+  approving_official: string | null; source_ref: string | null; record_holder_id: string;
 }
 
 const toPermit = (r: PermitRow): EarlierPermit => ({
   id: r.id, referenceNumber: r.reference_number, permitType: r.permit_type, permitNumber: r.permit_number,
   dateIssued: r.date_issued, validUntil: r.valid_until, location: r.location, scopeOfWork: r.scope,
   businessName: r.business_name, issuedBy: r.approving_official, registerRef: r.source_ref,
+  holderId: r.record_holder_id,
 });
 
-interface BusinessRow { id: string; name: string; registration_number: string; date_registered: string; barangay: string; status: string }
+interface BusinessRow {
+  id: string; name: string; registration_number: string; date_registered: string; barangay: string; status: string;
+  record_holder_id: string;
+}
 const BUSINESS_SQL = `
-  select id, name, registration_number, to_char(date_registered, 'YYYY-MM-DD') as date_registered, barangay, status
+  select id, name, registration_number, to_char(date_registered, 'YYYY-MM-DD') as date_registered, barangay, status,
+         record_holder_id
     from businesses`;
 const toBusiness = (r: BusinessRow): EarlierBusiness => ({
   id: r.id, name: r.name, registrationNumber: r.registration_number, dateRegistered: r.date_registered,
-  barangay: r.barangay, status: r.status,
+  barangay: r.barangay, status: r.status, holderId: r.record_holder_id,
 });
 
 interface HolderRow {
@@ -431,7 +439,11 @@ export class RecordHolderService {
        where ap.account_id = $1 and a.import_id is not null and a.archived_at is null
        order by g.issued_date desc`,
       [accountId]);
-    return rows.map(toPermit);
+    // The holder is the Municipality's bookkeeping, not the citizen's business.
+    return rows.map((row) => {
+      const { holderId: _holder, ...permit } = toPermit(row);
+      return permit;
+    });
   }
 
   async claimsOf(accountId: string): Promise<ClaimView[]> {
