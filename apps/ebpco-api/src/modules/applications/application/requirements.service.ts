@@ -36,7 +36,22 @@ export interface RequirementDocument {
   readonly required: boolean;
   /** The evaluation stage that checks it (migration 060). Absent from a caller that predates it: Initial. */
   readonly stage?: ChecklistStage | undefined;
+  /** Asked only of a residential or a business application (migration 068); absent or null: of every one. */
+  readonly applicantKind?: 'residential' | 'business' | null | undefined;
 }
+
+/**
+ * Which rows a caller sees (migration 068): the rows for one kind of applicant
+ * plus the rows for everyone, every row ('all', the checklist editor), or --
+ * left out -- the rows for everyone only.
+ */
+export type KindFilter = 'residential' | 'business' | 'all' | undefined;
+
+const KIND_CLAUSE = (filter: KindFilter, param: string): string => (filter === 'all'
+  ? ''
+  : filter === undefined
+    ? ' and applicant_kind is null'
+    : ` and (applicant_kind is null or applicant_kind = ${param})`);
 
 export type RequirementsResult =
   | { readonly ok: true; readonly documents: readonly RequirementDocument[] }
@@ -62,24 +77,81 @@ export class RequirementsService {
    * a caller has to say which one it is filing to see its checklist, the
    * same way the wizard already has to know before it can show step 3.
    */
+  /**
+   * Who may apply for each active permit type (migration 068): residential,
+   * business, or both. The portals read it to offer only the choices that are
+   * open, and the filing check refuses the rest.
+   */
+  async permitTypes(): Promise<ReadonlyArray<{ permitType: string; applicantKinds: readonly string[] }>> {
+    const { rows } = await this.db.query<{ permit_type: string; applicant_kinds: string[] }>(
+      `select permit_type, applicant_kinds from permit_types where retired_at is null order by permit_type`,
+    );
+    return rows.map((row) => ({ permitType: row.permit_type, applicantKinds: row.applicant_kinds }));
+  }
+
+  async applicantKinds(permitType: string): Promise<readonly string[]> {
+    const { rows } = await this.db.query<{ applicant_kinds: string[] }>(
+      'select applicant_kinds from permit_types where permit_type = $1', [permitType],
+    );
+    return rows[0]?.applicant_kinds ?? ['residential', 'business'];
+  }
+
   async forPermitType(
-    permitType: string, applicationAction?: string, tx: SqlClient = this.db,
+    permitType: string, applicationAction?: string, tx: SqlClient = this.db, kind?: KindFilter,
   ): Promise<readonly RequirementDocument[]> {
+    type Row = {
+      code: string; label: string; description: string; required: boolean; stage: ChecklistStage;
+      applicant_kind: 'residential' | 'business' | null;
+    };
+    const kinded = kind !== undefined && kind !== 'all';
     const result = applicationAction === undefined
-      ? await tx.query<{ code: string; label: string; description: string; required: boolean; stage: ChecklistStage }>(
-          `select code, label, description, required, stage from document_requirements
-            where permit_type = $1 and application_action is null and archived_at is null
+      ? await tx.query<Row>(
+          `select code, label, description, required, stage, applicant_kind from document_requirements
+            where permit_type = $1 and application_action is null and archived_at is null${KIND_CLAUSE(kind, '$2')}
             order by position, code`,
-          [permitType],
+          kinded ? [permitType, kind] : [permitType],
         )
-      : await tx.query<{ code: string; label: string; description: string; required: boolean; stage: ChecklistStage }>(
-          `select code, label, description, required, stage from document_requirements
+      : await tx.query<Row>(
+          `select code, label, description, required, stage, applicant_kind from document_requirements
             where permit_type = $1 and (application_action is null or application_action = $2)
-              and archived_at is null
+              and archived_at is null${KIND_CLAUSE(kind, '$3')}
             order by position, code`,
-          [permitType, applicationAction],
+          kinded ? [permitType, applicationAction, kind] : [permitType, applicationAction],
         );
-    return result.rows;
+    // `applicantKind` only on a row that has one, so a checklist snapshot of
+    // rows for everyone reads exactly as it did before 068.
+    return result.rows.map(({ applicant_kind: applicantKind, ...row }) =>
+      (applicantKind === null ? row : { ...row, applicantKind }));
+  }
+
+  /** Sets who may apply for a permit type (migration 068), for an LGU whose ordinance restricts one. */
+  async setApplicantKinds(options: {
+    permitType: string; applicantKinds: readonly ('residential' | 'business')[]; officer: Caller;
+  }): Promise<RequirementsResult | { readonly ok: true; readonly applicantKinds: readonly string[] }> {
+    const kinds = [...new Set(options.applicantKinds)].sort();
+    if (kinds.length === 0) {
+      return { ok: false, reason: 'no-kind', detail: 'At least one kind of applicant must be able to apply.' };
+    }
+    return this.db.transaction(async (tx) => {
+      const before = await tx.query<{ applicant_kinds: string[] }>(
+        'select applicant_kinds from permit_types where permit_type = $1 for update', [options.permitType],
+      );
+      if (before.rows.length === 0) {
+        return { ok: false, reason: 'unknown-permit-type', detail: `The LGU does not issue a "${options.permitType}" permit.` };
+      }
+      await tx.query('update permit_types set applicant_kinds = $2 where permit_type = $1', [options.permitType, kinds]);
+      await this.audit.append({
+        action: 'permit-type.applicant-kinds-changed',
+        subjectType: 'application',
+        subjectId: null,
+        outcome: 'allowed',
+        actorAccountId: options.officer.accountId,
+        actorRole: options.officer.kind,
+        beforeState: { permitType: options.permitType, applicantKinds: before.rows[0]!.applicant_kinds },
+        afterState: { permitType: options.permitType, applicantKinds: kinds },
+      }, tx);
+      return { ok: true as const, applicantKinds: kinds };
+    });
   }
 
   /**
@@ -128,7 +200,7 @@ export class RequirementsService {
         };
       }
 
-      const before = await this.forPermitType(permitType, applicationAction, tx);
+      const before = await this.forPermitType(permitType, applicationAction, tx, 'all');
 
       // Archive, never delete (2026-09-29): a document the new list leaves out
       // is set aside, visible in the Archive and restorable there; one saved
@@ -143,11 +215,12 @@ export class RequirementsService {
       );
       for (const [position, document] of documents.entries()) {
         const values = [permitType, document.code.trim(), document.label.trim(), document.description ?? '',
-          document.required, position, action, now, officer.accountId, document.stage ?? 'Initial'];
+          document.required, position, action, now, officer.accountId, document.stage ?? 'Initial',
+          document.applicantKind ?? null];
         const kept = await tx.query(
           `update document_requirements
               set label = $3, description = $4, required = $5, position = $6, updated_at = $8, updated_by = $9,
-                  stage = $10, archived_at = null, archived_by = null
+                  stage = $10, applicant_kind = $11, archived_at = null, archived_by = null
             where permit_type = $1 and code = $2 and application_action is not distinct from $7::text
             returning id`,
           values,
@@ -155,8 +228,9 @@ export class RequirementsService {
         if (kept.rows.length > 0) continue;
         await tx.query(
           `insert into document_requirements
-             (permit_type, code, label, description, required, position, application_action, updated_at, updated_by, stage)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+             (permit_type, code, label, description, required, position, application_action, updated_at, updated_by, stage,
+              applicant_kind)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           values,
         );
       }
@@ -172,7 +246,7 @@ export class RequirementsService {
         afterState: { permitType, applicationAction: applicationAction ?? null, documents },
       }, tx);
 
-      return { ok: true, documents: await this.forPermitType(permitType, applicationAction, tx) };
+      return { ok: true, documents: await this.forPermitType(permitType, applicationAction, tx, 'all') };
     });
   }
 }

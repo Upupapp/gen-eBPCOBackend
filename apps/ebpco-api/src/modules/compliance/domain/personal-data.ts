@@ -616,6 +616,8 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     updated_by: linkable('audit', ACCOUNTABILITY),
     // The evaluation stage that checks it (060).
     stage: none('statutory'),
+    // Asked only of a residential or a business application (068).
+    applicant_kind: none('statutory'),
     // Archived instead of deleted when a checklist is saved without it (062).
     archived_at: none('statutory'),
     archived_by: linkable('audit', ACCOUNTABILITY),
@@ -893,7 +895,7 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
   // `retired_at` records that the LGU stopped issuing a permit type. About the
   // municipality's services, not about any person.
   permit_types: {
-    permit_type: none(), service_domain: none(), retired_at: none(),
+    permit_type: none(), service_domain: none(), retired_at: none(), applicant_kinds: none(),
     // Who retired it (062), for the Archive list.
     retired_by: linkable('audit', ACCOUNTABILITY),
   },

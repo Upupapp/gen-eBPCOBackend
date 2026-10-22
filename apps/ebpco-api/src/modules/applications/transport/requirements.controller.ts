@@ -24,6 +24,13 @@ const documentShape = z.object({
   required: z.boolean(),
   // The evaluation stage that checks it (migration 060). Omitted: Initial.
   stage: z.enum(['Initial', 'Zoning', 'Fire Safety', 'OBO']).optional(),
+  // Asked only of a residential or a business application (migration 068). Omitted: of every one.
+  applicantKind: z.enum(['residential', 'business']).nullable().optional(),
+}).strict();
+
+/** Who may apply for a permit type (migration 068). */
+const applicantKindsShape = z.object({
+  applicantKinds: z.array(z.enum(['residential', 'business'])).min(1).max(2),
 }).strict();
 
 const replaceShape = z.object({
@@ -84,12 +91,28 @@ export class RequirementsController {
   async forApplicant(
     @Param('permitType') permitType: string,
     @Query('applicationAction') applicationActionParam?: string,
+    @Query('applyingAs') applyingAsParam?: string,
   ): Promise<Record<string, unknown>> {
     const applicationAction = parseApplicationAction(applicationActionParam);
+    // Migration 068: the rows for this kind of applicant as well, when the
+    // caller says which (the business signatory's authority, for a business).
+    const applyingAs = applyingAsParam === 'residential' || applyingAsParam === 'business' ? applyingAsParam : undefined;
     return {
-      permitType, applicationAction: applicationAction ?? null,
-      documents: await this.requirements.forPermitType(permitType, applicationAction),
+      permitType, applicationAction: applicationAction ?? null, applyingAs: applyingAs ?? null,
+      // Who may apply -- 'residential', 'business', or both.
+      applicantKinds: await this.requirements.applicantKinds(permitType),
+      documents: await this.requirements.forPermitType(permitType, applicationAction, undefined, applyingAs),
     };
+  }
+
+  /**
+   * Every permit type filed today and who may apply for it (migration 068), so
+   * a catalog can say "Business only" before anyone opens a form.
+   */
+  @Get('permit-types')
+  @RequireScopes('applications:read')
+  async permitTypes(): Promise<Record<string, unknown>> {
+    return { items: await this.requirements.permitTypes() };
   }
 
   @Get('staff/config/requirements/:permitType')
@@ -101,8 +124,37 @@ export class RequirementsController {
     const applicationAction = parseApplicationAction(applicationActionParam);
     return {
       permitType, applicationAction: applicationAction ?? null,
-      documents: await this.requirements.forPermitType(permitType, applicationAction),
+      applicantKinds: await this.requirements.applicantKinds(permitType),
+      // Every row, each with the kind of applicant it is asked of, for the editor.
+      documents: await this.requirements.forPermitType(permitType, applicationAction, undefined, 'all'),
     };
+  }
+
+  /**
+   * Who may apply for a permit type (migration 068). By law every type is open
+   * to both; an LGU whose own ordinance restricts one sets it here.
+   */
+  @Put('staff/config/permit-types/:permitType/applicant-kinds')
+  @RequireScopes('staff:administer')
+  async setApplicantKinds(
+    @Param('permitType') permitType: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() body: unknown,
+  ): Promise<Record<string, unknown>> {
+    const parsed = applicantKindsShape.safeParse(body);
+    if (!parsed.success) {
+      throw ProblemException.validation(parsed.error.issues.map((issue) => ({
+        pointer: `/${issue.path.join('/')}`, message: issue.message,
+      })));
+    }
+    const result = await this.requirements.setApplicantKinds({
+      permitType, applicantKinds: parsed.data.applicantKinds, officer: callerOf(request),
+    });
+    if (!result.ok) {
+      if (result.reason === 'unknown-permit-type') throw ProblemException.notFound(result.detail);
+      throw ProblemException.validation([{ pointer: '/applicantKinds', message: result.detail }]);
+    }
+    return { permitType, applicantKinds: 'applicantKinds' in result ? result.applicantKinds : [] };
   }
 
   /**

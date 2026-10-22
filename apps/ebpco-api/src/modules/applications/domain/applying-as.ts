@@ -21,6 +21,23 @@
 
 export type ApplyingAs = 'residential' | 'business';
 
+/** Every kind, the default for a permit type (migration 068). */
+export const BOTH: readonly ApplyingAs[] = ['residential', 'business'];
+
+/**
+ * Why `applyingAs` is not open for this permit type (migration 068: a Sign
+ * Permit is a business's), in the applicant's words, or null.
+ */
+export function applicantKindProblem(
+  permitType: string, applyingAs: ApplyingAs, allowed: readonly ApplyingAs[],
+): string | null {
+  if (allowed.includes(applyingAs)) return null;
+  const article = /^[aeiou]/i.test(permitType) ? 'An' : 'A';
+  return allowed.includes('business')
+    ? `${article} ${permitType} is filed for a business. Apply as Business and choose the business it is for.`
+    : `${article} ${permitType} is filed by a private individual. Apply as Residential / Private Individual.`;
+}
+
 export function applyingAsOf(form: unknown, businessId: string | null): ApplyingAs {
   const value = typeof form === 'object' && form !== null ? (form as Record<string, unknown>)['applyingAs'] : undefined;
   if (value === 'residential' || value === 'business') return value;
@@ -40,8 +57,12 @@ export function propertyOwnerOf(form: unknown): string | null {
  * Why an application cannot be filed as it stands, in the applicant's words,
  * or null. Checked when it is filed -- a draft may be half-chosen.
  */
-export function applyingAsProblem(form: unknown, businessId: string | null): string | null {
+export function applyingAsProblem(
+  form: unknown, businessId: string | null, permitType?: string, allowed: readonly ApplyingAs[] = BOTH,
+): string | null {
   const applyingAs = applyingAsOf(form, businessId);
+  const kind = applicantKindProblem(permitType ?? 'permit', applyingAs, allowed);
+  if (kind !== null) return kind;
   if (applyingAs === 'business' && businessId === null) {
     return 'Choose the business this application is for, or apply as Residential / Private Individual.';
   }

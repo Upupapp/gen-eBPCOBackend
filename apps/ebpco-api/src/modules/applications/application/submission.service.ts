@@ -10,7 +10,7 @@ import { RequirementDocument, RequirementsService } from './requirements.service
 import { RegistrationVerificationService } from '../../identity/application/registration-verification.service';
 import { RenewalRefusal, resolveRenewal } from './resolve-renewal';
 import { draftReference } from '../domain/references';
-import { applyingAsProblem } from '../domain/applying-as';
+import { ApplyingAs, BOTH, applicantKindProblem, applyingAsOf, applyingAsProblem } from '../domain/applying-as';
 import { VerificationStatus, filingBlockedBy } from '../../identity/application/citizen-verification.service';
 
 /**
@@ -50,7 +50,7 @@ export type SubmitResult =
 
 /** Why an applicant cannot file this yet (migration 067), or null. */
 async function filingProblem(
-  db: SqlClient, accountId: string, form: unknown, businessId: string | null,
+  db: SqlClient, accountId: string, form: unknown, businessId: string | null, permitType: string,
 ): Promise<{ reason: 'account-not-verified' | 'applying-as'; detail: string } | null> {
   const { rows } = await db.query<{ verification_status: VerificationStatus; verification_note: string | null }>(
     'select verification_status, verification_note from applicants where account_id = $1', [accountId],
@@ -60,8 +60,16 @@ async function filingProblem(
     submittedAt: null, decidedAt: null, idType: null, idNumber: null, hasFront: false, hasBack: false, decidedBy: null,
   });
   if (blocked !== null) return { reason: 'account-not-verified', detail: blocked };
-  const problem = applyingAsProblem(form, businessId);
+  const problem = applyingAsProblem(form, businessId, permitType, await applicantKindsOf(db, permitType));
   return problem === null ? null : { reason: 'applying-as', detail: problem };
+}
+
+/** Who may apply for `permitType` (migration 068); both when the type is unknown here. */
+export async function applicantKindsOf(db: SqlClient, permitType: string): Promise<readonly ApplyingAs[]> {
+  const { rows } = await db.query<{ applicant_kinds: ApplyingAs[] }>(
+    'select applicant_kinds from permit_types where permit_type = $1', [permitType],
+  );
+  return rows[0]?.applicant_kinds ?? BOTH;
 }
 
 export interface Submission {
@@ -234,7 +242,9 @@ export class SubmissionService {
       // Migration 067: filing needs a verified account, and a residential or
       // business application that says which. A draft may wait for both.
       if (submission.saveAsDraft !== true) {
-        const blocked = await filingProblem(tx, caller.accountId, submission.form, submission.businessId);
+        const blocked = await filingProblem(
+          tx, caller.accountId, submission.form, submission.businessId, submission.permitType,
+        );
         if (blocked !== null) return { ok: false, ...blocked };
       }
 
@@ -430,14 +440,14 @@ export class SubmissionService {
   async draftFilingProblem(caller: Caller, applicationId: string): Promise<{
     reason: 'account-not-verified' | 'applying-as'; detail: string;
   } | null> {
-    const { rows } = await this.db.query<{ form: unknown; business_id: string | null }>(
-      `select a.form, a.business_id from applications a join applicants ap on ap.id = a.applicant_id
+    const { rows } = await this.db.query<{ form: unknown; business_id: string | null; permit_type: string }>(
+      `select a.form, a.business_id, a.permit_type from applications a join applicants ap on ap.id = a.applicant_id
         where a.id = $1 and ap.account_id = $2`,
       [applicationId, caller.accountId],
     );
     const row = rows[0];
     if (row === undefined) return null;
-    return filingProblem(this.db, caller.accountId, row.form, row.business_id);
+    return filingProblem(this.db, caller.accountId, row.form, row.business_id, row.permit_type);
   }
 
   async updateDraft(options: {
@@ -458,9 +468,9 @@ export class SubmissionService {
       // applicant-facing route already enforces.
       const found = await tx.query<{
         id: string; lifecycle_status: string; applicant_id: string; permit_type: string;
-        application_action: 'New' | 'Renewal' | 'Amendment'; business_id: string | null;
+        application_action: 'New' | 'Renewal' | 'Amendment'; business_id: string | null; form: unknown;
       }>(
-        `select a.id, a.lifecycle_status, a.applicant_id, a.permit_type, a.application_action, a.business_id
+        `select a.id, a.lifecycle_status, a.applicant_id, a.permit_type, a.application_action, a.business_id, a.form
            from applications a
            join applicants ap on ap.id = a.applicant_id
           where a.id = $1 and ap.account_id = $2
@@ -534,9 +544,16 @@ export class SubmissionService {
       // checklist (`fileApplication()`'s own comment on why THAT stays
       // fixed forever), a Draft has not been judged against anything yet,
       // so its checklist should track what it currently says it's for.
+      // And by who applies (migration 068): a business's application also
+      // asks for the signatory's authority, so a change of Applying as (in the
+      // form, or by choosing or dropping the business) re-snapshots too.
       let requiredDocuments: readonly RequirementDocument[] | undefined;
-      if (patch.permitType !== undefined || patch.applicationAction !== undefined) {
-        requiredDocuments = await this.requirements.forPermitType(nextPermitType, nextAction, tx);
+      if (patch.permitType !== undefined || patch.applicationAction !== undefined
+          || patch.form !== undefined || patch.businessId !== undefined) {
+        const nextKind = applyingAsOf(
+          patch.form ?? before.form, patch.businessId !== undefined ? patch.businessId : before.business_id,
+        );
+        requiredDocuments = await this.requirements.forPermitType(nextPermitType, nextAction, tx, nextKind);
       }
 
       const assignments: string[] = [];
@@ -662,6 +679,15 @@ export class SubmissionService {
       ...submission, email: normaliseEmail(applicant.email),
       businessId: options.businessId, business: options.business,
     });
+
+    // Who may apply for this permit type (migration 068), at the counter too.
+    const walkInKind = applyingAsOf(
+      submission.form, options.businessId ?? (options.business !== null ? 'new' : null),
+    );
+    const kindProblem = applicantKindProblem(
+      submission.permitType, walkInKind, await applicantKindsOf(this.db, submission.permitType),
+    );
+    if (kindProblem !== null) return { ok: false, reason: 'applying-as', detail: kindProblem };
 
     return this.db.transaction(async (tx) => {
       const replay = await lookup<{
@@ -895,7 +921,10 @@ export class SubmissionService {
     // in March cannot become non-compliant in April because the LGU added a
     // document, and an officer looking at this later needs the list it was
     // actually judged against — not whatever the catalogue says today.
-    const requirements = await this.requirements.forPermitType(submission.permitType, submission.applicationAction, tx);
+    const requirements = await this.requirements.forPermitType(
+      submission.permitType, submission.applicationAction, tx,
+      applyingAsOf(submission.form, submission.businessId ?? null),
+    );
 
     // A Draft is a real row from the moment it exists -- same charter and
     // requirements snapshot behaviour -- it simply has not been filed yet:
