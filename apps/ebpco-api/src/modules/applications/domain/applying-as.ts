@@ -8,9 +8,12 @@
  * one owner/applicant block takes a person, or an enterprise with its form of
  * ownership:
  *
- *   - 'residential': a private individual for their own (or a family
- *     member's) property. No business. `form.propertyOwner` says whether the
- *     applicant owns the lot or names the owner they apply for.
+ *   - 'residential': a private individual for their own property. No
+ *     business. Owner ruling 2026-10-28: a citizen applies only for
+ *     themselves -- the "Do you own the property?" question is gone, and an
+ *     application for someone else's property is refused; that owner applies
+ *     from their own account. `form.propertyOwner` survives only on
+ *     applications filed before the ruling.
  *   - 'business': for a registered business or commercial establishment. The
  *     business (with its DTI/SEC/CDA registration) is the owner of record.
  *
@@ -44,7 +47,7 @@ export function applyingAsOf(form: unknown, businessId: string | null): Applying
   return businessId === null ? 'residential' : 'business';
 }
 
-/** The lot owner a residential application names, or null when the applicant owns it. */
+/** The lot owner a residential application filed before 2026-10-28 named, or null when the applicant owns it. */
 export function propertyOwnerOf(form: unknown): string | null {
   const owner = typeof form === 'object' && form !== null ? (form as Record<string, unknown>)['propertyOwner'] : undefined;
   if (typeof owner !== 'object' || owner === null) return null;
@@ -70,10 +73,11 @@ export function applyingAsProblem(
     return 'A residential application is not filed for a business. Remove the business, or apply as Business.';
   }
   if (applyingAs === 'residential') {
+    // An older app still asks "Do you own the property?"; a "No" is refused
+    // with the rule rather than filed for someone who never asked.
     const owner = typeof form === 'object' && form !== null ? (form as Record<string, unknown>)['propertyOwner'] : undefined;
-    if (typeof owner === 'object' && owner !== null && (owner as Record<string, unknown>)['isApplicant'] === false
-        && propertyOwnerOf(form) === null) {
-      return 'Name the owner of the property you are applying for.';
+    if (typeof owner === 'object' && owner !== null && (owner as Record<string, unknown>)['isApplicant'] === false) {
+      return 'You can apply only for your own property. If it belongs to someone else, they apply from their own account.';
     }
   }
   return null;

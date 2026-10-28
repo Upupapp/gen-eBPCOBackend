@@ -88,7 +88,7 @@ afterEach(async () => {
 const fileSign = (applyingAs: 'residential' | 'business') => send('POST', '/applications', citizen, {
   permitType: 'Sign Permit', applicationAction: 'New', location: 'Rizal St., Poblacion',
   ...(applyingAs === 'business' ? { businessId } : {}),
-  form: applyingAs === 'business' ? { applyingAs } : { applyingAs, propertyOwner: { isApplicant: true } },
+  form: { applyingAs },
 });
 
 describe('who may apply for each permit type', () => {

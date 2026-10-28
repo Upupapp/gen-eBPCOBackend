@@ -89,7 +89,7 @@ const sendId = (token: string) => send('PUT', '/me/verification', token, {
 const fileResidential = (token: string, form: Record<string, unknown> = {}) => send('POST', '/applications', token, {
   permitType: 'Building Permit', applicationAction: 'New',
   location: 'Purok 3, Poblacion, Castilla, Sorsogon',
-  form: { applyingAs: 'residential', propertyOwner: { isApplicant: true }, scopeOfWork: 'Two-storey house', ...form },
+  form: { applyingAs: 'residential', scopeOfWork: 'Two-storey house', ...form },
 });
 
 beforeEach(async () => {
@@ -242,10 +242,13 @@ describe('one account files residential and business applications', () => {
     expect(noBusiness.statusCode).toBe(422);
     expect(noBusiness.json<{ detail: string }>().detail).toContain('Choose the business');
 
-    const ownerUnnamed = await fileResidential(citizen.token, { propertyOwner: { isApplicant: false } });
-    expect(ownerUnnamed.statusCode).toBe(422);
-    expect((await fileResidential(citizen.token, {
+    // Owner ruling 2026-10-28: a citizen applies only for themselves. An
+    // older app's "applying for the owner" is refused with the rule.
+    const forSomeoneElse = await fileResidential(citizen.token, {
       propertyOwner: { isApplicant: false, name: 'Lorenzo Dimaculangan', relationship: 'Father' },
-    })).statusCode).toBe(201);
+    });
+    expect(forSomeoneElse.statusCode).toBe(422);
+    expect(forSomeoneElse.json<{ detail: string }>().detail).toContain('only for your own property');
+    expect((await fileResidential(citizen.token)).statusCode).toBe(201);
   });
 });
