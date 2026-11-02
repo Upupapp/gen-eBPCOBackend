@@ -60,6 +60,8 @@ const SATISFIES: Readonly<Record<Precondition, (snapshot: ApplicationSnapshot) =
   'evaluations-complete': (s) => s.evaluationsComplete,
   'permit-generated': (s) => s.permitGenerated,
   'permit-released': (s) => s.permitReleased,
+  'delivery-dispatched': (s) => s.deliveryStatus === 'out-for-delivery',
+  'delivery-returned': (s) => s.deliveryStatus === 'returned',
 };
 
 export interface DecideOptions {

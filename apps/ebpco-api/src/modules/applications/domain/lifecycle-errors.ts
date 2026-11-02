@@ -78,6 +78,10 @@ export const PRECONDITION_MESSAGE: Readonly<Record<Precondition, string>> = {
     'Not every evaluation stage has been completed.',
   'permit-generated':
     'No permit has been generated for this application yet.',
+  'delivery-dispatched':
+    'The permit has not been handed to a courier yet. Record the courier and the tracking number first.',
+  'delivery-returned':
+    'The courier has not returned this permit to the office.',
   'permit-released':
     'This permit has not actually been released yet — use Release, not a direct status change.',
 };

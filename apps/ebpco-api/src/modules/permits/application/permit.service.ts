@@ -276,6 +276,22 @@ export class PermitService {
         };
       }
 
+      // Migration 070: an applicant who asked for delivery but came to the
+      // counter takes it here, and the delivery request goes; one already with
+      // a courier is not the officer's to hand over twice.
+      const delivery = await tx.query<{ status: string }>(
+        'select status from permit_deliveries where application_id = $1 for update', [applicationId]);
+      const deliveryStatus = delivery.rows[0]?.status;
+      if (deliveryStatus !== undefined && deliveryStatus !== 'requested' && deliveryStatus !== 'returned') {
+        return {
+          ok: false, reason: 'not-ready',
+          detail: 'This permit is with the courier. Record its return before releasing it at the counter.',
+        };
+      }
+      if (deliveryStatus !== undefined) {
+        await tx.query('delete from permit_deliveries where application_id = $1', [applicationId]);
+      }
+
       const release = await tx.query<{ released_at: Date | null }>(
         'select released_at from permit_releases where application_id = $1 for update',
         [applicationId],

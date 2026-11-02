@@ -183,6 +183,18 @@ export const CATALOG: readonly CatalogEntry[] = [
     deepLink: APPLICATION,
     title: 'Account updated',
     body: 'Something changed on your account.' },
+  // Migration 070: a permit delivered by courier. The courier and the
+  // tracking number are added to the first one's body when it is sent.
+  { type: 'out-for-delivery', dartName: 'outForDelivery', category: 'permitStatus', priority: 'progress',
+    requiresAction: false, statutory: false, serverGenerated: true,
+    deepLink: APPLICATION,
+    title: 'Permit on its way',
+    body: 'Your permit was handed to the courier and is on its way to you.' },
+  { type: 'permit-delivered', dartName: 'permitDelivered', category: 'permitStatus', priority: 'action',
+    requiresAction: true, statutory: true, serverGenerated: true,
+    deepLink: APPLICATION,
+    title: 'Permit delivered',
+    body: 'The courier says your permit was delivered. Open the application and confirm you received it.' },
 ];
 
 // Tried adding an 'application-restored' type here for the Archive screen's

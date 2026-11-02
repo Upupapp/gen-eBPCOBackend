@@ -35,6 +35,8 @@ export interface ApplicationSnapshot {
   readonly paymentVerified: boolean;
   readonly permitGenerated: boolean;
   readonly permitReleased: boolean;
+  /** Migration 070: where the courier delivery stands, or null when the applicant picks the permit up. */
+  readonly deliveryStatus: string | null;
 }
 
 /** Who is attempting the move. */

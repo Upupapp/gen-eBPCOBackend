@@ -66,6 +66,7 @@ interface SnapshotRow {
   payment_verified: boolean;
   permit_generated: boolean;
   permit_released: boolean;
+  delivery_status: string | null;
 }
 
 /**
@@ -136,7 +137,8 @@ const SNAPSHOT_SQL = `
     exists (
       select 1 from permit_releases r
        where r.application_id = a.id and r.released_at is not null
-    ) as permit_released
+    ) as permit_released,
+    (select d.status from permit_deliveries d where d.application_id = a.id) as delivery_status
   from applications a
   join applicants ap on ap.id = a.applicant_id
   join accounts acc on acc.id = ap.account_id
@@ -181,6 +183,7 @@ export class LifecycleService {
       paymentVerified: row.payment_verified,
       permitGenerated: row.permit_generated,
       permitReleased: row.permit_released,
+      deliveryStatus: row.delivery_status,
     };
   }
 

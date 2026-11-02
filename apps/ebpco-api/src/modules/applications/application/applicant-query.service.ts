@@ -56,9 +56,11 @@ const RECORD_SQL = `
     (select min(t.occurred_at) from application_transitions t
       where t.application_id = a.id and t.from_status = 'Revision Required'
         and t.to_status = 'Under Evaluation') as suspended_to,
-    (select max(t.occurred_at) from application_transitions t
+    -- The LGU's part ends when the permit is released, handed to a courier
+    -- (migration 070: the courier's days are not processing time), or refused.
+    (select min(t.occurred_at) from application_transitions t
       where t.application_id = a.id
-        and t.to_status in ('Released', 'Completed', 'Rejected')) as completed_at,
+        and t.to_status in ('Out for Delivery', 'Released', 'Completed', 'Rejected')) as completed_at,
     -- A payment the Cashier rejected is not one waiting on them: counting it
     -- told the applicant "waiting for the Cashier" forever and hid Pay Now, so
     -- they could never pay again (live pass, 2026-09-30).

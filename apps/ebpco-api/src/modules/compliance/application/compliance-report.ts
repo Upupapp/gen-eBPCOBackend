@@ -62,9 +62,11 @@ export async function complianceReport(
   const rows = await db.query<ApplicationRow>(
     `select a.id, a.permit_type, a.classification, c.pledged_working_days,
             a.submitted_at,
-            (select max(t.occurred_at) from application_transitions t
+            -- Handed to a courier counts as done (migration 070): the courier's
+            -- days are not the LGU's processing time.
+            (select min(t.occurred_at) from application_transitions t
               where t.application_id = a.id
-                and t.to_status in ('Released', 'Completed', 'Rejected')) as completed_at,
+                and t.to_status in ('Out for Delivery', 'Released', 'Completed', 'Rejected')) as completed_at,
             (select min(t.occurred_at) from application_transitions t
               where t.application_id = a.id and t.to_status = 'Revision Required') as suspended_from,
             (select min(t.occurred_at) from application_transitions t

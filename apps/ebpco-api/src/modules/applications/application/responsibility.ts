@@ -99,6 +99,7 @@ export function stepFor(status: LifecycleStatus, nextStage: EvaluationStage | nu
     case 'Approved': return officerStep('Generate the permit', 'staff:approve');
     case 'Permit Generated': return officerStep('Prepare the release', 'staff:release');
     case 'Ready for Release': return officerStep('Release the permit to the applicant', 'staff:release');
+    case 'Out for Delivery': return officerStep('Follow the delivery until the applicant confirms receipt', 'staff:release');
     case 'Released': return officerStep('Close the application', 'staff:release');
     default: return CLOSED;
   }

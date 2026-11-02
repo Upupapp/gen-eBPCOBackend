@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { SQL_CLIENT } from '../../persistence/persistence.module';
 import { SqlClient } from '../../persistence/sql-client';
 import { PermitService } from './application/permit.service';
+import { DeliveryService } from './application/delivery.service';
 
 /**
  * The document at the end of the process, and its handover.
@@ -20,7 +21,12 @@ import { PermitService } from './application/permit.service';
       inject: [SQL_CLIENT],
       useFactory: (db: SqlClient) => new PermitService(db),
     },
+    {
+      provide: DeliveryService,
+      inject: [SQL_CLIENT],
+      useFactory: (db: SqlClient) => new DeliveryService(db),
+    },
   ],
-  exports: [PermitService],
+  exports: [PermitService, DeliveryService],
 })
 export class PermitsModule {}

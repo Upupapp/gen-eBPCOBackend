@@ -38,6 +38,9 @@ const satisfied = (status: LifecycleStatus, overrides: Partial<ApplicationSnapsh
   paymentVerified: true,
   permitGenerated: true,
   permitReleased: true,
+  // Migration 070: with the courier, or -- for the moves out of Out for
+  // Delivery -- back from it, so each delivery move's own condition holds.
+  deliveryStatus: status === 'Out for Delivery' ? 'returned' : 'out-for-delivery',
   ...overrides,
 });
 

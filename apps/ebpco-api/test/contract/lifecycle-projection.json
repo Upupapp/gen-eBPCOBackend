@@ -1,5 +1,5 @@
 {
-  "_comment": "NORMATIVE. The single definition of how the nineteen lifecycle statuses project onto what each surface shows. The SERVER computes every column here and returns it; no client may recompute any of them. Both clients carry a test that asserts their own implementation matches this file exactly, so a drift is a failed build rather than a wrong answer shown to an applicant.",
+  "_comment": "NORMATIVE. The single definition of how the lifecycle statuses (nineteen, twenty since migration 070 added Out for Delivery) project onto what each surface shows. The SERVER computes every column here and returns it; no client may recompute any of them. Both clients carry a test that asserts their own implementation matches this file exactly, so a drift is a failed build rather than a wrong answer shown to an applicant.",
   "contractVersion": "0.1.0",
   "source": "Derived from the eBPCO Web Admin's status.model.ts (LIFECYCLE_TO_MOBILE_LABEL, coarseStatus) via tools/extract_admin_vocabulary.py, plus the two columns decided in TAB 01.",
   "columns": {
@@ -108,6 +108,13 @@
       "terminal": false,
       "pledgeApplies": true
     },
+    "Out for Delivery": {
+      "applicantStatus": "Ready for Release",
+      "coarseStatus": "Approved",
+      "requiresApplicantAction": false,
+      "terminal": false,
+      "pledgeApplies": true
+    },
     "Released": {
       "applicantStatus": "Ready for Release",
       "coarseStatus": "Approved",
@@ -206,9 +213,16 @@
       "Permit Generated"
     ],
     "Permit Generated": [
+      "Out for Delivery",
       "Ready for Release"
     ],
     "Ready for Release": [
+      "Out for Delivery",
+      "Released"
+    ],
+    "Out for Delivery": [
+      "Completed",
+      "Ready for Release",
       "Released"
     ],
     "Released": [

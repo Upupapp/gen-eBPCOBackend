@@ -38,6 +38,7 @@ import { StaffTeamsController } from './transport/staff-teams.controller';
 import { RecordImportService } from './application/record-import.service';
 import { RecordHolderService } from './application/record-holder.service';
 import { CitizenRecordsController, StaffRecordsController } from './transport/records.controller';
+import { CitizenDeliveryController, StaffDeliveryController } from './transport/delivery.controller';
 
 // Re-exported where it used to be declared, so callers that reach for it here
 // keep working. It now lives beside the port -- see calendar.repository.ts for
@@ -152,6 +153,7 @@ export { CALENDAR_REPOSITORY };
     ReportsController,
     StaffTeamsController,
     StaffRecordsController, CitizenRecordsController,
+    StaffDeliveryController, CitizenDeliveryController,
   ],
   exports: [StaffQueueService, EvaluationService, StepGuard, CALENDAR_REPOSITORY],
 })

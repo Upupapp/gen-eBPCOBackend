@@ -6,6 +6,7 @@ import { CalendarRepository } from '../../compliance/application/calendar.reposi
 import { Classification, HolidayCalendar, Pledge, Suspension, computePledge } from '../../compliance/domain/pledge-clock';
 import { LifecycleStatus } from '../domain/lifecycle';
 import { Caller } from '../domain/application';
+import { DeliveryService, DeliveryView } from '../../permits/application/delivery.service';
 import { readableStatusesFor, visibleStatusesFor } from '../domain/visibility';
 import { FormFilter, formFilterFor, formFilterSql } from '../domain/form-access';
 import { EvaluationStage, isEvaluationStage } from '../domain/evaluation-stages';
@@ -163,6 +164,15 @@ export interface QueueRow {
   readonly responsibility: Responsibility;
   /** Set on a record imported from before eBPCO; null on everything filed in eBPCO. */
   readonly imported: ImportedMark | null;
+  /**
+   * How the applicant receives the permit (migration 070): picked up at the
+   * office, or delivered by courier -- and, for a delivery, where it stands.
+   */
+  readonly receiveBy: 'pickup' | 'delivery';
+  readonly delivery: {
+    readonly status: string; readonly courier: string | null; readonly trackingNumber: string | null;
+    readonly city: string; readonly province: string;
+  } | null;
 }
 
 export interface QueuePage {
@@ -290,9 +300,11 @@ const QUEUE_SQL = `
     (select min(t.occurred_at) from application_transitions t
       where t.application_id = a.id and t.from_status = 'Revision Required'
         and t.to_status = 'Under Evaluation') as suspended_to,
-    (select max(t.occurred_at) from application_transitions t
+    -- The LGU's part ends when the permit is released, handed to a courier
+    -- (migration 070: the courier's days are not processing time), or refused.
+    (select min(t.occurred_at) from application_transitions t
       where t.application_id = a.id
-        and t.to_status in ('Released', 'Completed', 'Rejected')) as completed_at,
+        and t.to_status in ('Out for Delivery', 'Released', 'Completed', 'Rejected')) as completed_at,
     -- The stage this application is waiting on, or null once all of its stages are
     -- passed — the same "first undecided stage, in order" rule
     -- EvaluationService.of()'s own caller applies client-side for one
@@ -323,7 +335,10 @@ const QUEUE_SQL = `
     a.applicant_id,
     (select i.ref from record_imports i where i.id = a.import_id) as import_ref,
     case when a.import_id is not null
-      then (select g.permit_number from generated_permits g where g.application_id = a.id) end as imported_permit_number
+      then (select g.permit_number from generated_permits g where g.application_id = a.id) end as imported_permit_number,
+    (select json_build_object('status', d.status, 'courier', d.courier, 'trackingNumber', d.tracking_number,
+                              'city', d.city, 'province', d.province)
+       from permit_deliveries d where d.application_id = a.id) as delivery_summary
   from applications a
   join applicants ap on ap.id = a.applicant_id
   join accounts acc on acc.id = ap.account_id
@@ -628,6 +643,7 @@ export class StaffQueueService {
 
     return {
       summary: this.toQueueRow(row, calendar, await rosterOf(this.db)),
+      delivery: await new DeliveryService(this.db).of(applicationId),
       applicantEmail: account.rows[0]?.email ?? '',
       applicantEmailVerifiedAt: account.rows[0]?.email_verified_at?.toISOString() ?? null,
       applicantMobile: account.rows[0]?.mobile_number ?? null,
@@ -807,7 +823,7 @@ export class StaffQueueService {
       total: { recent: count(all, 'recent'), previous: count(all, 'previous') },
       pendingUnderReview: pair(['Submitted', 'Received', 'Document Verification', 'Under Evaluation']),
       paymentsAwaitingVerification: pair(['Payment Under Verification']),
-      approved: pair(['Approved', 'Permit Generated', 'Ready for Release', 'Released', 'Completed']),
+      approved: pair(['Approved', 'Permit Generated', 'Ready for Release', 'Out for Delivery', 'Released', 'Completed']),
       readyForRelease: pair(['Ready for Release']),
     };
   }
@@ -837,7 +853,7 @@ export class StaffQueueService {
          from applications a
          left join charter_entries ce on ce.id = a.charter_entry_id
         where a.lifecycle_status not in
-              ('Draft', 'Released', 'Completed', 'Rejected', 'Cancelled', 'Expired')${clause}${formsClause}`,
+              ('Draft', 'Out for Delivery', 'Released', 'Completed', 'Rejected', 'Cancelled', 'Expired')${clause}${formsClause}`,
       values,
     );
 
@@ -929,6 +945,8 @@ export class StaffQueueService {
         registerRef: (row['source_ref'] as string | null) ?? null,
         linked: row['applicant_id'] !== row['record_holder_id'],
       },
+      receiveBy: row['delivery_summary'] ? 'delivery' : 'pickup',
+      delivery: (row['delivery_summary'] as QueueRow['delivery'] | null | undefined) ?? null,
     };
   }
 
@@ -1020,6 +1038,8 @@ function decodeCursor(cursor: string): { updatedAt: Date; id: string } | null {
  */
 export interface StaffApplicationDetail {
   readonly summary: QueueRow;
+  /** Migration 070: the courier delivery in full (address, courier, tracking, dates), or null for a pick-up. */
+  readonly delivery: DeliveryView | null;
   readonly applicantEmail: string;
   /**
    * When the applicant confirmed the code sent to that address — at sign-up

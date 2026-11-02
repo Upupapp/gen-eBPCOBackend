@@ -25,7 +25,7 @@ export const LIFECYCLE_STATUSES = [
   'Draft', 'Submitted', 'Received', 'Document Verification', 'Under Evaluation',
   'Revision Required', 'Assessed', 'Payment Submitted', 'Payment Under Verification',
   'Payment Verified', 'For Approval', 'Approved', 'Permit Generated',
-  'Ready for Release', 'Released', 'Completed', 'Rejected', 'Cancelled', 'Expired',
+  'Ready for Release', 'Out for Delivery', 'Released', 'Completed', 'Rejected', 'Cancelled', 'Expired',
 ] as const;
 
 export type LifecycleStatus = (typeof LIFECYCLE_STATUSES)[number];
@@ -48,7 +48,10 @@ export type Precondition =
   | 'payment-verified'
   | 'evaluations-complete'
   | 'permit-generated'
-  | 'permit-released';
+  | 'permit-released'
+  // Migration 070: the permit is with the courier, or came back from it.
+  | 'delivery-dispatched'
+  | 'delivery-returned';
 
 export interface TransitionRule {
   readonly from: LifecycleStatus;
@@ -228,6 +231,25 @@ export const TRANSITIONS: readonly TransitionRule[] = [
   // already settled.
   { from: 'Payment Submitted', to: 'Assessed', actors: ['staff'], requires: 'staff:verify-payment',
     preconditions: [] },
+
+  // Permit delivery (migration 070). Handed to the courier -- from either side
+  // of the release preparation -- by the releasing officer; the notice is the
+  // delivery's own, with the courier and tracking number, so these send none.
+  { from: 'Permit Generated', to: 'Out for Delivery', actors: ['staff'], requires: 'staff:release',
+    preconditions: ['permit-generated', 'delivery-dispatched'] },
+  { from: 'Ready for Release', to: 'Out for Delivery', actors: ['staff'], requires: 'staff:release',
+    preconditions: ['permit-generated', 'delivery-dispatched'] },
+  // The citizen confirms they received it: the cycle closes, theirs to close.
+  // `permit-released` because the confirmation records the release first.
+  { from: 'Out for Delivery', to: 'Completed', actors: ['applicant'], requires: 'applications:write',
+    preconditions: ['permit-released'] },
+  // Never confirmed: an officer closes it from the courier's proof of
+  // delivery, through Released as an in-person release does.
+  { from: 'Out for Delivery', to: 'Released', actors: ['staff'], requires: 'staff:release',
+    preconditions: ['permit-released'], notifies: 'released' },
+  // The courier brought it back: claimable at the office, or sent again.
+  { from: 'Out for Delivery', to: 'Ready for Release', actors: ['staff'], requires: 'staff:release',
+    preconditions: ['delivery-returned'], notifies: 'ready-for-release' },
 ];
 
 /**
@@ -269,6 +291,7 @@ const APPLICANT_PROJECTION: Readonly<Record<LifecycleStatus, ApplicantStatus>> =
   Approved: 'Approved',
   'Permit Generated': 'Approved',
   'Ready for Release': 'Ready for Release',
+  'Out for Delivery': 'Ready for Release',
   Released: 'Ready for Release',
   Completed: 'Ready for Release',
   Rejected: 'Rejected',

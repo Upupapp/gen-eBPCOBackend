@@ -49,7 +49,7 @@ const SCOPE_VISIBILITY: ReadonlyArray<{ scope: string; statuses: readonly Lifecy
   { scope: 'staff:evaluate', statuses: ['Submitted', 'Received', 'Document Verification', 'Under Evaluation', 'Revision Required'] },
   { scope: 'staff:assess', statuses: ['Under Evaluation', 'Assessed'] },
   { scope: 'staff:verify-payment', statuses: ['Assessed', 'Payment Submitted', 'Payment Under Verification', 'Payment Verified'] },
-  { scope: 'staff:release', statuses: ['Approved', 'Permit Generated', 'Ready for Release', 'Released', 'Completed'] },
+  { scope: 'staff:release', statuses: ['Approved', 'Permit Generated', 'Ready for Release', 'Out for Delivery', 'Released', 'Completed'] },
 ];
 
 /**

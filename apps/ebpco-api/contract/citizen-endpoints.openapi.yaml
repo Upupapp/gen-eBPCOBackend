@@ -329,6 +329,57 @@ paths:
         '409': { description: This permit is already claimed and waiting. }
         '429': { description: Ten claims are already waiting. }
 
+  /applications/{applicationId}/delivery:
+    get:
+      operationId: getPermitDelivery
+      summary: How the permit reaches the applicant (migration 070)
+      description: |
+        Picked up at the office (the default), or delivered by courier at the
+        applicant's expense, paid to the courier on arrival. `canChange` holds
+        until the permit is handed to the courier; `canConfirmReceipt` while it
+        is with the courier or delivered.
+      security: [{ bearerAuth: [applications:read] }]
+      parameters: [{ name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          description: The choice and, for a delivery, where it stands.
+          content: { application/json: { schema: { $ref: '#/components/schemas/PermitDeliveryState' } } }
+        '404': { description: No such application of yours. }
+    put:
+      operationId: choosePermitDelivery
+      summary: Pick up, or delivery to this address
+      security: [{ bearerAuth: [applications:write] }]
+      parameters: [{ name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [receiveBy]
+              properties:
+                receiveBy: { type: string, enum: [pickup, delivery] }
+                address: { $ref: '#/components/schemas/DeliveryAddress' }
+      responses:
+        '200':
+          description: Saved.
+          content: { application/json: { schema: { $ref: '#/components/schemas/PermitDeliveryState' } } }
+        '409': { description: The permit has already left the office. }
+        '422': { description: The address cannot be used; `detail` says why. }
+
+  /applications/{applicationId}/delivery/received:
+    post:
+      operationId: confirmPermitReceived
+      summary: I received my permit -- closes the delivery and the application
+      security: [{ bearerAuth: [applications:write] }]
+      parameters: [{ name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          description: Closed; `lifecycleStatus` is Completed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/PermitDeliveryState' } } }
+        '409': { description: Not sent yet, or already closed. }
+
   /applications/renewal-check:
     get:
       operationId: checkRenewalPermit
@@ -571,6 +622,34 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
 
   schemas:
+    DeliveryAddress:
+      type: object
+      additionalProperties: false
+      required: [recipientName, recipientMobile, addressLine, barangay, city, province]
+      properties:
+        recipientName: { type: string }
+        recipientMobile: { type: string, description: 09XXXXXXXXX or +639XXXXXXXXX }
+        addressLine: { type: string, description: House number and street, or purok }
+        barangay: { type: string }
+        city: { type: string }
+        province: { type: string }
+        postalCode: { type: [string, 'null'], pattern: '^[0-9]{4}$' }
+        landmark: { type: [string, 'null'] }
+    PermitDeliveryState:
+      type: object
+      required: [receiveBy, delivery, canChange, canConfirmReceipt, feeNote]
+      properties:
+        receiveBy: { type: string, enum: [pickup, delivery] }
+        delivery:
+          type: [object, 'null']
+          description: >-
+            status (requested, out-for-delivery, delivered, received, closed, returned), the address
+            fields, courier, trackingNumber, sentOn, deliveredOn, proofReference, receivedAt, closedAt,
+            closeNote, returnedAt, returnReason, closableFrom.
+        canChange: { type: boolean }
+        canConfirmReceipt: { type: boolean }
+        feeNote: { type: string }
+        lifecycleStatus: { type: string, description: Only on the confirmation's answer. }
     EarlierPermit:
       type: object
       required: [id, referenceNumber, permitType, permitNumber, dateIssued]
