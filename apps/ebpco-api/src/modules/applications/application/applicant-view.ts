@@ -97,6 +97,8 @@ export interface ApplicationRecord {
    * `renewsPermitNumber`.
    */
   readonly priorPermitClaim: string | null;
+  /** Migration 070: where a courier delivery stands, or null for a pick-up. */
+  readonly deliveryStatus?: string | null;
 }
 
 export interface OrderOfPaymentRecord {
@@ -133,7 +135,8 @@ export function toApplicantView(record: ApplicationRecord): Record<string, unkno
     lifecycleStatus: record.lifecycleStatus,
     // Computed here, server-side, and returned. Neither client recomputes it.
     applicantStatus: applicantStatusOf(record.lifecycleStatus),
-    requiresApplicantAction: requiresApplicantAction(record.lifecycleStatus),
+    // A permit the courier delivered waits on the applicant's confirmation.
+    requiresApplicantAction: requiresApplicantAction(record.lifecycleStatus) || record.deliveryStatus === 'delivered',
 
     dateSubmitted: record.dateSubmitted?.toISOString() ?? null,
     updatedAt: record.updatedAt.toISOString(),

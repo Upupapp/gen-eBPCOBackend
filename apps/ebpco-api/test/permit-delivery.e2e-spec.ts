@@ -183,6 +183,8 @@ describe('the delivery cycle', () => {
     const delivered = await send('POST', `/staff/applications/${id}/delivery/delivered`, releaser.token, { proofReference: 'POD 77' });
     expect(delivered.json()).toMatchObject({ delivery: { status: 'delivered', proofReference: 'POD 77' } });
     expect((await db.query("select 1 from notifications where application_id = $1 and type = 'permit-delivered'", [id])).rows).toHaveLength(1);
+    // Delivered, it waits on the citizen's confirmation.
+    expect(JSON.stringify((await send('GET', `/applications/${id}`, citizen)).json())).toContain('"requiresApplicantAction":true');
 
     // The citizen still has a week to confirm.
     const early = await send('POST', `/staff/applications/${id}/delivery/close`, releaser.token, { note: 'LBC proof of delivery' });

@@ -75,7 +75,8 @@ const RECORD_SQL = `
     o.structural_centavos, o.electrical_centavos, o.others_centavos, o.total_centavos,
     a.prior_permit_claim,
     (select g.permit_number from generated_permits g where g.application_id = a.renews_permit_id)
-      as renews_permit_number
+      as renews_permit_number,
+    (select d.status from permit_deliveries d where d.application_id = a.id) as delivery_status
   from applications a
   join applicants ap on ap.id = a.applicant_id
   join permit_types pt on pt.permit_type = a.permit_type
@@ -582,6 +583,7 @@ export class ApplicantQueryService {
       evaluationStage: null,
       renewsPermitNumber: (row.renews_permit_number as string | null) ?? null,
       priorPermitClaim: (row.prior_permit_claim as string | null) ?? null,
+      deliveryStatus: (row.delivery_status as string | null) ?? null,
     };
   }
   /**
