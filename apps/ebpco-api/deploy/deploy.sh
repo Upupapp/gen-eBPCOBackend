@@ -14,7 +14,7 @@ set -eu
 
 cd "$(dirname "$0")"
 
-for f in server.env infra.env Caddyfile docker-compose.yml backend/apps/ebpco-api/Dockerfile; do
+for f in server.env infra.env Caddyfile.ebpco caddy-assemble.sh docker-compose.yml backend/apps/ebpco-api/Dockerfile; do
   if [ ! -e "$f" ]; then
     echo "missing $f — see deploy/README.md" >&2
     exit 78 # EX_CONFIG, the same code the service uses for a bad environment
@@ -26,15 +26,20 @@ BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export BUILD_COMMIT BUILD_TIME
 
 # The public name Caddy serves and the checks below hit: the second site
-# block in the Caddyfile (the first is the real domain, not yet resolving).
-API_HOST="$(grep -oE '^[0-9]+-[0-9]+-[0-9]+-[0-9]+\.sslip\.io' Caddyfile | head -n1)"
-: "${API_HOST:?no sslip.io site block found in Caddyfile}"
+# block in eBPCO's Caddyfile (the first is the real domain, not yet resolving).
+API_HOST="$(grep -oE '^[0-9]+-[0-9]+-[0-9]+-[0-9]+\.sslip\.io' Caddyfile.ebpco | head -n1)"
+: "${API_HOST:?no sslip.io site block found in Caddyfile.ebpco}"
 
 echo "==> building ${BUILD_COMMIT} (${BUILD_TIME})"
 docker compose build ebpco-api migrate
 
 echo "==> migrating"
 docker compose run --rm migrate
+
+# eBPCO's site blocks + the other projects' sites/*.caddy (Esperanza, Milagros
+# share this Caddy); stops here, live file untouched, if the result is invalid.
+echo "==> assembling the Caddyfile"
+./caddy-assemble.sh
 
 echo "==> reloading caddy config (no-op if unchanged)"
 docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true

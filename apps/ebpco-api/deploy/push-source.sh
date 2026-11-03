@@ -43,9 +43,12 @@ tar -cf - \
       tar -xf -
       # The stack's own files live at the top of ${REMOTE_DIR}; refresh them
       # from the copy that just arrived so repo and host cannot drift.
-      cp deploy/docker-compose.yml deploy/Caddyfile deploy/deploy.sh ${REMOTE_DIR}/
+      # deploy/Caddyfile lands as Caddyfile.ebpco: deploy.sh assembles the live
+      # Caddyfile from it plus the other projects' sites/*.caddy (caddy-assemble.sh).
+      cp deploy/docker-compose.yml deploy/deploy.sh deploy/caddy-assemble.sh ${REMOTE_DIR}/
+      cp deploy/Caddyfile ${REMOTE_DIR}/Caddyfile.ebpco
       cp deploy/server.env.example deploy/infra.env.example ${REMOTE_DIR}/
-      chmod +x ${REMOTE_DIR}/deploy.sh
+      chmod +x ${REMOTE_DIR}/deploy.sh ${REMOTE_DIR}/caddy-assemble.sh
       echo '    synced' \$(find src -type f | wc -l) 'src files,' \$(ls db/migrations | wc -l) 'migrations'"
 
 echo "==> deploying on ${HOST}"

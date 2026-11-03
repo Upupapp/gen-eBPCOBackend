@@ -24,7 +24,9 @@ Files here and where they live on the host (`/opt/ebpco`):
 | here | on the host | |
 |---|---|---|
 | `docker-compose.yml` | `docker-compose.yml` | the stack |
-| `Caddyfile` | `Caddyfile` | TLS + reverse proxy; eBPCO's two site blocks + Esperanza staging's (same host; keep it) |
+| `Caddyfile` | `Caddyfile.ebpco` | TLS + reverse proxy; eBPCO's two site blocks + Esperanza staging's |
+| — | `sites/*.caddy` | other projects' site blocks (Milagros); host-only, see below |
+| `caddy-assemble.sh` | `caddy-assemble.sh` | builds the live `Caddyfile` from `Caddyfile.ebpco` + `sites/*.caddy` |
 | `server.env.example` | `server.env` (600, real values) | the API's environment |
 | `infra.env.example` | `infra.env` (600, real values) | Postgres / MinIO secrets |
 | `deploy.sh` | `deploy.sh` | build → migrate → up → verify, run on the host |
@@ -46,7 +48,8 @@ and this directory to the host, refreshes the stack files at `/opt/ebpco` from i
 1. `docker compose build ebpco-api migrate` — with `BUILD_COMMIT=<label>` baked in;
 2. `docker compose run --rm migrate` — applies pending migrations, prints "already current"
    otherwise; a failure here leaves the old container serving;
-3. reloads Caddy, then `docker compose up -d`;
+3. assembles the live `Caddyfile` (`caddy-assemble.sh`, below), reloads Caddy, then
+   `docker compose up -d`;
 4. polls `https://139-162-51-165.sslip.io/ready` and insists on `"status":"ready"`
    (`degraded` is a 200 too and means a human decides);
 5. fetches `/version` and checks it names `<label>` — a green check on the previous build is
@@ -57,6 +60,22 @@ HEAD. It is what `/version` reports, so a `-dirty` deployment is visible for wha
 
 Roll back by checking out the previous commit and running `push-source.sh` again; migrations
 are additive, so the previous build runs against the newer schema.
+
+## Other projects on this host
+
+Esperanza staging and Milagros use this Caddy too. `push-source.sh` sends `deploy/Caddyfile`
+as `Caddyfile.ebpco`; `caddy-assemble.sh` writes the live `Caddyfile` from it plus every
+`/opt/ebpco/sites/*.caddy`, validates the result with the running Caddy, and only then installs
+it. (Copying the repo's file over the live one dropped the other projects' sites on every
+deploy: on 2026-11-03 Esperanza was unreachable for about five hours.)
+
+- Another project adds or changes its site in `sites/<project>.caddy`, then runs
+  `./caddy-assemble.sh && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile`.
+- Never edit `/opt/ebpco/Caddyfile` by hand. If it happens anyway, the next deploy keeps the
+  old file as `Caddyfile.bak-<time>` and moves any site added there into
+  `sites/rescued-<site>.caddy`, so nothing is lost.
+- Attach the project's own containers to `ebpco_default` (as Esperanza's are). A network
+  attached to the `caddy` container by hand is lost whenever compose recreates it.
 
 ## Access
 

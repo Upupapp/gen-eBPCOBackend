@@ -12,7 +12,8 @@
 #
 # Layout on the host, relative to /opt/ebpco:
 #   backend/            the backend repository tree (apps/ebpco-api is built)
-#   Caddyfile           deploy/Caddyfile
+#   Caddyfile           assembled by caddy-assemble.sh from Caddyfile.ebpco
+#                       (deploy/Caddyfile) + sites/*.caddy (other projects)
 #   infra.env           from deploy/infra.env.example   — Postgres/MinIO secrets
 #   server.env          from deploy/server.env.example  — the API's environment
 #   data/{postgres,minio,caddy_data,caddy_config}       — bind-mounted state
