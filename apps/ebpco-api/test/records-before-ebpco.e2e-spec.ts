@@ -323,7 +323,14 @@ describe('matching records to the people they belong to', () => {
     await importAll('businesses', BUSINESSES);
     const summary = await send('GET', '/staff/records/summary', records);
     expect(summary.json()).toMatchObject({
-      permits: { total: 3, linked: 0, byYear: [{ year: '2019', count: 1 }, { year: '2020', count: 1 }, { year: '2026', count: 1 }] },
+      permits: {
+        total: 3, linked: 0,
+        byYear: [{ year: '2019', count: 1 }, { year: '2020', count: 1 }, { year: '2026', count: 1 }],
+        // What the Admin dashboard adds to its own figures (4 Nov 2026).
+        byMonth: [{ month: '2019-03', count: 1 }, { month: '2020-07', count: 1 }, { month: '2026-01', count: 1 }],
+        byStatus: [{ status: 'Completed', count: 3 }],
+        byBusiness: [],
+      },
       businesses: { total: 1, linked: 0 }, holdersWaiting: 2, claimsPending: 0, imports: 2,
     });
   });

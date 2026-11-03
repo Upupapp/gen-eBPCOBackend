@@ -613,9 +613,22 @@ export class RecordHolderService {
   }
 
   // ── The dashboard's "Records before eBPCO" ────────────────────────────────
+  //
+  // Also what the Admin dashboard adds to its own figures (owner, 4 Nov 2026:
+  // imported records reflect in the KPI cards and charts): by month and status
+  // for the overview and the status donut, by business for "Applications by
+  // business". Never for work queues or processing times: an imported permit
+  // was finished before eBPCO and has no processing history.
 
   async summary(): Promise<{
-    permits: { total: number; linked: number; byYear: { year: string; count: number }[]; byType: { permitType: string; count: number }[] };
+    permits: {
+      total: number; linked: number;
+      byYear: { year: string; count: number }[];
+      byMonth: { month: string; count: number }[];
+      byType: { permitType: string; count: number }[];
+      byStatus: { status: string; count: number }[];
+      byBusiness: { business: string; count: number }[];
+    };
     businesses: { total: number; linked: number };
     holdersWaiting: number;
     claimsPending: number;
@@ -628,9 +641,20 @@ export class RecordHolderService {
       `select to_char(g.issued_date at time zone 'Asia/Manila', 'YYYY') as year, count(*)::int as count
          from applications a join generated_permits g on g.application_id = a.id
         where a.import_id is not null group by 1 order by 1`);
+    const byMonth = await this.db.query<{ month: string; count: number }>(
+      `select to_char(g.issued_date at time zone 'Asia/Manila', 'YYYY-MM') as month, count(*)::int as count
+         from applications a join generated_permits g on g.application_id = a.id
+        where a.import_id is not null group by 1 order by 1`);
     const byType = await this.db.query<{ permitType: string; count: number }>(
       `select permit_type as "permitType", count(*)::int as count from applications
         where import_id is not null group by 1 order by 2 desc, 1`);
+    const byStatus = await this.db.query<{ status: string; count: number }>(
+      `select lifecycle_status as status, count(*)::int as count from applications
+        where import_id is not null group by 1 order by 2 desc, 1`);
+    const byBusiness = await this.db.query<{ business: string; count: number }>(
+      `select b.name as business, count(*)::int as count
+         from applications a join businesses b on b.id = a.business_id
+        where a.import_id is not null group by 1 order by 2 desc, 1 limit 50`);
     const businesses = await this.db.query<{ total: number; linked: number }>(
       `select count(*)::int as total, count(*) filter (where owner_applicant_id <> record_holder_id)::int as linked
          from businesses where import_id is not null`);
@@ -641,7 +665,10 @@ export class RecordHolderService {
               (select count(*)::int from record_claims where status = 'pending') as claims,
               (select count(*)::int from record_imports where finished_at is not null and undone_at is null) as imports`);
     return {
-      permits: { ...permits.rows[0]!, byYear: byYear.rows, byType: byType.rows },
+      permits: {
+        ...permits.rows[0]!, byYear: byYear.rows, byMonth: byMonth.rows, byType: byType.rows,
+        byStatus: byStatus.rows, byBusiness: byBusiness.rows,
+      },
       businesses: businesses.rows[0]!,
       holdersWaiting: rest.rows[0]!.holders, claimsPending: rest.rows[0]!.claims, imports: rest.rows[0]!.imports,
     };
