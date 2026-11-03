@@ -24,7 +24,7 @@ Files here and where they live on the host (`/opt/ebpco`):
 | here | on the host | |
 |---|---|---|
 | `docker-compose.yml` | `docker-compose.yml` | the stack |
-| `Caddyfile` | `Caddyfile` | TLS + reverse proxy; two site blocks |
+| `Caddyfile` | `Caddyfile` | TLS + reverse proxy; eBPCO's two site blocks + Esperanza staging's (same host; keep it) |
 | `server.env.example` | `server.env` (600, real values) | the API's environment |
 | `infra.env.example` | `infra.env` (600, real values) | Postgres / MinIO secrets |
 | `deploy.sh` | `deploy.sh` | build → migrate → up → verify, run on the host |

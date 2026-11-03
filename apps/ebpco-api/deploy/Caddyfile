@@ -12,3 +12,11 @@ api.castilla-ebpco.online {
 139-162-51-165.sslip.io {
 	reverse_proxy ebpco-api:3000
 }
+
+# Esperanza's staging API shares this Caddy: a separate Compose project in
+# /opt/esperanza, attached to this network. push-source.sh copies this file
+# over the host's, so a block missing here goes missing there (2026-11-03: an
+# eBPCO deploy took Esperanza offline for ~5 h). Keep it.
+esperanza.139-162-51-165.sslip.io {
+	reverse_proxy esperanza-web:80
+}
