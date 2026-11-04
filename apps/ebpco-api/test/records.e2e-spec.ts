@@ -833,7 +833,7 @@ describe('the lifecycle, as the server enforces it', () => {
   it('serves every status and every legal move', async () => {
     const body = await workflow(officerToken);
 
-    expect(body.statuses).toHaveLength(19);
+    expect(body.statuses).toHaveLength(20); // Out for Delivery (070)
     expect(body.transitions.length).toBeGreaterThan(20);
     expect(body.transitions.some((t) => t.from === 'Submitted' && t.to === 'Received')).toBe(true);
   });

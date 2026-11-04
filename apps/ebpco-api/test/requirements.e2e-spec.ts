@@ -272,3 +272,113 @@ describe('what a filed application was judged against', () => {
     expect(row.rows[0]?.required_documents).toEqual([]);
   });
 });
+
+describe('if-applicable documents and hard copies (migration 071)', () => {
+  type Row = { code: string; required: boolean; description: string; hardCopies: number; hardCopyNote: string | null };
+  const BFP_NOTE = 'The BFP requires a hard copy. Submit it at the Castilla Fire Station.';
+  const documentsOf = async (url: string, bearer = applicant): Promise<Row[]> =>
+    (await send('GET', url, bearer)).json<{ documents: Row[] }>().documents;
+
+  it('no longer requires the four documents a Building Permit needs only for some projects', async () => {
+    const documents = await documentsOf('/requirements/Building%20Permit?applicationAction=New');
+    const byCode = new Map(documents.map((row) => [row.code, row]));
+
+    for (const code of ['bpnc-structural-design-analysis', 'bpnc-soil-analysis',
+      'bpnc-construction-safety-health', 'bpnc-road-clearance']) {
+      expect({ code, required: byCode.get(code)?.required }).toEqual({ code, required: false });
+    }
+    expect(byCode.get('bpnc-road-clearance')?.description).toBe('Issued by DPWH or the Provincial Engineering Office. '
+      + 'Only if the project is along, or opens onto, a national or provincial road.');
+    expect(byCode.get('bpnc-soil-analysis')?.description)
+      .toBe('Only if applicable: when the structural design or the Building Official calls for it.');
+    // Still required: the documents every Building Permit needs.
+    expect(byCode.get('bpnc-design-plans')?.required).toBe(true);
+
+    const amendment = await documentsOf('/requirements/Building%20Permit?applicationAction=Amendment');
+    expect(amendment.find((row) => row.code === 'addition-struct-plan')?.required).toBe(false);
+  });
+
+  it('asks one hard copy of the BFP documents and none of the rest, on every read', async () => {
+    for (const action of ['New', 'Renewal', 'Amendment']) {
+      const documents = await documentsOf(`/requirements/Building%20Permit?applicationAction=${action}`);
+      const fire = documents.filter((row) => row.code === 'bpnc-fire-safety-clearance' || row.code === 'fsec');
+      expect({ action, fire: fire.map((row) => [row.hardCopies, row.hardCopyNote]) })
+        .toEqual({ action, fire: [[1, BFP_NOTE]] });
+      expect(documents.filter((row) => !fire.includes(row)).every((row) => row.hardCopies === 0 && row.hardCopyNote === null))
+        .toBe(true);
+    }
+    const occupancy = await documentsOf('/requirements/Certificate%20of%20Occupancy', officer);
+    expect(occupancy.find((row) => row.code === 'coo-fsccr')).toMatchObject({ hardCopies: 1, hardCopyNote: BFP_NOTE });
+
+    const staff = await documentsOf('/staff/config/requirements/Building%20Permit?applicationAction=New', officer);
+    expect(staff.find((row) => row.code === 'bpnc-fire-safety-clearance'))
+      .toMatchObject({ hardCopies: 1, hardCopyNote: BFP_NOTE });
+  });
+
+  it('saves the hard copies an administrator sets, and keeps them when an older editor leaves them out', async () => {
+    const saved = await send('PUT', '/staff/config/requirements/Fencing%20Permit', admin, {
+      documents: [
+        { ...CHECKLIST.documents[0], hardCopies: 2, hardCopyNote: 'Two signed and sealed sets.' },
+        { ...CHECKLIST.documents[1], hardCopies: 0, hardCopyNote: '   ' },
+      ],
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json<{ documents: Row[] }>().documents.map((row) => [row.code, row.hardCopies, row.hardCopyNote]))
+      .toEqual([['lot-plan', 2, 'Two signed and sealed sets.'], ['tax-clearance', 0, null]]);
+
+    await send('PUT', '/staff/config/requirements/Fencing%20Permit', admin, {
+      documents: [CHECKLIST.documents[0], CHECKLIST.documents[2]],
+    });
+    const after = await documentsOf('/requirements/Fencing%20Permit');
+    expect(after.map((row) => [row.code, row.hardCopies, row.hardCopyNote]))
+      .toEqual([['lot-plan', 2, 'Two signed and sealed sets.'], ['photos', 0, null]]);
+
+    await send('PUT', '/staff/config/requirements/Fencing%20Permit', admin, {
+      documents: [{ ...CHECKLIST.documents[0], hardCopies: 0, hardCopyNote: null }],
+    });
+    expect((await documentsOf('/requirements/Fencing%20Permit'))[0]).toMatchObject({ hardCopies: 0, hardCopyNote: null });
+  });
+
+  it('refuses a number of copies outside 0 to 20, and a note over 200 characters', async () => {
+    const tooMany = await send('PUT', '/staff/config/requirements/Fencing%20Permit', admin, {
+      documents: [{ ...CHECKLIST.documents[0], hardCopies: 21 }],
+    });
+    expect(tooMany.statusCode).toBe(400);
+    expect(tooMany.json<{ errors: { pointer: string }[] }>().errors[0]?.pointer).toBe('/documents/0/hardCopies');
+
+    const halfCopy = await send('PUT', '/staff/config/requirements/Fencing%20Permit', admin, {
+      documents: [{ ...CHECKLIST.documents[0], hardCopies: 1.5 }],
+    });
+    expect(halfCopy.statusCode).toBe(400);
+
+    const longNote = await send('PUT', '/staff/config/requirements/Fencing%20Permit', admin, {
+      documents: [{ ...CHECKLIST.documents[0], hardCopyNote: 'x'.repeat(201) }],
+    });
+    expect(longNote.statusCode).toBe(400);
+  });
+
+  it('carries them in the checklist an application is filed against, and reads an older snapshot as 071 set them', async () => {
+    await send('PUT', '/staff/config/requirements/Fencing%20Permit', admin, {
+      documents: [{ ...CHECKLIST.documents[0], hardCopies: 3, hardCopyNote: 'Three sets.' }],
+    });
+    const filed = await send('POST', '/applications', applicant, {
+      permitType: 'Fencing Permit', applicationAction: 'New', location: '12 Rizal Street', form: {},
+    });
+    const applicationId = filed.json<{ id: string }>().id;
+    const snapshot = await db.query<{ required_documents: Row[] }>(
+      'select required_documents from applications where id = $1', [applicationId]);
+    expect(snapshot.rows[0]?.required_documents[0]).toMatchObject({ hardCopies: 3, hardCopyNote: 'Three sets.' });
+
+    const read = async (): Promise<Row[]> => (await send('GET', `/applications/${applicationId}/requirements`, applicant))
+      .json<{ requirements: Row[] }>().requirements;
+    expect((await read())[0]).toMatchObject({ code: 'lot-plan', hardCopies: 3, hardCopyNote: 'Three sets.' });
+
+    // A snapshot taken before 071 has neither field.
+    await db.query('update applications set required_documents = $2 where id = $1', [applicationId, JSON.stringify([
+      { code: 'lot-plan', label: 'Lot Plan', description: '', required: true, stage: 'OBO' },
+      { code: 'fsec', label: 'FSEC', description: '', required: true, stage: 'Fire Safety' },
+    ])]);
+    expect((await read()).map((row) => [row.code, row.hardCopies, row.hardCopyNote]))
+      .toEqual([['lot-plan', 0, null], ['fsec', 1, BFP_NOTE]]);
+  });
+});

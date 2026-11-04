@@ -119,16 +119,16 @@ describe('the schema this produces', () => {
     );
   });
 
-  it('seeds the nineteen lifecycle statuses and their legal moves', async () => {
+  it('seeds the twenty lifecycle statuses and their legal moves', async () => {
     const statuses = await db.query<{ count: number }>('select count(*)::int as count from lifecycle_statuses');
     const transitions = await db.query<{ count: number }>('select count(*)::int as count from lifecycle_transitions');
 
-    expect(statuses.rows[0]?.count).toBe(19);
+    expect(statuses.rows[0]?.count).toBe(20); // Out for Delivery (070)
     expect(transitions.rows[0]?.count).toBeGreaterThan(20);
   });
 
   it('seeds the client’s closed notification catalog', async () => {
-    // Twenty-five, and they are the mobile client's own enum constants in
+    // Twenty-seven (two delivery notices, 070), and they are the mobile client's own enum constants in
     // kebab-case. Two of them are client-generated and the server never sends
     // them; they are seeded anyway so the feed can render one the client wrote.
     const result = await db.query<{ count: number; server: number }>(
@@ -136,8 +136,8 @@ describe('the schema this produces', () => {
               count(*) filter (where server_generated)::int as server
          from notification_types`,
     );
-    expect(result.rows[0]?.count).toBe(25);
-    expect(result.rows[0]?.server).toBe(23);
+    expect(result.rows[0]?.count).toBe(27);
+    expect(result.rows[0]?.server).toBe(25);
   });
 
   it('ships the Citizen’s Charter table EMPTY', async () => {

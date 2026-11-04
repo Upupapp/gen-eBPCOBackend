@@ -25,8 +25,20 @@ describe('checklistOf', () => {
       'nonsense',
       { label: 'no code' },
     ])).toEqual([
-      { code: 'bpnc-oct-tct', label: 'Certified True Copy of OCT/TCT', required: true, stage: 'Initial' },
-      { code: 'old-entry', label: 'Old', required: false, stage: null },
+      { code: 'bpnc-oct-tct', label: 'Certified True Copy of OCT/TCT', required: true, stage: 'Initial',
+        hardCopies: 0, hardCopyNote: null },
+      { code: 'old-entry', label: 'Old', required: false, stage: null, hardCopies: 0, hardCopyNote: null },
+    ]);
+  });
+
+  it('carries the hard copies, and reads a snapshot from before them as 071 set them (one for the BFP)', () => {
+    expect(checklistOf([
+      { code: 'fsec', label: 'FSEC', required: true, stage: 'Fire Safety' },
+      { code: 'plans', label: 'Plans', required: true, stage: 'OBO', hardCopies: 3, hardCopyNote: 'Signed sets.' },
+    ])).toEqual([
+      { code: 'fsec', label: 'FSEC', required: true, stage: 'Fire Safety', hardCopies: 1,
+        hardCopyNote: 'The BFP requires a hard copy. Submit it at the Castilla Fire Station.' },
+      { code: 'plans', label: 'Plans', required: true, stage: 'OBO', hardCopies: 3, hardCopyNote: 'Signed sets.' },
     ]);
   });
 

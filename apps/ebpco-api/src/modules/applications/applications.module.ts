@@ -39,6 +39,7 @@ import { RecordImportService } from './application/record-import.service';
 import { RecordHolderService } from './application/record-holder.service';
 import { CitizenRecordsController, StaffRecordsController } from './transport/records.controller';
 import { CitizenDeliveryController, StaffDeliveryController } from './transport/delivery.controller';
+import { GcashController } from './transport/gcash.controller';
 
 // Re-exported where it used to be declared, so callers that reach for it here
 // keep working. It now lives beside the port -- see calendar.repository.ts for
@@ -154,6 +155,8 @@ export { CALENDAR_REPOSITORY };
     StaffTeamsController,
     StaffRecordsController, CitizenRecordsController,
     StaffDeliveryController, CitizenDeliveryController,
+    // GCash (migration 071): the payment methods, and the checkout.
+    GcashController,
   ],
   exports: [StaffQueueService, EvaluationService, StepGuard, CALENDAR_REPOSITORY],
 })

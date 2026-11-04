@@ -155,7 +155,7 @@ describe('registering and then filing, with nothing seeded', () => {
       permitType: 'Building Permit',
       applicationAction: 'New',
       location: 'Purok 3, Cumadcad, Castilla, Sorsogon',
-      form: { ownerName: 'Maria Santos', floorArea: 120 },
+      form: { ownerName: 'Maria Santos', floorArea: 120, occupancyGroup: 'A' },
     }, {
       authorization: `Bearer ${accessToken}`,
       // Required on every write. Omitting it is a 400, not a default.
@@ -170,7 +170,7 @@ describe('registering and then filing, with nothing seeded', () => {
     // Derived by the server from permitType, and returned. A client that SENDS
     // it gets a 400: the submission shape is .strict() and does not declare it.
     expect(filed.serviceDomain).toBe('Construction Permit');
-    expect(filed.form).toEqual({ ownerName: 'Maria Santos', floorArea: 120 });
+    expect(filed.form).toEqual({ ownerName: 'Maria Santos', floorArea: 120, occupancyGroup: 'A' });
   });
 
   it('reads the filing back by id, not from the list', async () => {
@@ -191,6 +191,6 @@ describe('registering and then filing, with nothing seeded', () => {
 
     expect(detail.statusCode).toBe(200);
     expect((JSON.parse(detail.body) as { form: unknown }).form)
-      .toEqual({ ownerName: 'Maria Santos', floorArea: 120 });
+      .toEqual({ ownerName: 'Maria Santos', floorArea: 120, occupancyGroup: 'A' });
   });
 });

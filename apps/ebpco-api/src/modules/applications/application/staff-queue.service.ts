@@ -2,6 +2,7 @@ import { SqlClient } from '../../../persistence/sql-client';
 import { ApplyingAs, applyingAsOf, propertyOwnerOf } from '../domain/applying-as';
 import { exactInteger } from '../../../persistence/numeric-parsing';
 import { EvaluationService } from './evaluation.service';
+import { hardCopiesOf } from './requirements.service';
 import { CalendarRepository } from '../../compliance/application/calendar.repository';
 import { Classification, HolidayCalendar, Pledge, Suspension, computePledge } from '../../compliance/domain/pledge-clock';
 import { LifecycleStatus } from '../domain/lifecycle';
@@ -1110,6 +1111,9 @@ export interface ChecklistEntry {
   readonly required: boolean;
   /** Null on a snapshot taken before stages existed (migration 060): the portal falls back to its own reading. */
   readonly stage: string | null;
+  /** Paper copies the office wants (migration 071); 0 is online only. */
+  readonly hardCopies: number;
+  readonly hardCopyNote: string | null;
 }
 
 /** The snapshot as the portal reads it; anything malformed in it is skipped rather than guessed at. */
@@ -1124,6 +1128,7 @@ export function checklistOf(snapshot: unknown): ChecklistEntry[] {
       label: typeof record['label'] === 'string' ? record['label'] : record['code'],
       required: record['required'] === true,
       stage: typeof record['stage'] === 'string' ? record['stage'] : null,
+      ...hardCopiesOf(record),
     }];
   });
 }

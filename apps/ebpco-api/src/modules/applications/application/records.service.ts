@@ -5,6 +5,7 @@ import { LifecycleStatus, isTerminal } from '../domain/lifecycle';
 import { RequirementsService } from './requirements.service';
 import { resolveRenewal } from './resolve-renewal';
 import { retiredPermitDetail } from './submission.service';
+import { occupancyValueProblem } from '../domain/occupancy';
 
 /**
  * Correcting and putting away a filed application.
@@ -152,6 +153,9 @@ export class RecordsService {
     if (requested.length === 0) {
       return { ok: false, reason: 'empty-patch', detail: 'No editable field was given.' };
     }
+    // A use or character of occupancy given must be one of the groups (071).
+    const occupancy = patch.form === undefined ? null : occupancyValueProblem(patch.form);
+    if (occupancy !== null) return { ok: false, reason: 'occupancy', detail: occupancy.detail };
 
     return this.db.transaction(async (tx) => {
       const found = await tx.query<StateRow>(STATE, [applicationId]);

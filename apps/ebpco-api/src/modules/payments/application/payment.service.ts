@@ -18,7 +18,7 @@ import { receiptAlreadyUsed, receiptInUseDetail } from '../domain/official-recei
  * itself paid.
  */
 
-export type PaymentMethod = 'Bank Transfer' | 'Onsite';
+export type PaymentMethod = 'Bank Transfer' | 'Onsite' | 'GCash';
 
 export interface PaymentProof {
   readonly referenceNumber: string;

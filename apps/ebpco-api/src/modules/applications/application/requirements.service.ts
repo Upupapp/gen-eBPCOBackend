@@ -38,6 +38,36 @@ export interface RequirementDocument {
   readonly stage?: ChecklistStage | undefined;
   /** Asked only of a residential or a business application (migration 068); absent or null: of every one. */
   readonly applicantKind?: 'residential' | 'business' | null | undefined;
+  /**
+   * Paper copies the office wants (migration 071), 0-20; 0 is online only.
+   * Absent from a caller that predates it: an existing row keeps its value, a
+   * new one has none.
+   */
+  readonly hardCopies?: number | undefined;
+  /** Where or why the copies go, at most 200 characters. Absent: kept, as above; null: none. */
+  readonly hardCopyNote?: string | null | undefined;
+}
+
+/** The BFP's note, which migration 071 set on every document checked at the Fire Safety stage. */
+const BFP_HARD_COPY_NOTE = 'The BFP requires a hard copy. Submit it at the Castilla Fire Station.';
+
+/**
+ * The hard copies a checklist entry asks for (migration 071). A snapshot taken
+ * before 071 has neither field, and at that time every document had what 071
+ * then set: one copy for the BFP's (Fire Safety) documents, none for the rest.
+ */
+export function hardCopiesOf(entry: Readonly<Record<string, unknown>>): {
+  hardCopies: number; hardCopyNote: string | null;
+} {
+  if (typeof entry['hardCopies'] === 'number') {
+    return {
+      hardCopies: entry['hardCopies'],
+      hardCopyNote: typeof entry['hardCopyNote'] === 'string' ? entry['hardCopyNote'] : null,
+    };
+  }
+  return entry['stage'] === 'Fire Safety'
+    ? { hardCopies: 1, hardCopyNote: BFP_HARD_COPY_NOTE }
+    : { hardCopies: 0, hardCopyNote: null };
 }
 
 /**
@@ -101,27 +131,35 @@ export class RequirementsService {
   ): Promise<readonly RequirementDocument[]> {
     type Row = {
       code: string; label: string; description: string; required: boolean; stage: ChecklistStage;
-      applicant_kind: 'residential' | 'business' | null;
+      applicant_kind: 'residential' | 'business' | null; hard_copies: number; hard_copy_note: string | null;
     };
     const kinded = kind !== undefined && kind !== 'all';
+    const columns = 'code, label, description, required, stage, applicant_kind, hard_copies, hard_copy_note';
     const result = applicationAction === undefined
       ? await tx.query<Row>(
-          `select code, label, description, required, stage, applicant_kind from document_requirements
+          `select ${columns} from document_requirements
             where permit_type = $1 and application_action is null and archived_at is null${KIND_CLAUSE(kind, '$2')}
             order by position, code`,
           kinded ? [permitType, kind] : [permitType],
         )
       : await tx.query<Row>(
-          `select code, label, description, required, stage, applicant_kind from document_requirements
+          `select ${columns} from document_requirements
             where permit_type = $1 and (application_action is null or application_action = $2)
               and archived_at is null${KIND_CLAUSE(kind, '$3')}
             order by position, code`,
           kinded ? [permitType, applicationAction, kind] : [permitType, applicationAction],
         );
     // `applicantKind` only on a row that has one, so a checklist snapshot of
-    // rows for everyone reads exactly as it did before 068.
-    return result.rows.map(({ applicant_kind: applicantKind, ...row }) =>
-      (applicantKind === null ? row : { ...row, applicantKind }));
+    // rows for everyone reads exactly as it did before 068. The hard copies
+    // (071) on every row, so a snapshot carries what was asked when it was filed.
+    return result.rows.map(({
+      applicant_kind: applicantKind, hard_copies: hardCopies, hard_copy_note: hardCopyNote, ...row
+    }) => ({
+      ...row,
+      ...(applicantKind === null ? {} : { applicantKind }),
+      hardCopies: Number(hardCopies),
+      hardCopyNote,
+    }));
   }
 
   /** Sets who may apply for a permit type (migration 068), for an LGU whose ordinance restricts one. */
@@ -191,6 +229,23 @@ export class RequirementsService {
       };
     }
 
+    const badCopies = documents.find((document) => document.hardCopies !== undefined
+      && (!Number.isInteger(document.hardCopies) || document.hardCopies < 0 || document.hardCopies > 20));
+    if (badCopies !== undefined) {
+      return {
+        ok: false, reason: 'hard-copies',
+        detail: `"${badCopies.label}" asks for ${String(badCopies.hardCopies)} hard copies. Give a whole number from 0 to 20.`,
+      };
+    }
+    const badNote = documents.find((document) => typeof document.hardCopyNote === 'string'
+      && (document.hardCopyNote.trim().length === 0 || document.hardCopyNote.length > 200));
+    if (badNote !== undefined) {
+      return {
+        ok: false, reason: 'hard-copy-note',
+        detail: `The note on hard copies for "${badNote.label}" must be 1 to 200 characters, or left out.`,
+      };
+    }
+
     return this.db.transaction(async (tx) => {
       const known = await tx.query('select permit_type from permit_types where permit_type = $1', [permitType]);
       if (known.rows.length === 0) {
@@ -214,13 +269,20 @@ export class RequirementsService {
         [permitType, action, documents.map((document) => document.code.trim()), now, officer.accountId],
       );
       for (const [position, document] of documents.entries()) {
+        // Hard copies (071): a client that predates them sends neither field,
+        // and an existing row then keeps what it had (the BFP's one copy)
+        // rather than being reset by an editor that never showed it.
         const values = [permitType, document.code.trim(), document.label.trim(), document.description ?? '',
           document.required, position, action, now, officer.accountId, document.stage ?? 'Initial',
-          document.applicantKind ?? null];
+          document.applicantKind ?? null, document.hardCopies ?? null,
+          document.hardCopyNote === undefined ? null : document.hardCopyNote?.trim() ?? null,
+          document.hardCopyNote !== undefined];
         const kept = await tx.query(
           `update document_requirements
               set label = $3, description = $4, required = $5, position = $6, updated_at = $8, updated_by = $9,
-                  stage = $10, applicant_kind = $11, archived_at = null, archived_by = null
+                  stage = $10, applicant_kind = $11, archived_at = null, archived_by = null,
+                  hard_copies = coalesce($12::smallint, hard_copies),
+                  hard_copy_note = case when $14::boolean then $13::text else hard_copy_note end
             where permit_type = $1 and code = $2 and application_action is not distinct from $7::text
             returning id`,
           values,
@@ -229,9 +291,9 @@ export class RequirementsService {
         await tx.query(
           `insert into document_requirements
              (permit_type, code, label, description, required, position, application_action, updated_at, updated_by, stage,
-              applicant_kind)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-          values,
+              applicant_kind, hard_copies, hard_copy_note)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,coalesce($12::smallint, 0),$13::text)`,
+          values.slice(0, 13),
         );
       }
 

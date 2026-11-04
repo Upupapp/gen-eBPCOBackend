@@ -1,7 +1,7 @@
 import { Body, Controller, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
 import { z } from 'zod';
 
-import { ProblemException, ProblemType } from '../../../common/problem/problem';
+import { FieldError, ProblemException, ProblemType } from '../../../common/problem/problem';
 import { RequireScopes } from '../../identity/transport/guards/public.decorator';
 import type { AuthenticatedRequest } from '../../identity/transport/guards/authentication.guard';
 import { Caller } from '../domain/application';
@@ -11,6 +11,7 @@ import { SubmissionService } from '../application/submission.service';
 import { validateStructure } from '../domain/application-form';
 import { ApplicantQueryService } from '../application/applicant-query.service';
 import { PaymentService } from '../../payments/application/payment.service';
+import { lodgeCitizenPayment } from '../application/citizen-payment';
 import { DocumentService } from '../../documents/application/document.service';
 import { requestDigest } from '../../../persistence/idempotency';
 import { StructuredLogger } from '../../../common/logging/logger';
@@ -107,7 +108,7 @@ const documentResubmitShape = z.object({
 
 const paymentShape = z.object({
   referenceNumber: z.string().min(1).max(80),
-  method: z.enum(['Bank Transfer', 'Onsite']),
+  method: z.enum(['Bank Transfer', 'Onsite', 'GCash']),
   paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD'),
   amountCentavos: z.number().int().min(1),
   proofDocumentId: z.string().uuid().nullable().optional(),
@@ -121,6 +122,11 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     );
   }
   return result.data;
+}
+
+/** The field a refusal points at (the use of occupancy, 071), when it names one. */
+function fieldErrorsOf(violations: readonly FieldError[] | undefined): readonly FieldError[] | undefined {
+  return violations === undefined || violations.length === 0 ? undefined : violations;
 }
 
 function applicantCaller(request: AuthenticatedRequest): Caller {
@@ -198,9 +204,11 @@ export class ApplicantWriteController {
       },
     });
 
-    if (!result.ok && (result.reason === 'account-not-verified' || result.reason === 'applying-as')) {
+    if (!result.ok && (result.reason === 'account-not-verified' || result.reason === 'applying-as'
+      || result.reason === 'occupancy')) {
       throw new ProblemException(
         ProblemType.unprocessable, 'A precondition is unmet', HttpStatus.UNPROCESSABLE_ENTITY, result.detail,
+        fieldErrorsOf(result.violations),
       );
     }
     if (!result.ok) {
@@ -280,7 +288,7 @@ export class ApplicantWriteController {
       if (result.reason === 'not-found') throw ProblemException.notFound(result.detail);
       throw new ProblemException(
         ProblemType.unprocessable, 'A precondition is unmet',
-        HttpStatus.UNPROCESSABLE_ENTITY, result.detail,
+        HttpStatus.UNPROCESSABLE_ENTITY, result.detail, fieldErrorsOf(result.violations),
       );
     }
 
@@ -315,6 +323,7 @@ export class ApplicantWriteController {
     if (problem !== null) {
       throw new ProblemException(
         ProblemType.unprocessable, 'A precondition is unmet', HttpStatus.UNPROCESSABLE_ENTITY, problem.detail,
+        fieldErrorsOf(problem.violations),
       );
     }
 
@@ -354,7 +363,10 @@ export class ApplicantWriteController {
       throw ProblemException.notFound('No such application.');
     }
 
-    const result = await this.payments.submitProof({
+    // The payment, then the application's move to Payment Submitted — the
+    // same path a paid GCash checkout takes (see `lodgeCitizenPayment`).
+    const services = { payments: this.payments, lifecycle: this.lifecycle, logger: this.logger };
+    const result = await lodgeCitizenPayment(services, {
       applicationId,
       caller,
       idempotencyKey: idempotencyKey(key),
@@ -368,47 +380,6 @@ export class ApplicantWriteController {
     });
 
     if (result.ok) {
-      // The move this whole route exists to cause. `Assessed -> Payment
-      // Submitted` is declared `actors: ['applicant']` in the lifecycle
-      // table (lifecycle.ts) — the applicant submitting proof IS the real
-      // event that moves the application, not a staff action, and no staff
-      // route can ever make this specific move (a staff caller is refused
-      // as the wrong actor). Before this call existed here, nothing in the
-      // system ever made it: PaymentService only ever wrote the `payments`
-      // row, so a real payment sat recorded and invisible to the cashier
-      // queue's normal flow, the application stuck at Assessed forever —
-      // the exact gap in the citizen-to-citizen loop this pass was built to
-      // close. Skipped on a replay: the transition already happened on the
-      // original call, and a second attempt with no idempotency key of its
-      // own would be refused as illegal (Payment Submitted -> Payment
-      // Submitted is not a real move).
-      if (!result.replayed) {
-        // Best-effort, and deliberately never thrown on refusal. The payment
-        // row above is already committed — a real proof of payment, durably
-        // recorded — so a refused status move must not turn into an error
-        // response the citizen reads as "your payment failed". The most
-        // likely refusal is `illegal-transition`, reachable whenever
-        // `submitProof` succeeds (it only requires an in-force Order of
-        // Payment) while an officer has not yet made the separate manual
-        // move to Assessed — a real, easy-to-forget staff step this route
-        // has no control over. Even then nothing is lost: `staff:verify-payment`
-        // visibility (visibility.ts) already includes `Assessed` in the
-        // cashier's queue, specifically so an application with a real
-        // payment recorded is never invisible while its status catches up.
-        // No idempotencyKey is passed — this is an internal follow-on to the
-        // write above, not a second client request.
-        const submitted = await this.lifecycle.transition({ applicationId, caller, to: 'Payment Submitted' });
-        if (!submitted.ok) {
-          // Logged, not thrown — see the comment above. Refused and silent
-          // is exactly the shape this route existed to fix in the first
-          // place; the log line is what makes a recurrence findable in
-          // minutes instead of by reading the database back by hand.
-          this.logger.warn('payment proof submitted but the application did not advance to Payment Submitted', {
-            applicationId, paymentId: result.paymentId,
-            refusal: 'refusal' in submitted ? submitted.refusal : { kind: 'reused' },
-          });
-        }
-      }
       return { paymentId: result.paymentId, replayed: result.replayed, settles: result.settlement.settles };
     }
 

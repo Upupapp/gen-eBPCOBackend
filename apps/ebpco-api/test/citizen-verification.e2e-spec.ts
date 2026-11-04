@@ -89,7 +89,7 @@ const sendId = (token: string) => send('PUT', '/me/verification', token, {
 const fileResidential = (token: string, form: Record<string, unknown> = {}) => send('POST', '/applications', token, {
   permitType: 'Building Permit', applicationAction: 'New',
   location: 'Purok 3, Poblacion, Castilla, Sorsogon',
-  form: { applyingAs: 'residential', scopeOfWork: 'Two-storey house', ...form },
+  form: { applyingAs: 'residential', scopeOfWork: 'Two-storey house', occupancyGroup: 'A', ...form },
 });
 
 beforeEach(async () => {

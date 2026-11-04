@@ -9,6 +9,9 @@ import { AssessmentWorkflowService } from './application/assessment-workflow.ser
 import { StaffAssessmentsController } from './transport/staff-assessments.controller';
 import { FeeConfigService } from './application/fee-config.service';
 import { StaffFeeConfigController } from './transport/staff-fee-config.controller';
+import { AppConfig, CONFIG } from '../../config/app-config';
+import { GcashService } from './application/gcash.service';
+import { gcashProviderFor } from './application/gcash-provider';
 
 /**
  * Orders of Payment, and proof that money arrived.
@@ -43,8 +46,14 @@ import { StaffFeeConfigController } from './transport/staff-fee-config.controlle
       inject: [SQL_CLIENT],
       useFactory: (db: SqlClient) => new PaymentService(db),
     },
+    // GCash (migration 071): the provider GCASH_PROVIDER names, or none.
+    {
+      provide: GcashService,
+      inject: [SQL_CLIENT, CONFIG],
+      useFactory: (db: SqlClient, config: AppConfig) => new GcashService(db, gcashProviderFor(config)),
+    },
   ],
   controllers: [StaffAssessmentsController, StaffFeeConfigController, StaffPaymentsController],
-  exports: [AssessmentService, PaymentService],
+  exports: [AssessmentService, PaymentService, GcashService],
 })
 export class PaymentsModule {}

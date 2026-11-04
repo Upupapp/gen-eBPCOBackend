@@ -26,6 +26,11 @@ const documentShape = z.object({
   stage: z.enum(['Initial', 'Zoning', 'Fire Safety', 'OBO']).optional(),
   // Asked only of a residential or a business application (migration 068). Omitted: of every one.
   applicantKind: z.enum(['residential', 'business']).nullable().optional(),
+  // Paper copies the office wants (migration 071); 0 is online only. Omitted: an existing row keeps its own.
+  hardCopies: z.number().int().min(0).max(20).optional(),
+  // Where or why they go. Blank is none; omitted keeps the row's own.
+  hardCopyNote: z.string().max(200).nullable().optional()
+    .transform((value) => (typeof value === 'string' && value.trim() === '' ? null : value)),
 }).strict();
 
 /** Who may apply for a permit type (migration 068). */

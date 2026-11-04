@@ -645,6 +645,9 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     // Archived instead of deleted when a checklist is saved without it (062).
     archived_at: none('statutory'),
     archived_by: linkable('audit', ACCOUNTABILITY),
+    // How many paper copies the office wants, and where they go (071).
+    hard_copies: none('statutory'),
+    hard_copy_note: none('statutory'),
   },
 
   /**
@@ -749,6 +752,27 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     // request carried), so no linkable actor entry is needed here.
     rejection_reason: none('statutory'),
     rejected_at: none('statutory'),
+  },
+
+  /**
+   * One attempt to pay through GCash (071). The reference is the LGU's own
+   * transaction number, not the applicant's account anywhere; the token's
+   * digest is a bearer link to one checkout page, so never exported.
+   */
+  gcash_checkouts: {
+    id: structural,
+    application_id: structural,
+    order_of_payment_id: structural,
+    amount_centavos: none('statutory'),
+    reference: none('statutory'),
+    token_hash: secret('payment checkout link'),
+    status: none('statutory'),
+    mode: none('statutory'),
+    created_by: linkable('statutory', ACCOUNTABILITY),
+    created_at: none('statutory'),
+    expires_at: none('statutory'),
+    completed_at: none('statutory'),
+    payment_id: structural,
   },
 
   generated_permits: {

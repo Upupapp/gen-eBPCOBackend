@@ -617,11 +617,138 @@ paths:
           description: The file failed a malware check and was not stored.
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
 
+  /payment-methods:
+    get:
+      operationId: listPaymentMethods
+      summary: The ways an applicant may pay today (migration 071)
+      description: |
+        Every method the LGU has open, as a bare array. GCash appears only while
+        a provider is configured (`GCASH_PROVIDER`), with `mode: test` for the
+        simulated checkout, where no money is charged.
+      security: [{ bearerAuth: [payments:read] }]
+      responses:
+        '200':
+          description: The open methods, by name.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/PaymentMethodOption' } }
+
+  /applications/{applicationId}/payments/gcash:
+    post:
+      operationId: startGcashCheckout
+      summary: A GCash checkout for the Order of Payment in force (migration 071)
+      description: |
+        For an application at Assessed with an unpaid Order of Payment. Send the
+        applicant to `checkoutUrl` (the citizen portal's public
+        `/pay/gcash/:checkoutId?t=` page in test mode). Open for 30 minutes.
+      security: [{ bearerAuth: [payments:write] }]
+      parameters: [{ name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '201':
+          description: The checkout.
+          content: { application/json: { schema: { $ref: '#/components/schemas/GcashCheckoutStarted' } } }
+        '404': { description: No such application of yours. }
+        '409': { description: The application has already been paid. }
+        '422': { description: 'GCash is off or closed, no Order of Payment, or not waiting for payment; `detail` says which.' }
+
+  /payments/gcash/checkouts/{checkoutId}:
+    get:
+      operationId: getGcashCheckout
+      summary: The checkout page (public; the link's token opens it)
+      description: |
+        No sign-in, like a payment gateway's hosted page. Shows nothing about the
+        person: the amount, the reference, the status and which application.
+        A Pending checkout past `expiresAt` reads as Expired.
+      parameters:
+        - { name: checkoutId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: t, in: query, required: true, schema: { type: string }, description: The token from `checkoutUrl`. }
+      responses:
+        '200':
+          description: The checkout.
+          content: { application/json: { schema: { $ref: '#/components/schemas/GcashCheckout' } } }
+        '404': { description: No such checkout, or the token does not open it. }
+
+  /payments/gcash/checkouts/{checkoutId}/simulate:
+    post:
+      operationId: simulateGcashCheckout
+      summary: The test checkout's outcome (public; test mode only)
+      description: |
+        `paid` lodges the payment exactly as `POST /applications/{applicationId}/payments`
+        does (method GCash, reference = the checkout's, amount = the Order's, no
+        proof): Pending Verification, the application at Payment Submitted, and
+        the usual notices. The same outcome reported again returns the same
+        result (`replayed: true`).
+      parameters:
+        - { name: checkoutId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: t, in: query, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [outcome]
+              properties:
+                outcome: { type: string, enum: [paid, failed, cancelled] }
+      responses:
+        '200':
+          description: The checkout after the outcome.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/GcashCheckout' }
+                  - type: object
+                    required: [paymentId, replayed]
+                    properties:
+                      paymentId: { type: [string, 'null'], format: uuid, description: The payment a paid checkout lodged. }
+                      replayed: { type: boolean }
+        '404': { description: No such checkout, or the token does not open it. }
+        '409': { description: 'Expired, settled otherwise, not test mode, the Order changed, or the payment was refused; `detail` says which.' }
+
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
 
   schemas:
+    PaymentMethodOption:
+      type: object
+      additionalProperties: false
+      required: [method, label, instructions]
+      properties:
+        method: { type: string, enum: [Bank Transfer, GCash, Onsite] }
+        label: { type: string }
+        instructions: { type: string }
+        mode: { type: string, enum: [test], description: GCash only. }
+    GcashCheckoutStarted:
+      type: object
+      additionalProperties: false
+      required: [checkoutId, reference, amount, amountCentavos, expiresAt, mode, checkoutUrl]
+      properties:
+        checkoutId: { type: string, format: uuid }
+        reference: { type: string, pattern: '^GC-TEST-[A-Z0-9]{10}$' }
+        amount: { type: number, description: In pesos, for display. }
+        amountCentavos: { type: integer, description: The exact figure. }
+        expiresAt: { type: string, format: date-time }
+        mode: { type: string, enum: [test] }
+        checkoutUrl: { type: string, format: uri }
+    GcashCheckout:
+      type: object
+      required: [checkoutId, reference, amount, amountCentavos, status, mode, merchant, applicationId, applicationReference, permitType, expiresAt, completedAt]
+      properties:
+        checkoutId: { type: string, format: uuid }
+        reference: { type: string }
+        amount: { type: number, description: In pesos, for display. }
+        amountCentavos: { type: integer }
+        status: { type: string, enum: [Pending, Paid, Failed, Cancelled, Expired] }
+        mode: { type: string, enum: [test] }
+        merchant: { type: string, description: Municipality of Castilla — eBPCO }
+        applicationId: { type: string, format: uuid, description: For the "Back to my application" link. }
+        applicationReference: { type: string }
+        permitType: { type: string }
+        expiresAt: { type: string, format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
     DeliveryAddress:
       type: object
       additionalProperties: false
@@ -986,14 +1113,22 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [code, label, description, required, documentIds, status]
+            required: [code, label, description, required, hardCopies, hardCopyNote, documentIds, status]
             properties:
               code: { type: string }
               label: { type: string }
               description: { type: string }
               required:
                 type: boolean
-                description: False for a document asked for only in some circumstances. It still appears.
+                description: False for a document asked for only in some circumstances ("If applicable"). It still appears.
+              hardCopies:
+                type: integer
+                minimum: 0
+                maximum: 20
+                description: Paper copies the office wants (migration 071); 0 is online only, no hard copy.
+              hardCopyNote:
+                type: [string, 'null']
+                description: Where or why the copies go, e.g. the BFP's "Submit it at the Castilla Fire Station."
               documentIds:
                 type: array
                 items: { type: string, format: uuid }

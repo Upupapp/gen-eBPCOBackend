@@ -21,6 +21,7 @@ import { ProfilePhotoService } from '../../identity/application/profile-photo.se
 import { StepGuard } from '../application/step-guard';
 import { stepRefused } from './staff-teams.controller';
 import { registrationDateField, registrationNumberField } from '../../businesses/registration-number';
+import { occupancyFilingProblem } from '../domain/occupancy';
 
 /**
  * The officer's surface.
@@ -512,12 +513,25 @@ export class StaffApplicationsController {
     // Readable and actionable are different questions. The row filter decides
     // whether this officer may see the application at all; the lifecycle engine
     // decides whether they may move it, and answers with the specific reason.
-    if (await this.queue.detail(caller, applicationId) === null) {
+    const detail = await this.queue.detail(caller, applicationId);
+    if (detail === null) {
       throw ProblemException.notFound('No such application.');
     }
     // And whether it is at their team's step, and theirs within the team.
     const may = await this.steps.check(caller, applicationId, 'act');
     if (!may.ok) stepRefused(may);
+    // A walk-in draft filed from the counter needs the use or character of
+    // occupancy (071), as the citizen's own filing does. Not a reopened
+    // application, which was filed before the question existed.
+    if (input.to === 'Submitted' && detail.summary.lifecycleStatus === 'Draft') {
+      const occupancy = occupancyFilingProblem(detail.summary.permitType, detail.form);
+      if (occupancy !== null) {
+        throw new ProblemException(
+          ProblemType.unprocessable, 'A precondition is unmet', HttpStatus.UNPROCESSABLE_ENTITY,
+          occupancy.detail, [{ pointer: occupancy.pointer, message: occupancy.detail }],
+        );
+      }
+    }
 
     const result = await this.lifecycle.transition({
       applicationId,

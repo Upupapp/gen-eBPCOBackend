@@ -12,6 +12,7 @@ import { RenewalRefusal, resolveRenewal } from './resolve-renewal';
 import { draftReference } from '../domain/references';
 import { ApplyingAs, BOTH, applicantKindProblem, applyingAsOf, applyingAsProblem } from '../domain/applying-as';
 import { VerificationStatus, filingBlockedBy } from '../../identity/application/citizen-verification.service';
+import { OccupancyProblem, occupancyFilingProblem, occupancyValueProblem } from '../domain/occupancy';
 
 /**
  * Filing an application, exactly once.
@@ -41,17 +42,32 @@ export type SubmitResult =
       readonly ok: false;
       readonly reason: 'no-applicant-record' | 'unknown-permit-type' | 'business-not-yours'
         | 'documents-not-yours' | 'requirement-unknown' | 'key-reused' | 'form-rejected'
-        | 'account-not-verified' | 'applying-as'
+        | 'account-not-verified' | 'applying-as' | 'occupancy'
         | RenewalRefusal | 'prior-permit-proof-required';
       readonly detail: string;
-      /** Present for `form-rejected`, so a client can point at the field. */
+      /** Present for `form-rejected` and `occupancy`, so a client can point at the field. */
       readonly violations?: readonly FormViolation[];
     };
 
-/** Why an applicant cannot file this yet (migration 067), or null. */
+/** Why filing is refused: the reason, the applicant's words, and the field when there is one. */
+export interface FilingProblem {
+  readonly reason: 'account-not-verified' | 'applying-as' | 'occupancy';
+  readonly detail: string;
+  readonly violations?: readonly FormViolation[];
+}
+
+/** The use or character of occupancy (071) as a refusal, pointing at the field. */
+function occupancyRefusal(problem: OccupancyProblem): FilingProblem {
+  return {
+    reason: 'occupancy', detail: problem.detail,
+    violations: [{ pointer: problem.pointer, message: problem.detail }],
+  };
+}
+
+/** Why an applicant cannot file this yet (migrations 067, 071), or null. */
 async function filingProblem(
   db: SqlClient, accountId: string, form: unknown, businessId: string | null, permitType: string,
-): Promise<{ reason: 'account-not-verified' | 'applying-as'; detail: string } | null> {
+): Promise<FilingProblem | null> {
   const { rows } = await db.query<{ verification_status: VerificationStatus; verification_note: string | null }>(
     'select verification_status, verification_note from applicants where account_id = $1', [accountId],
   );
@@ -61,7 +77,10 @@ async function filingProblem(
   });
   if (blocked !== null) return { reason: 'account-not-verified', detail: blocked };
   const problem = applyingAsProblem(form, businessId, permitType, await applicantKindsOf(db, permitType));
-  return problem === null ? null : { reason: 'applying-as', detail: problem };
+  if (problem !== null) return { reason: 'applying-as', detail: problem };
+  // Asked of a Building Permit and a Certificate of Occupancy (071).
+  const occupancy = occupancyFilingProblem(permitType, form);
+  return occupancy === null ? null : occupancyRefusal(occupancy);
 }
 
 /** Who may apply for `permitType` (migration 068); both when the type is unknown here. */
@@ -127,8 +146,10 @@ export type UpdateDraftResult =
   | {
       readonly ok: false;
       readonly reason: 'not-found' | 'not-a-draft' | 'unknown-permit-type' | 'business-not-yours'
-        | 'documents-not-yours' | 'requirement-unknown' | RenewalRefusal;
+        | 'documents-not-yours' | 'requirement-unknown' | 'occupancy' | RenewalRefusal;
       readonly detail: string;
+      /** Present for `occupancy`, so a client can point at the field. */
+      readonly violations?: readonly FormViolation[];
     };
 
 export interface NewBusiness {
@@ -246,6 +267,10 @@ export class SubmissionService {
           tx, caller.accountId, submission.form, submission.businessId, submission.permitType,
         );
         if (blocked !== null) return { ok: false, ...blocked };
+      } else {
+        // A draft may leave the use of occupancy unchosen, not give one that is not a group.
+        const occupancy = occupancyValueProblem(submission.form);
+        if (occupancy !== null) return { ok: false, ...occupancyRefusal(occupancy) };
       }
 
       const permitType = await tx.query<{ permit_type: string; retired_at: Date | null }>(
@@ -437,9 +462,7 @@ export class SubmissionService {
    * account is verified, and the application says whether it is residential or
    * for a business consistently with the business it names. Null when it can.
    */
-  async draftFilingProblem(caller: Caller, applicationId: string): Promise<{
-    reason: 'account-not-verified' | 'applying-as'; detail: string;
-  } | null> {
+  async draftFilingProblem(caller: Caller, applicationId: string): Promise<FilingProblem | null> {
     const { rows } = await this.db.query<{ form: unknown; business_id: string | null; permit_type: string }>(
       `select a.form, a.business_id, a.permit_type from applications a join applicants ap on ap.id = a.applicant_id
         where a.id = $1 and ap.account_id = $2`,
@@ -460,6 +483,9 @@ export class SubmissionService {
     if (!/^[0-9a-fA-F-]{36}$/.test(applicationId)) {
       return { ok: false, reason: 'not-found', detail: 'No such application.' };
     }
+    // A draft may leave the use of occupancy unchosen (071), not give one that is not a group.
+    const occupancy = patch.form === undefined ? null : occupancyValueProblem(patch.form);
+    if (occupancy !== null) return { ok: false, ...occupancyRefusal(occupancy), reason: 'occupancy' };
 
     return this.db.transaction(async (tx) => {
       // Ownership is "this citizen's own applicant record", never
@@ -688,6 +714,12 @@ export class SubmissionService {
       submission.permitType, walkInKind, await applicantKindsOf(this.db, submission.permitType),
     );
     if (kindProblem !== null) return { ok: false, reason: 'applying-as', detail: kindProblem };
+
+    // The use or character of occupancy (071), the same rule as the citizen's own filing.
+    const occupancy = options.saveAsDraft === true
+      ? occupancyValueProblem(submission.form)
+      : occupancyFilingProblem(submission.permitType, submission.form);
+    if (occupancy !== null) return { ok: false, reason: 'occupancy', detail: occupancy.detail };
 
     return this.db.transaction(async (tx) => {
       const replay = await lookup<{

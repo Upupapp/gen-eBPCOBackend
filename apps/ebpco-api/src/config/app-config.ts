@@ -309,6 +309,15 @@ const schema = z
       (v ?? '').split(',').map((email) => email.trim().toLowerCase()).filter((email) => email.length > 0)),
 
     /**
+     * Who takes GCash payments (migration 071). `test`: a simulated checkout
+     * on the citizen portal, where no money moves -- for testing the payment
+     * step. `off`: GCash is not offered. Unset, `test` outside production and
+     * `off` in production, which refuses `test`. A live provider needs the
+     * LGU's own merchant account and is not built yet.
+     */
+    GCASH_PROVIDER: z.preprocess(blankToUndefined, z.enum(['test', 'off']).optional()),
+
+    /**
      * Where the admin portal is reachable, for building a link a browser can
      * open. Not inferred from the request: the API and the portal are
      * different origins, and a link built from the API's own host would send
@@ -457,6 +466,15 @@ const schema = z
       });
     }
 
+    if (config.EBPCO_ENVIRONMENT === 'production' && config.GCASH_PROVIDER === 'test') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['GCASH_PROVIDER'],
+        message: 'must not be "test" in production — a simulated checkout would let an applicant report a '
+          + 'GCash payment no money stands behind',
+      });
+    }
+
     if (config.EBPCO_ENVIRONMENT === 'production' && config.DOCS_ENABLED) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -467,6 +485,11 @@ const schema = z
   });
 
 export type AppConfig = Readonly<z.infer<typeof schema>>;
+
+/** Which GCash provider is in use (migration 071): as set, or by default `test` outside production and `off` in it. */
+export function gcashProviderOf(config: AppConfig): 'test' | 'off' {
+  return config.GCASH_PROVIDER ?? (config.EBPCO_ENVIRONMENT === 'production' ? 'off' : 'test');
+}
 
 export class ConfigurationError extends Error {
   constructor(readonly issues: readonly string[]) {

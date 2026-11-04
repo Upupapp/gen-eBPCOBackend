@@ -199,12 +199,12 @@ describe('publishing a fee schedule', () => {
 });
 
 describe('which payment methods are open', () => {
-  it('starts with both open, because that is what the system did before', async () => {
+  it('starts with all three open: the two the system had, and GCash (071)', async () => {
     const response = await send('GET', '/staff/config/payment-methods', assessor);
 
     expect(response.statusCode).toBe(200);
     const methods = response.json<{ data: { method: string; active: boolean }[] }>().data;
-    expect(methods.map((m) => m.method).sort()).toEqual(['Bank Transfer', 'Onsite']);
+    expect(methods.map((m) => m.method).sort()).toEqual(['Bank Transfer', 'GCash', 'Onsite']);
     expect(methods.every((m) => m.active)).toBe(true);
   });
 
@@ -225,6 +225,7 @@ describe('which payment methods are open', () => {
     // Applicants would be left holding an Order of Payment they have no way to
     // settle, and no message anywhere saying why.
     await send('PUT', '/staff/config/payment-methods/Bank Transfer', admin, { active: false });
+    await send('PUT', '/staff/config/payment-methods/GCash', admin, { active: false });
 
     const response = await send('PUT', '/staff/config/payment-methods/Onsite', admin, { active: false });
 

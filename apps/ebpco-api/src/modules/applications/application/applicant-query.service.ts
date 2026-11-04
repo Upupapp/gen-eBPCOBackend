@@ -4,6 +4,7 @@ import { Classification, computePledge } from '../../compliance/domain/pledge-cl
 import { parseCentavos } from '../../payments/domain/money';
 import { ApplicationRecord, toApplicantView } from './applicant-view';
 import { RenewalRefusal, resolveRenewal } from './resolve-renewal';
+import { hardCopiesOf } from './requirements.service';
 
 /**
  * What the wizard is told about the permit number typed into a Renewal or
@@ -271,7 +272,7 @@ export class ApplicantQueryService {
 
     const checklist = (row.required_documents ?? []) as ReadonlyArray<{
       code: string; label: string; description: string; required: boolean;
-    }>;
+    } & Readonly<Record<string, unknown>>>;
 
     const documents = await this.db.query<{
       id: string; requirement_code: string | null; review_status: string | null;
@@ -302,6 +303,8 @@ export class ApplicantQueryService {
           label: entry.label,
           description: entry.description,
           required: entry.required,
+          // How many paper copies (migration 071), also for a snapshot taken before it.
+          ...hardCopiesOf(entry),
           // Only the CURRENT document for a requirement: a superseded one is
           // excluded above, so a replaced-and-accepted requirement does not
           // still read as rejected because of the document it replaced.
