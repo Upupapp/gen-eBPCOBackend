@@ -79,7 +79,8 @@ export interface PaidCheckout {
 
 interface CheckoutRow {
   id: string; application_id: string; order_of_payment_id: string; amount_centavos: string; reference: string;
-  token_hash: string; status: CheckoutStatus; mode: 'test'; created_by: string; expires_at: Date;
+  /** Null once the checkout's window is over or its applicant was erased (migration 073): the link opens nothing. */
+  token_hash: string | null; status: CheckoutStatus; mode: 'test'; created_by: string; expires_at: Date;
   completed_at: Date | null; payment_id: string | null; application_reference: string; permit_type: string;
 }
 
@@ -324,7 +325,7 @@ export class GcashService {
     if (!UUID.test(checkoutId) || typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
     const { rows } = await this.db.query<CheckoutRow>(CHECKOUT, [checkoutId]);
     const row = rows[0];
-    if (row === undefined) return null;
+    if (row === undefined || row.token_hash === null) return null;
     const given = Buffer.from(digestOf(token), 'utf8');
     const stored = Buffer.from(row.token_hash, 'utf8');
     if (given.length !== stored.length || !timingSafeEqual(given, stored)) return null;

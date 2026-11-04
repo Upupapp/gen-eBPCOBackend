@@ -586,9 +586,12 @@ export class StaffQueueService {
              from orders_of_payment
             where application_id = $1 and superseded_at is null
             order by assessed_at desc limit 1`, [applicationId]),
+        // `owner_*`: the Owner / Applicant block as the permit printed it when
+        // it was generated (migration 073), not the profile as it is now.
         this.db.query(
           `select permit_number, to_char(issued_date, 'YYYY-MM-DD') as issued_date, scope, conditions,
-                  to_char(expires_on, 'YYYY-MM-DD') as expires_on, approving_official, approving_office
+                  to_char(expires_on, 'YYYY-MM-DD') as expires_on, approving_official, approving_office,
+                  owner_name, owner_address, owner_contact
              from generated_permits where application_id = $1`, [applicationId]),
         this.db.query(
           `select status, method, claimant_name, id_presented, authorization_reference, released_at,

@@ -172,6 +172,12 @@ describe('importing a register', () => {
     expect(bp.rows[0]).toMatchObject({ lifecycle_status: 'Completed', office: 'Records before eBPCO' });
     expect(bp.rows[0]!.reference_number).toMatch(/^PRE-2019-\d{6}$/);
     expect(bp.rows[0]!.occurred_at.toISOString()).toBe('2019-03-13T16:00:00.000Z');
+    // The permit names the holder as the register wrote them (migration 073).
+    const owner = await db.query(
+      "select owner_name, owner_address, owner_contact from generated_permits where permit_number = 'BP-2019-0412'");
+    expect(owner.rows[0]).toEqual({
+      owner_name: 'Ma. Elena Santos Dela Cruz', owner_address: 'Poblacion, Castilla, Sorsogon', owner_contact: null,
+    });
 
     // A number in eBPCO's own pattern moves that series past it.
     const series = await db.query<{ last_issued: number }>(

@@ -153,9 +153,22 @@ export function operationalPurgeJob(db: SqlClient, clock: () => Date = () => new
       const revocations = await db.query(
         'delete from revoked_sessions where expires_at < $1', [now],
       );
+      // A GCash checkout's link opens its page for the checkout's 30 minutes;
+      // after that its digest protects nothing (migration 073). The checkout
+      // stays, a payment record; one still Pending past its window is marked
+      // Expired, as opening it would have.
+      const checkoutLinks = await db.query(
+        `update gcash_checkouts
+            set token_hash = null,
+                status = case when status = 'Pending' then 'Expired' else status end,
+                completed_at = coalesce(completed_at, $1)
+          where token_hash is not null and expires_at < $1`,
+        [now],
+      );
 
       return `idempotency keys ${keys.rowCount}, refresh tokens ${tokens.rowCount}, `
-        + `reset tickets ${tickets.rowCount}, session revocations ${revocations.rowCount}`;
+        + `reset tickets ${tickets.rowCount}, session revocations ${revocations.rowCount}, `
+        + `GCash checkout links ${checkoutLinks.rowCount}`;
     },
   };
 }

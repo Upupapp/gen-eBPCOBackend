@@ -134,6 +134,51 @@ describe('the operational purge', () => {
     expect(Number(left.rows[0]!.n)).toBe(1);
   });
 
+  it('clears a GCash checkout link once its 30 minutes are over, and keeps the checkout and an open link', async () => {
+    // Migration 073: the digest of the link is a secret with nothing left to
+    // open after the window; the checkout is a payment record and stays.
+    const applicantId = randomUUID();
+    const applicationId = randomUUID();
+    const orderId = randomUUID();
+    await db.query(`insert into applicants (id, account_id, first_name, last_name) values ($1,$2,'Maria','Santos')`,
+      [applicantId, ACCOUNT]);
+    await db.query(
+      `insert into applications (id, reference_number, applicant_id, permit_type, application_action,
+                                 lifecycle_status, submitted_at, created_by)
+       values ($1,'E-BPCO-2026-GCASH1',$2,'Fencing Permit','New','Submitted', now(), $3)`,
+      [applicationId, applicantId, ACCOUNT]);
+    await db.query(
+      `insert into orders_of_payment (id, application_id, number, filing_centavos, processing_centavos,
+                                      architectural_centavos, structural_centavos, electrical_centavos,
+                                      others_centavos, total_centavos, fee_schedule_version, assessed_at, assessed_by)
+       values ($1,$2,'OP-GCASH-1',1000,1000,0,0,0,0,2000,'2026.1',$3,$4)`,
+      [orderId, applicationId, now, ACCOUNT]);
+    const checkout = async (reference: string, status: 'Pending' | 'Failed', minutesAgo: number) => {
+      const createdAt = new Date(now.getTime() - minutesAgo * 60_000);
+      await db.query(
+        `insert into gcash_checkouts (application_id, order_of_payment_id, amount_centavos, reference, token_hash,
+                                      status, created_by, created_at, expires_at, completed_at)
+         values ($1,$2,2000,$3,$4,$5,$6,$7,$8,$9)`,
+        [applicationId, orderId, reference, 'b'.repeat(64), status, ACCOUNT,
+         createdAt, new Date(createdAt.getTime() + 30 * 60_000), status === 'Pending' ? null : createdAt]);
+    };
+    await checkout('GC-TEST-STALEOPEN1', 'Pending', 45);
+    await checkout('GC-TEST-STALEFAIL1', 'Failed', 45);
+    await checkout('GC-TEST-LIVEOPEN01', 'Pending', 10);
+
+    await runner().runIfDue(operationalPurgeJob(db, () => now));
+
+    const rows = await db.query<{ reference: string; status: string; open: boolean }>(
+      `select reference, status, token_hash is not null as open from gcash_checkouts order by reference`);
+    expect(rows.rows).toEqual([
+      { reference: 'GC-TEST-LIVEOPEN01', status: 'Pending', open: true },
+      { reference: 'GC-TEST-STALEFAIL1', status: 'Failed', open: false },
+      // Past its window, it is marked Expired, as opening it would have.
+      { reference: 'GC-TEST-STALEOPEN1', status: 'Expired', open: false },
+    ]);
+    expect((await jobRow('operational-data-purge')).last_detail).toContain('GCash checkout links 2');
+  });
+
   it('records counts an operator can read', async () => {
     await runner().runIfDue(operationalPurgeJob(db, () => now));
 

@@ -1044,6 +1044,36 @@ describe('what an issued permit says about itself (TC-04, 2026-10-03)', () => {
     expect(sixMonths).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('names the owner as on the day it was issued, on every route, after the citizen edits the profile (migration 073)', async () => {
+    await db.query(
+      `update applicants set street = '12 Rizal St.', barangay = 'Bonga', city = 'Castilla', province = 'Sorsogon'
+        where id = $1`, [applicantId]);
+    await db.query(`update accounts set mobile_number = '09171234567' where id = $1`, [APPLICANT_ACCOUNT]);
+    const id = await file('FP-OWNER-1', 'Approved');
+    const owner = { ownerName: 'Maria Santos', ownerAddress: '12 Rizal St., Bonga, Castilla, Sorsogon', ownerContact: '09171234567' };
+
+    const response = await post(`/staff/applications/${id}/permit`, await staffToken('building-official'), { scope: SCOPE });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject(owner);
+
+    const citizen = (await tokens.issueAccessToken({
+      sub: APPLICANT_ACCOUNT, sid: randomUUID(), kind: 'applicant', scopes: [...APPLICANT_SCOPES],
+    })).token;
+    const edited = await app.inject({
+      method: 'PATCH', url: '/me',
+      headers: { authorization: `Bearer ${citizen}`, 'idempotency-key': randomUUID() },
+      payload: { firstName: 'Ana', middleName: 'Reyes', mobileNumber: '09998887777', street: '3 Mabini St.' },
+    });
+    expect(edited.statusCode).toBe(200);
+
+    const detail = (await get(`/staff/applications/${id}`, await staffToken('building-official')))
+      .json<{ permit: Record<string, unknown>; applicantMobile: string | null }>();
+    expect(detail.permit).toMatchObject(owner);
+    // The profile itself did change; the permit did not.
+    expect(detail.applicantMobile).toBe('09998887777');
+    expect((await get(`/applications/${id}/permit`, citizen)).json<Record<string, unknown>>()).toMatchObject(owner);
+  });
+
   it('refuses a validity that has already ended', async () => {
     const id = await file('BP-VALID-2', 'Approved');
 

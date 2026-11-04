@@ -304,7 +304,7 @@ export class DataExportService {
       permits: await forApplications(
         `select application_id, permit_number, to_char(issued_date, 'YYYY-MM-DD') as issued_date,
                 scope, conditions, to_char(expires_on, 'YYYY-MM-DD') as expires_on,
-                approving_official, approving_office
+                approving_official, approving_office, owner_name, owner_address, owner_contact
            from generated_permits where application_id = any($1)`,
       ),
       permitReleases: await forApplications(

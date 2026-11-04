@@ -758,6 +758,11 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
    * One attempt to pay through GCash (071). The reference is the LGU's own
    * transaction number, not the applicant's account anywhere; the token's
    * digest is a bearer link to one checkout page, so never exported.
+   *
+   * The checkout is a payment record, kept as `payments` is. The link is a
+   * secret like a refresh token's digest: it goes with the account (the
+   * erasure clears it), and sooner, once the checkout's 30 minutes are over,
+   * the operational purge clears it (migration 073).
    */
   gcash_checkouts: {
     id: structural,
@@ -786,6 +791,12 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     // A public official signing in office: printed on every permit by design.
     approving_official: none('statutory'),
     approving_office: none('statutory'),
+    // Migration 073: the owner as the permit names them, kept as issued so a
+    // later profile edit does not rewrite an issued permit. Part of the
+    // permit record, like the name on `applicants`; survives an erasure.
+    owner_name: direct('statutory', PERMIT_RECORD),
+    owner_address: direct('statutory', PERMIT_RECORD),
+    owner_contact: direct('statutory', PERMIT_RECORD),
   },
 
   permit_releases: {

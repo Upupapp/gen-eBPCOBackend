@@ -85,7 +85,7 @@ describe('the permit vocabulary the office publishes', () => {
 
   it('carries the three permits another office issues', async () => {
     // The scope half of the ruling: eBPCO accepts filings for the zoning
-    // clearance the MPDC issues and the two the Bureau of Fire Protection
+    // clearance the MPDO issues and the two the Bureau of Fire Protection
     // issues, so a citizen files in one place. Both clients already had wizards
     // for all three that could be filled in and not filed.
     expect(await seeded()).toEqual(expect.arrayContaining([

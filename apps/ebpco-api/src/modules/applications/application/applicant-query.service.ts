@@ -441,6 +441,7 @@ export class ApplicantQueryService {
     permitNumber: string; issuedDate: string; scope: string | null;
     conditions: readonly string[];
     expiresOn: string | null; approvingOfficial: string | null; approvingOffice: string | null;
+    ownerName: string | null; ownerAddress: string | null; ownerContact: string | null;
     release: {
       status: string; method: string | null; releasedAt: string | null;
       claimLocation: string | null; officeHours: string | null; bringWithYou: readonly string[];
@@ -451,11 +452,13 @@ export class ApplicantQueryService {
     const result = await this.db.query<{
       permit_number: string; issued_date: Date; scope: string | null; conditions: string[];
       expires_on: string | null; approving_official: string | null; approving_office: string | null;
+      owner_name: string | null; owner_address: string | null; owner_contact: string | null;
       release_status: string | null; release_method: string | null; released_at: Date | null;
       claim_location: string | null; office_hours: string | null; bring_with_you: string[] | null;
     }>(
       `select g.permit_number, g.issued_date, g.scope, g.conditions,
               to_char(g.expires_on, 'YYYY-MM-DD') as expires_on, g.approving_official, g.approving_office,
+              g.owner_name, g.owner_address, g.owner_contact,
               r.status as release_status, r.method as release_method, r.released_at,
               r.claim_location, r.office_hours, r.bring_with_you
          from generated_permits g
@@ -477,6 +480,11 @@ export class ApplicantQueryService {
       expiresOn: row.expires_on,
       approvingOfficial: row.approving_official,
       approvingOffice: row.approving_office,
+      // The Owner / Applicant block as the permit was issued (migration 073):
+      // a later profile edit does not rewrite it. Null where nothing was on file.
+      ownerName: row.owner_name,
+      ownerAddress: row.owner_address,
+      ownerContact: row.owner_contact,
       // Whether it can be collected yet, and how. Null before an officer has
       // set it: "not ready" is a fact the applicant should read rather than
       // infer from an absent field.

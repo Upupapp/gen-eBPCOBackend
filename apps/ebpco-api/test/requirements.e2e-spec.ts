@@ -290,7 +290,8 @@ describe('if-applicable documents and hard copies (migration 071)', () => {
     expect(byCode.get('bpnc-road-clearance')?.description).toBe('Issued by DPWH or the Provincial Engineering Office. '
       + 'Only if the project is along, or opens onto, a national or provincial road.');
     expect(byCode.get('bpnc-soil-analysis')?.description)
-      .toBe('Only if applicable: when the structural design or the Building Official calls for it.');
+      // Without the "Only if applicable: " the tag already says (migration 073).
+      .toBe('When the structural design or the Building Official calls for it.');
     // Still required: the documents every Building Permit needs.
     expect(byCode.get('bpnc-design-plans')?.required).toBe(true);
 

@@ -579,7 +579,12 @@ export class StaffActionsController {
       applicationId, hops: [{ caller, to: 'Permit Generated' }],
     });
     this.noteFollowOn('permit', applicationId, chain);
-    return { permitNumber: result.permitNumber, issuedDate: result.issuedDate, lifecycleStatus: chain.status };
+    return {
+      permitNumber: result.permitNumber, issuedDate: result.issuedDate,
+      // The owner as the permit now names them, kept as issued (migration 073).
+      ownerName: result.ownerName, ownerAddress: result.ownerAddress, ownerContact: result.ownerContact,
+      lifecycleStatus: chain.status,
+    };
   }
 
   @Post('release-preparation')

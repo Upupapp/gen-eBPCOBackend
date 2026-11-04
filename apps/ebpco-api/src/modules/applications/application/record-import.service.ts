@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { unusablePasswordHash } from '../../identity/application/staff-directory.service';
-import { PERMIT_NUMBER_PREFIXES } from '../../permits/application/permit.service';
+import { PERMIT_NUMBER_PREFIXES, permitOwnerOf } from '../../permits/application/permit.service';
 import { CASTILLA_CITY, CASTILLA_PROVINCE } from '../../businesses/castilla-barangays';
 import { Caller } from '../domain/application';
 import { middleCompatible, nameKey } from '../domain/name-key';
@@ -254,12 +254,14 @@ export class RecordImportService {
        importId, permit.registerRef, holderId],
     );
     const applicationId = inserted.rows[0]!.id;
+    // The owner as the register names them, kept on the permit (migration 073).
+    const owner = await permitOwnerOf(tx, applicationId);
     await tx.query(
       `insert into generated_permits (application_id, permit_number, issued_date, scope, generated_by,
-                                      expires_on, approving_official)
-       values ($1,$2,$3,$4,$5,$6,$7)`,
+                                      expires_on, approving_official, owner_name, owner_address, owner_contact)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [applicationId, permit.permitNumber, manilaMidnight(permit.dateIssued), permit.scopeOfWork,
-       officer.accountId, permit.validUntil, permit.issuedBy],
+       officer.accountId, permit.validUntil, permit.issuedBy, owner.ownerName, owner.ownerAddress, owner.ownerContact],
     );
     await this.keepSeriesAhead(tx, permit.permitNumber);
     return {

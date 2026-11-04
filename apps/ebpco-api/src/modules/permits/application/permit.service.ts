@@ -18,8 +18,19 @@ import { issuingOfficeFor } from '../../applications/domain/issuing-office';
  * generate the permit, then move the status. Not the reverse.
  */
 
+/**
+ * The Owner / Applicant block as the permit prints it, kept on the permit when
+ * it is generated (migration 073): an issued permit is a legal record, and a
+ * later profile edit must not rewrite it. Null where nothing was on file.
+ */
+export interface PermitOwner {
+  readonly ownerName: string | null;
+  readonly ownerAddress: string | null;
+  readonly ownerContact: string | null;
+}
+
 export type GenerateResult =
-  | { readonly ok: true; readonly permitNumber: string; readonly issuedDate: string }
+  | ({ readonly ok: true; readonly permitNumber: string; readonly issuedDate: string } & PermitOwner)
   | {
       readonly ok: false;
       readonly reason: 'not-found' | 'not-approved' | 'already-generated' | 'invalid';
@@ -162,16 +173,21 @@ export class PermitService {
       );
       const next = Number(sequence.rows[0]?.last_issued ?? 1);
       const permitNumber = `${prefix}-${year}-${String(next).padStart(6, '0')}`;
+      const owner = await permitOwnerOf(tx, applicationId);
 
       await tx.query(
         `insert into generated_permits (application_id, permit_number, issued_date, scope, conditions, generated_by,
-                                        expires_on, approving_official, approving_office)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+                                        expires_on, approving_official, approving_office,
+                                        owner_name, owner_address, owner_contact)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [applicationId, permitNumber, issuedDate, scope.trim(),
          conditions.map((c) => c.trim()).filter((c) => c.length > 0), officer.accountId,
-         expiresOn, approvingOfficial, approvingOffice],
+         expiresOn, approvingOfficial, approvingOffice,
+         owner.ownerName, owner.ownerAddress, owner.ownerContact],
       );
 
+      // The owner's details stay out of the audit chain: it is append-only and
+      // hash-linked, and the permit row already keeps them.
       await this.audit.append({
         action: 'permit.generated',
         subjectType: 'application',
@@ -181,7 +197,7 @@ export class PermitService {
         afterState: { permitNumber, scope: scope.trim(), conditions, expiresOn, approvingOfficial, approvingOffice },
       }, tx);
 
-      return { ok: true, permitNumber, issuedDate: issuedDate.toISOString() };
+      return { ok: true, permitNumber, issuedDate: issuedDate.toISOString(), ...owner };
     });
   }
 
@@ -352,6 +368,24 @@ async function validUntil(db: SqlClient, issued: Date, months: number): Promise<
     [issued, months],
   );
   return result.rows[0]!.day;
+}
+
+/**
+ * The owner the permit names, as of now: the database's `permit_owner()`
+ * (migration 073), the very rule its backfill applied to the permits generated
+ * before it. Exported for the import of records before eBPCO, which writes
+ * permits too.
+ */
+export async function permitOwnerOf(db: SqlClient, applicationId: string): Promise<PermitOwner> {
+  const result = await db.query<{ owner_name: string | null; owner_address: string | null; owner_contact: string | null }>(
+    'select owner_name, owner_address, owner_contact from permit_owner($1)', [applicationId],
+  );
+  const row = result.rows[0];
+  return {
+    ownerName: row?.owner_name ?? null,
+    ownerAddress: row?.owner_address ?? null,
+    ownerContact: row?.owner_contact ?? null,
+  };
 }
 
 /**

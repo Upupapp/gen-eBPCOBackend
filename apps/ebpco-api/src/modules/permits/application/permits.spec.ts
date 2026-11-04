@@ -264,6 +264,141 @@ describe('migration 072: the permits generated without a validity or office', ()
   });
 });
 
+type OwnerRow = { owner_name: string | null; owner_address: string | null; owner_contact: string | null };
+const ownerOn = async (on: SqlClient, id: string): Promise<OwnerRow | undefined> => (await on.query<OwnerRow>(
+  'select owner_name, owner_address, owner_contact from generated_permits where application_id = $1', [id])).rows[0];
+
+describe('the owner a permit names, kept as issued (design review, 4 Nov 2026)', () => {
+  const ISSUED: OwnerRow = {
+    owner_name: 'Maria Reyes Santos',
+    owner_address: '12 Rizal St., Bonga, Castilla, Sorsogon',
+    owner_contact: '09171234567',
+  };
+
+  it('keeps the name, address and mobile number of the day it was generated, whatever the profile says later', async () => {
+    await db.query(
+      `update applicants set middle_name = 'Reyes', street = ' 12 Rizal St. ', barangay = 'Bonga',
+                             city = 'Castilla', province = 'Sorsogon' where id = $1`, [applicantId]);
+    await db.query(`update accounts set mobile_number = '09171234567' where id = $1`, [APPLICANT_ACCOUNT]);
+    const id = await file('FP-OWNER-1', 'Approved');
+
+    const result = await permits.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] });
+
+    expect(result).toMatchObject({
+      ok: true, ownerName: ISSUED.owner_name, ownerAddress: ISSUED.owner_address, ownerContact: ISSUED.owner_contact,
+    });
+    expect(await ownerOn(db, id)).toEqual(ISSUED);
+
+    // The citizen edits the profile after the permit is issued.
+    await db.query(`update applicants set first_name = 'Ana', street = '3 Mabini St.', barangay = 'Burabod' where id = $1`,
+      [applicantId]);
+    await db.query(`update accounts set mobile_number = '09998887777' where id = $1`, [APPLICANT_ACCOUNT]);
+    expect(await ownerOn(db, id)).toEqual(ISSUED);
+  });
+
+  it('records nothing for what was not on file, and keeps the owner out of the audit chain', async () => {
+    const id = await file('FP-OWNER-2', 'Approved');
+
+    await permits.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] });
+
+    expect(await ownerOn(db, id)).toEqual({ owner_name: 'Maria Santos', owner_address: null, owner_contact: null });
+    const audit = await db.query<{ after_state: unknown }>(
+      `select after_state from audit_events where action = 'permit.generated' and subject_id = $1`, [id]);
+    expect(JSON.stringify(audit.rows[0]?.after_state)).not.toContain('Santos');
+  });
+});
+
+describe('migration 073: the owner on the permits generated before it, and two requirement texts', () => {
+  it('fills the owner from the profile as it stands, names an imported record\'s holder as written, and only once', async () => {
+    const all = loadMigrations(MIGRATIONS_DIR);
+    const old = await PgliteClient.create();
+    try {
+      await migrate(old, all.filter((m) => m.version < 73));
+      const officer = randomUUID();
+      const citizenAccount = randomUUID();
+      const holderAccount = randomUUID();
+      await old.query(
+        `insert into accounts (id, kind, email, email_normalised, password_hash, mobile_number)
+         values ($1,'staff','bo@lgu.gov.ph','bo@lgu.gov.ph','scrypt$1$1$1$a$b',null),
+                ($2,'applicant','c@x.ph','c@x.ph','scrypt$1$1$1$a$b','09171234567'),
+                ($3,'applicant','h@records.ebpco.invalid','h@records.ebpco.invalid','scrypt$1$1$1$a$b',null)`,
+        [officer, citizenAccount, holderAccount]);
+      const citizen = randomUUID();
+      const holder = randomUUID();
+      await old.query(
+        `insert into applicants (id, account_id, first_name, middle_name, last_name, street, barangay, city, province)
+         values ($1,$2,'Maria','Reyes','Santos','12 Rizal St.','Bonga','Castilla','Sorsogon')`, [citizen, citizenAccount]);
+      await old.query(
+        `insert into applicants (id, account_id, first_name, middle_name, last_name, barangay, city, province,
+                                 record_holder, holder_facts)
+         values ($1,$2,'Jose','P.','Dela Cruz','Bonga','Castilla','Sorsogon',true,'{"suffix":"Jr.","mobile":"09180000001"}')`,
+        [holder, holderAccount]);
+      const importId = randomUUID();
+      await old.query(
+        `insert into record_imports (id, ref, kind, file_name, created_by) values ($1,'IMP-1','permits','register.xlsx',$2)`,
+        [importId, officer]);
+
+      const issue = async (imported: boolean): Promise<string> => {
+        const id = randomUUID();
+        // An imported record already linked to the citizen: it belongs to them, and names the holder.
+        await old.query(
+          `insert into applications (id, reference_number, applicant_id, permit_type, application_action,
+                                     lifecycle_status, submitted_at, created_by, import_id, record_holder_id, form)
+           values ($1,$2,$3,'Fencing Permit','New',$4,now(),$5,$6,$7,$8)`,
+          [id, `R-${id.slice(0, 8)}`, citizen, imported ? 'Completed' : 'Submitted', officer,
+           imported ? importId : null, imported ? holder : null,
+           JSON.stringify(imported ? { imported: { holderName: 'Jose P. Dela Cruz Jr.' } } : {})]);
+        await old.query(
+          `insert into generated_permits (application_id, permit_number, issued_date, scope, generated_by)
+           values ($1,$2,'2026-10-20T03:00:00Z',$3,$4)`, [id, `X-${id.slice(0, 8)}`, SCOPE, officer]);
+        return id;
+      };
+      const own = await issue(false);
+      const imported = await issue(true);
+
+      await migrate(old, all);
+
+      const issued: OwnerRow = {
+        owner_name: 'Maria Reyes Santos', owner_address: '12 Rizal St., Bonga, Castilla, Sorsogon', owner_contact: '09171234567',
+      };
+      expect(await ownerOn(old, own)).toEqual(issued);
+      expect(await ownerOn(old, imported)).toEqual({
+        owner_name: 'Jose P. Dela Cruz Jr.', owner_address: 'Bonga, Castilla, Sorsogon', owner_contact: '09180000001',
+      });
+
+      // Run again after the citizen edits the profile: only a missing value is filled, so nothing changes.
+      await old.query(`update applicants set street = '3 Mabini St.' where id = $1`, [citizen]);
+      await old.query(`update accounts set mobile_number = '09998887777' where id = $1`, [citizenAccount]);
+      const backfill = /update generated_permits g[\s\S]*?;/.exec(all.find((m) => m.version === 73)!.sql)![0];
+      await old.exec(backfill);
+      expect(await ownerOn(old, own)).toEqual(issued);
+    } finally {
+      await old.close();
+    }
+  });
+
+  it('drops "Only if applicable: " from the requirement texts and names the MPDO, not the MPDC', async () => {
+    const rows = await db.query<{ code: string; application_action: string; description: string }>(
+      `select code, application_action, description from document_requirements
+        where permit_type = 'Building Permit'
+          and code in ('bpnc-structural-design-analysis', 'bpnc-soil-analysis', 'addition-struct-plan', 'bpnc-zoning-locational')
+        order by code`);
+
+    expect(rows.rows.map((row) => [row.code, row.application_action, row.description])).toEqual([
+      ['addition-struct-plan', 'Amendment',
+        'When the added load needs structural computations, as the Office of the Building Official advises.'],
+      ['bpnc-soil-analysis', 'New', 'When the structural design or the Building Official calls for it.'],
+      ['bpnc-structural-design-analysis', 'New',
+        'For structures that need structural computations, as the Office of the Building Official advises.'],
+      ['bpnc-zoning-locational', 'New', 'Issued by MPDO.'],
+    ]);
+    const left = await db.query<{ n: number }>(
+      `select count(*)::int as n from document_requirements
+        where description like 'Only if applicable%' or description ~ 'MPDC'`);
+    expect(left.rows[0]?.n).toBe(0);
+  });
+});
+
 describe('the permit number', () => {
   it('says what kind of permit it is', async () => {
     // An applicant reads it aloud at a counter and writes it on a form. A

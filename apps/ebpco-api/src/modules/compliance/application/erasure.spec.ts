@@ -133,6 +133,38 @@ describe('what goes', () => {
     expect(row.rows[0]!.password_hash).toBe('erased');
   });
 
+  it('clears the links to their GCash checkouts, closes an open one, and keeps the checkouts as payment records', async () => {
+    const order = randomUUID();
+    await db.query(
+      `insert into orders_of_payment (id, application_id, number, assessed_at, assessed_by, fee_schedule_version,
+                                      filing_centavos, processing_centavos, architectural_centavos,
+                                      structural_centavos, electrical_centavos, others_centavos, total_centavos)
+       values ($1,$2,'OP-2026-000041',$3,$4,'2026.1',50000,0,0,0,0,0,50000)`,
+      [order, applicationId, NOW, OFFICER]);
+    const checkout = async (reference: string, status: 'Pending' | 'Failed'): Promise<string> => {
+      const id = randomUUID();
+      await db.query(
+        `insert into gcash_checkouts (id, application_id, order_of_payment_id, amount_centavos, reference, token_hash,
+                                      status, created_by, created_at, expires_at, completed_at)
+         values ($1,$2,$3,50000,$4,$5,$6,$7,$8,$9,$10)`,
+        [id, applicationId, order, reference, 'a'.repeat(64), status, ACCOUNT, NOW,
+         new Date(NOW.getTime() + 30 * 60_000), status === 'Pending' ? null : NOW]);
+      return id;
+    };
+    const open = await checkout('GC-TEST-OPEN000001', 'Pending');
+    const failed = await checkout('GC-TEST-FAIL000001', 'Failed');
+
+    const result = await erasure.erase(ACCOUNT);
+
+    const rows = await db.query<{ id: string; token_hash: string | null; status: string; reference: string }>(
+      'select id, token_hash, status, reference from gcash_checkouts order by reference');
+    expect(rows.rows).toEqual([
+      { id: failed, token_hash: null, status: 'Failed', reference: 'GC-TEST-FAIL000001' },
+      { id: open, token_hash: null, status: 'Cancelled', reference: 'GC-TEST-OPEN000001' },
+    ]);
+    expect(result.ok && result.receipt.counts.gcash_checkout_links).toBe(2);
+  });
+
   it('cannot be signed into afterwards', async () => {
     // An erased account that could still be signed into is not erased.
     await erasure.erase(ACCOUNT);
@@ -348,6 +380,10 @@ describe('the deletion list and the register agree', () => {
     // and `erase()` clears its account-lifetime columns -- the valid ID and the
     // officer's note on it (migration 067) -- in an update of its own.
     erasedTables.add('applicants');
+    // `gcash_checkouts` is a payment record (statutory, as `payments` is), and
+    // `erase()` clears its one account-lifetime column -- the checkout link's
+    // digest -- in an update of its own (migration 073).
+    erasedTables.add('gcash_checkouts');
 
     const missing = [...new Set(accountLifetimeColumns().map((column) => column.table))]
       .filter((table) => !erasedTables.has(table));

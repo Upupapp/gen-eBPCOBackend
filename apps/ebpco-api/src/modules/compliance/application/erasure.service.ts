@@ -261,6 +261,20 @@ export class ErasureService {
 
       const erasedAt = this.clock();
 
+      // GCash checkouts (071) are payment records, kept as `payments` are
+      // (RETAINED). What on them is the person's is the link to the checkout
+      // page, a secret like a refresh token: cleared (migration 073). One still
+      // open is closed as Cancelled, as nobody is left to pay it.
+      const checkouts = await tx.query(
+        `update gcash_checkouts
+            set token_hash = null,
+                status = case when status = 'Pending' then 'Cancelled' else status end,
+                completed_at = coalesce(completed_at, $2)
+          where created_by = $1 and token_hash is not null`,
+        [accountId, erasedAt],
+      );
+      erased.gcash_checkout_links = checkouts.rowCount;
+
       // The row survives as an opaque key. Every personal field is cleared, the
       // account is disabled, and the verifier is replaced with a value that is
       // not a verifier — an erased account that could still be signed into is
@@ -420,6 +434,7 @@ const ERASED_CATEGORIES: readonly string[] = [
   'Your registered devices and push tokens',
   'Your active sessions, so you are signed out everywhere',
   'Any pending password-reset tickets',
+  'The links to any GCash checkout you started (the payment records stay, as below)',
 ];
 
 const RETAINED: ReadonlyArray<{ category: string; basis: string; until: string | null }> = [
