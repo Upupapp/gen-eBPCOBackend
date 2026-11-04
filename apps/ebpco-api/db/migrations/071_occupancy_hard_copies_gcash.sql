@@ -39,7 +39,7 @@ update document_requirements
 
 update document_requirements
    set required = false,
-       description = 'Approved by DOLE (NBCDO Memorandum Circular No. 02). Only if applicable to the project, as the Office of the Building Official advises.',
+       description = 'Not required for the building permit since NBCDO Memorandum Circular No. 02, s. 2026. Your contractor files the CSHP with DOLE before construction starts; attach the approved CSHP here only if you already have it.',
        updated_at = now()
  where permit_type = 'Building Permit' and application_action = 'New' and code = 'bpnc-construction-safety-health';
 
