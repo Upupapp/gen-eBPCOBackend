@@ -1,5 +1,23 @@
 import { EvaluationStage } from './evaluation-stages';
-import { ZONING_CLEARANCE } from './teams';
+import { ZONING_CLEARANCE, issuingTeamFor } from './teams';
+
+/**
+ * The issuing offices by name, as a permit prints them. The public website's
+ * own (eBPCO-Website, permits.data.ts: OBO_OFFICE_NAME, ZONING_OFFICE_NAME),
+ * so the permit and the page that describes it name the office alike.
+ * Migration 072 wrote the same two into the permits generated without one.
+ */
+export const BUILDING_OFFICIAL_OFFICE = 'Office of the Building Official (Municipal Engineering Office)';
+export const ZONING_OFFICE = 'Municipal Planning and Development Office (Zoning Administrator)';
+
+/**
+ * The office a permit of `permitType` names as its issuer when the officer
+ * generating it names none (finding of 4 Nov 2026): the office that issues
+ * the type (`issuingTeamFor`).
+ */
+export function issuingOfficeFor(permitType: string | null | undefined): string {
+  return issuingTeamFor(permitType) === 'zoning' ? ZONING_OFFICE : BUILDING_OFFICIAL_OFFICE;
+}
 
 /**
  * The authority to issue a permit, as it applies to one application.

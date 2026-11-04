@@ -260,3 +260,45 @@ describe('the delivery cycle', () => {
     })).statusCode).toBe(403);
   });
 });
+
+describe('the next step of a permit the applicant asked to have delivered (finding of 4 Nov 2026)', () => {
+  type Step = { step: string; holder: string | null; officers: { id: string }[] };
+  const nextStep = async (id: string): Promise<Step> =>
+    (await send('GET', `/staff/applications/${id}`, releaser.token)).json<{ summary: { responsibility: Step } }>()
+      .summary.responsibility;
+
+  it('is Send by courier, by the Releasing Officer, where a pick-up is prepared for the counter', async () => {
+    const pickup = await issued();
+    const courier = await issued();
+    await send('PUT', `/applications/${courier}/delivery`, citizen, { receiveBy: 'delivery', address: ADDRESS });
+
+    expect(await nextStep(pickup)).toMatchObject({ step: 'Prepare the release', holder: 'Releasing Officer' });
+    const step = await nextStep(courier);
+    expect(step).toMatchObject({ step: 'Send by courier', holder: 'Releasing Officer' });
+    expect(step.officers.map((o) => o.id)).toContain(releaser.id);
+
+    // The queue row says the same.
+    const queue = await send('GET', '/staff/applications', releaser.token);
+    const row = queue.json<{ items: { id: string; responsibility: Step }[] }>().items.find((item) => item.id === courier);
+    expect(row?.responsibility.step).toBe('Send by courier');
+
+    // A parcel back from the courier before the release was ever prepared is sent again too.
+    await db.query("update permit_deliveries set status = 'returned' where application_id = $1", [courier]);
+    expect((await nextStep(courier)).step).toBe('Send by courier');
+  });
+
+  it('waits at the counter once the parcel comes back, and is Send by courier again when asked for again', async () => {
+    const id = await issued();
+    await send('PUT', `/applications/${id}/delivery`, citizen, { receiveBy: 'delivery', address: ADDRESS });
+    await send('POST', `/staff/applications/${id}/delivery/dispatch`, releaser.token, { courier: 'PHLPost', trackingNumber: 'RR123PH' });
+    expect((await nextStep(id)).step).toBe('Follow the delivery until the applicant confirms receipt');
+
+    await send('POST', `/staff/applications/${id}/delivery/returned`, releaser.token, {
+      reason: 'No one at the address', claimLocation: 'OBO, Municipal Hall, Castilla', officeHours: 'Mon-Fri 8:00-17:00',
+    });
+    expect((await nextStep(id)).step).toBe('Release the permit to the applicant');
+
+    await send('PUT', `/applications/${id}/delivery`, citizen, { receiveBy: 'delivery', address: ADDRESS });
+    expect(await nextStep(id)).toMatchObject({ step: 'Send by courier', holder: 'Releasing Officer' });
+  });
+});

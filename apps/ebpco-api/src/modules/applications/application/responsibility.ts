@@ -78,8 +78,26 @@ const officerStep = (step: string, scope: Scope, stage: EvaluationStage | null =
 const applicantStep = (step: string): Step => ({ step, scope: null, stage: null, awaitingApplicant: true });
 const CLOSED: Step = { step: 'Closed', scope: null, stage: null, awaitingApplicant: false };
 
-/** The step an application at `status` is waiting on. `nextStage` is the first evaluation stage not yet passed. */
-export function stepFor(status: LifecycleStatus, nextStage: EvaluationStage | null): Step {
+/**
+ * A courier delivery the office has still to hand to a courier (migration
+ * 070): requested by the applicant, or back from an attempt that failed.
+ */
+const awaitsCourier = (delivery: string | null): boolean => delivery === 'requested' || delivery === 'returned';
+
+/**
+ * The step an application at `status` is waiting on. `nextStage` is the first
+ * evaluation stage not yet passed; `delivery` is the status of its courier
+ * delivery (`permit_deliveries.status`), or null for a permit picked up at the
+ * office.
+ *
+ * A permit the applicant asked to have delivered is sent, not prepared for
+ * the counter (finding of 4 Nov 2026: every Permit Generated application read
+ * "Prepare the release", where the Admin Portal offers Send by courier). The
+ * Releasing Officer does both, under the same scope. Once Ready for Release,
+ * a returned parcel waits at the counter, as the applicant was told when it
+ * came back; asked for again, it is sent again.
+ */
+export function stepFor(status: LifecycleStatus, nextStage: EvaluationStage | null, delivery: string | null = null): Step {
   switch (status) {
     case 'Draft': return applicantStep('Applicant is completing the application');
     case 'Submitted': return officerStep('Receive the application', 'staff:receive');
@@ -97,8 +115,14 @@ export function stepFor(status: LifecycleStatus, nextStage: EvaluationStage | nu
     case 'Payment Verified': return officerStep('Send the application for final approval', 'staff:verify-payment');
     case 'For Approval': return officerStep('Approve or return the application', 'staff:approve');
     case 'Approved': return officerStep('Generate the permit', 'staff:approve');
-    case 'Permit Generated': return officerStep('Prepare the release', 'staff:release');
-    case 'Ready for Release': return officerStep('Release the permit to the applicant', 'staff:release');
+    case 'Permit Generated':
+      return awaitsCourier(delivery)
+        ? officerStep('Send by courier', 'staff:release')
+        : officerStep('Prepare the release', 'staff:release');
+    case 'Ready for Release':
+      return delivery === 'requested'
+        ? officerStep('Send by courier', 'staff:release')
+        : officerStep('Release the permit to the applicant', 'staff:release');
     case 'Out for Delivery': return officerStep('Follow the delivery until the applicant confirms receipt', 'staff:release');
     case 'Released': return officerStep('Close the application', 'staff:release');
     default: return CLOSED;
@@ -146,15 +170,16 @@ export async function rosterOf(db: SqlClient): Promise<readonly RosterEntry[]> {
   }));
 }
 
-/** Who an application at `status`, of `permitType`, is waiting on. */
+/** Who an application at `status`, of `permitType`, is waiting on. `delivery` as for `stepFor`. */
 export function responsibilityFor(
   status: LifecycleStatus,
   nextStage: EvaluationStage | null,
   permitType: string,
   roster: readonly RosterEntry[],
   assignments: Assignments = {},
+  delivery: string | null = null,
 ): Responsibility {
-  const step = stepFor(status, nextStage);
+  const step = stepFor(status, nextStage, delivery);
   if (step.awaitingApplicant) {
     return {
       step: step.step, holder: 'Applicant', stage: null, awaitingApplicant: true, officers: [], team: null, assignee: null,

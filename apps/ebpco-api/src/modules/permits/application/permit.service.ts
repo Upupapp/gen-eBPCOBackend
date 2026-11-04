@@ -1,6 +1,7 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
+import { issuingOfficeFor } from '../../applications/domain/issuing-office';
 
 /**
  * The document at the end of the whole process.
@@ -73,6 +74,14 @@ export class PermitService {
      * every permit read "Not recorded by the office" on all three. The
      * approving official defaults to the officer generating it -- the
      * Building Official who approved it -- and is recorded by name.
+     *
+     * The other two default too (finding of 4 Nov 2026: six Fencing Permits
+     * generated through the API without them printed "Not recorded" and "Not
+     * on file"). The validity runs the type's `permit_types.validity_months`
+     * from the day of issue, in Manila; a type with no fixed expiry (a
+     * Certificate of Occupancy) keeps none. The office is the one that issues
+     * the type (`issuingOfficeFor`). Migration 072 applied the same rule to
+     * the permits already generated.
      */
     expiresOn?: string | null;
     approvingOfficial?: string | null;
@@ -89,8 +98,10 @@ export class PermitService {
     }
 
     return this.db.transaction(async (tx) => {
-      const application = await tx.query<{ lifecycle_status: string; permit_type: string }>(
-        'select lifecycle_status, permit_type from applications where id = $1 for update',
+      const application = await tx.query<{ lifecycle_status: string; permit_type: string; validity_months: number | null }>(
+        `select a.lifecycle_status, a.permit_type, pt.validity_months
+           from applications a join permit_types pt on pt.permit_type = a.permit_type
+          where a.id = $1 for update of a`,
         [applicationId],
       );
       const row = application.rows[0];
@@ -113,7 +124,8 @@ export class PermitService {
       }
 
       const issuedDate = this.clock();
-      const expiresOn = options.expiresOn?.trim() || null;
+      const expiresOn = options.expiresOn?.trim()
+        || (row.validity_months === null ? null : await validUntil(tx, issuedDate, row.validity_months));
       if (expiresOn !== null && expiresOn <= issuedDate.toISOString().slice(0, 10)) {
         return {
           ok: false, reason: 'invalid',
@@ -127,7 +139,7 @@ export class PermitService {
         );
         approvingOfficial = self.rows[0]?.name ?? null;
       }
-      const approvingOffice = options.approvingOffice?.trim() || null;
+      const approvingOffice = options.approvingOffice?.trim() || issuingOfficeFor(row.permit_type);
       const year = issuedDate.getUTCFullYear();
       const prefix = PERMIT_NUMBER_PREFIXES[row.permit_type] ?? FALLBACK_PREFIX;
 
@@ -325,6 +337,21 @@ export class PermitService {
       return { ok: true, releasedAt: releasedAt.toISOString() };
     });
   }
+}
+
+/**
+ * The last day of a validity of `months` from `issued`: the same calendar day
+ * that many months on, from the day of issue in Manila (PostgreSQL's month
+ * arithmetic: 31 August plus six months is 28 February). Asked of the
+ * database so it is the very rule migration 072 applied to the permits
+ * generated before it.
+ */
+async function validUntil(db: SqlClient, issued: Date, months: number): Promise<string> {
+  const result = await db.query<{ day: string }>(
+    `select to_char(($1::timestamptz at time zone 'Asia/Manila')::date + $2::int * interval '1 month', 'YYYY-MM-DD') as day`,
+    [issued, months],
+  );
+  return result.rows[0]!.day;
 }
 
 /**

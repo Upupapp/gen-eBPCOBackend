@@ -1026,6 +1026,24 @@ describe('what an issued permit says about itself (TC-04, 2026-10-03)', () => {
     });
   });
 
+  it('defaults the validity and the office when the request leaves them out (finding of 4 Nov 2026)', async () => {
+    const id = await file('FP-DEFAULT-1', 'Approved');
+
+    const response = await post(`/staff/applications/${id}/permit`, await staffToken('building-official'), { scope: SCOPE });
+
+    expect(response.statusCode).toBe(201);
+    // A Fencing Permit: six months from its day of issue in Manila (migration 072).
+    const sixMonths = (await db.query<{ day: string }>(
+      `select to_char((issued_date at time zone 'Asia/Manila')::date + interval '6 months', 'YYYY-MM-DD') as day
+         from generated_permits where application_id = $1`, [id])).rows[0]?.day;
+    const detail = (await get(`/staff/applications/${id}`, await staffToken('building-official')))
+      .json<{ permit: Record<string, unknown> }>();
+    expect(detail.permit).toMatchObject({
+      expiresOn: sixMonths, approvingOffice: 'Office of the Building Official (Municipal Engineering Office)',
+    });
+    expect(sixMonths).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
   it('refuses a validity that has already ended', async () => {
     const id = await file('BP-VALID-2', 'Approved');
 

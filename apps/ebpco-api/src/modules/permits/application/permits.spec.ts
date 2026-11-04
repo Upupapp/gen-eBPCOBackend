@@ -7,6 +7,8 @@ import { loadMigrations, migrate } from '../../../persistence/migrator';
 import { ROLE_SCOPES } from '../../identity/domain/account';
 import { Caller } from '../../applications/domain/application';
 import { LifecycleStatus } from '../../applications/domain/lifecycle';
+import { ZONING_CLEARANCE } from '../../applications/domain/teams';
+import { BUILDING_OFFICIAL_OFFICE, ZONING_OFFICE, issuingOfficeFor } from '../../applications/domain/issuing-office';
 import { FALLBACK_PREFIX, PERMIT_NUMBER_PREFIXES, PermitService } from './permit.service';
 
 const MIGRATIONS_DIR = join(__dirname, '../../../../db/migrations');
@@ -114,6 +116,151 @@ describe('a permit is generated only for an approved application', () => {
     const result = await permits.generate({ applicationId: id, officer: official, scope: 'fence', conditions: [] });
 
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('what a permit generated without its validity or office says (finding of 4 Nov 2026)', () => {
+  const printed = async (id: string) => (await db.query<{ expires_on: string | null; approving_office: string | null }>(
+    `select to_char(expires_on, 'YYYY-MM-DD') as expires_on, approving_office
+       from generated_permits where application_id = $1`, [id])).rows[0];
+
+  it('runs the type\'s validity from the day of issue, and names the office that issues it', async () => {
+    // NOW is 20 August 2026, 10:00 in Manila.
+    const fence = await file('FP-1', 'Approved', 'Fencing Permit');
+    const building = await file('BP-1', 'Approved', 'Building Permit');
+    const zoning = await file('ZLC-1', 'Approved', ZONING_CLEARANCE);
+
+    for (const id of [fence, building, zoning]) {
+      expect((await permits.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] })).ok).toBe(true);
+    }
+
+    expect(await printed(fence)).toEqual({ expires_on: '2027-02-20', approving_office: BUILDING_OFFICIAL_OFFICE });
+    expect(await printed(building)).toEqual({ expires_on: '2027-08-20', approving_office: BUILDING_OFFICIAL_OFFICE });
+    expect(await printed(zoning)).toEqual({ expires_on: '2027-08-20', approving_office: ZONING_OFFICE });
+    expect(BUILDING_OFFICIAL_OFFICE).toBe('Office of the Building Official (Municipal Engineering Office)');
+    expect(ZONING_OFFICE).toBe('Municipal Planning and Development Office (Zoning Administrator)');
+  });
+
+  it('gives no expiry to a type that has none, a Certificate of Occupancy', async () => {
+    const id = await file('COO-1', 'Approved', 'Certificate of Occupancy');
+
+    await permits.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] });
+
+    expect(await printed(id)).toEqual({ expires_on: null, approving_office: BUILDING_OFFICIAL_OFFICE });
+  });
+
+  it('counts from the day of issue in Manila, not in UTC', async () => {
+    // 31 August, 17:00 UTC is already 1 September in Castilla.
+    const late = new PermitService(db, () => new Date('2026-08-31T17:00:00Z'));
+    const id = await file('FP-2', 'Approved', 'Fencing Permit');
+
+    await late.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] });
+
+    expect((await printed(id))?.expires_on).toBe('2027-03-01');
+  });
+
+  it('keeps the validity and office the officer gave, and records what was saved', async () => {
+    const id = await file('FP-3', 'Approved', 'Fencing Permit');
+
+    await permits.generate({
+      applicationId: id, officer: official, scope: SCOPE, conditions: [],
+      expiresOn: '2027-12-31', approvingOffice: '  Office of the Building Official  ',
+    });
+    const other = await file('FP-4', 'Approved', 'Fencing Permit');
+    await permits.generate({
+      applicationId: other, officer: official, scope: SCOPE, conditions: [], expiresOn: ' ', approvingOffice: '',
+    });
+
+    expect(await printed(id)).toEqual({ expires_on: '2027-12-31', approving_office: 'Office of the Building Official' });
+    // Blank is not given: the defaults apply.
+    expect(await printed(other)).toEqual({ expires_on: '2027-02-20', approving_office: BUILDING_OFFICIAL_OFFICE });
+    const audit = await db.query<{ after_state: { expiresOn: string; approvingOffice: string } }>(
+      `select after_state from audit_events where action = 'permit.generated' and subject_id = $1`, [other]);
+    expect(audit.rows[0]?.after_state).toMatchObject({ expiresOn: '2027-02-20', approvingOffice: BUILDING_OFFICIAL_OFFICE });
+  });
+
+  it('has a validity for every permit type the website gives one, and none for the rest', async () => {
+    const types = await db.query<{ permit_type: string; validity_months: number | null }>(
+      'select permit_type, validity_months from permit_types order by permit_type');
+
+    expect(Object.fromEntries(types.rows.map((row) => [row.permit_type, row.validity_months]))).toEqual({
+      'Architectural Permit': 12, 'Building Permit': 12, 'Business Permit': null, 'Certificate of Occupancy': null,
+      'Civil / Structural Permit': 12, 'Demolition Permit': 6, 'Electrical Permit': 12, 'Electronics Permit': 12,
+      'Excavation Permit': 6, 'FSEC for Building Permit (BFP)': null, 'FSIC for Occupancy Permit (BFP)': null,
+      'Fencing Permit': 6, 'Interior Design Permit': 12, 'Mechanical Permit': 12, 'Plumbing Permit': 12,
+      'Sanitary Permit': 12, 'Sign Permit': 12, 'Zoning / Locational Clearance': 12,
+    });
+  });
+});
+
+describe('migration 072: the permits generated without a validity or office', () => {
+  it('fills only what is missing, by the same rule, and leaves imported records as their file gave them', async () => {
+    const all = loadMigrations(MIGRATIONS_DIR);
+    const old = await PgliteClient.create();
+    try {
+      await migrate(old, all.filter((m) => m.version < 72));
+      const officer = randomUUID();
+      const holder = randomUUID();
+      await old.query(
+        `insert into accounts (id, kind, email, email_normalised, password_hash)
+         values ($1,'staff','bo@lgu.gov.ph','bo@lgu.gov.ph','scrypt$1$1$1$a$b'),
+                ($2,'applicant','h@x.ph','h@x.ph','scrypt$1$1$1$a$b')`, [officer, holder]);
+      const applicant = randomUUID();
+      await old.query(`insert into applicants (id, account_id, first_name, last_name) values ($1,$2,'Maria','Santos')`,
+        [applicant, holder]);
+      const importId = randomUUID();
+      await old.query(
+        `insert into record_imports (id, ref, kind, file_name, created_by) values ($1,'IMP-1','permits','register.xlsx',$2)`,
+        [importId, officer]);
+
+      const issue = async (
+        permitType: string, issuedAt: string,
+        set: { expiresOn?: string; office?: string; imported?: boolean } = {},
+      ): Promise<string> => {
+        const id = randomUUID();
+        await old.query(
+          `insert into applications (id, reference_number, applicant_id, permit_type, application_action,
+                                     lifecycle_status, submitted_at, created_by, import_id)
+           values ($1,$2,$3,$4,'New',$5,now(),$6,$7)`,
+          [id, `R-${id.slice(0, 8)}`, applicant, permitType, set.imported ? 'Completed' : 'Submitted', officer,
+           set.imported ? importId : null]);
+        await old.query(
+          `insert into generated_permits (application_id, permit_number, issued_date, scope, generated_by,
+                                          expires_on, approving_official, approving_office)
+           values ($1,$2,$3,$4,$5,$6,'Engr. Antonio Salvador',$7)`,
+          [id, `X-${id.slice(0, 8)}`, issuedAt, SCOPE, officer, set.expiresOn ?? null, set.office ?? null]);
+        return id;
+      };
+
+      const fence = await issue('Fencing Permit', '2026-10-20T03:00:00Z');
+      const lateFence = await issue('Fencing Permit', '2026-08-31T17:00:00Z');
+      const zoning = await issue(ZONING_CLEARANCE, '2026-10-01T02:00:00Z');
+      const occupancy = await issue('Certificate of Occupancy', '2026-10-01T02:00:00Z');
+      const set = await issue('Fencing Permit', '2026-10-20T03:00:00Z', { expiresOn: '2027-01-31', office: 'OBO Castilla' });
+      const imported = await issue('Fencing Permit', '2019-03-14T16:00:00Z', { imported: true });
+      const auditBefore = await old.query<{ n: number }>('select count(*)::int as n from audit_events');
+
+      await migrate(old, all);
+
+      const read = async (id: string) => (await old.query<{
+        expires_on: string | null; approving_office: string | null; approving_official: string | null;
+      }>(
+        `select to_char(expires_on, 'YYYY-MM-DD') as expires_on, approving_office, approving_official
+           from generated_permits where application_id = $1`, [id])).rows[0];
+      expect(await read(fence)).toEqual({
+        expires_on: '2027-04-20', approving_office: BUILDING_OFFICIAL_OFFICE, approving_official: 'Engr. Antonio Salvador',
+      });
+      expect((await read(lateFence))?.expires_on).toBe('2027-03-01');
+      expect(await read(zoning)).toMatchObject({ expires_on: '2027-10-01', approving_office: issuingOfficeFor(ZONING_CLEARANCE) });
+      expect(await read(occupancy)).toMatchObject({ expires_on: null, approving_office: issuingOfficeFor('Certificate of Occupancy') });
+      expect(await read(set)).toMatchObject({ expires_on: '2027-01-31', approving_office: 'OBO Castilla' });
+      expect(await read(imported)).toMatchObject({ expires_on: null, approving_office: null });
+      // The audit chain is not touched.
+      expect((await old.query<{ n: number }>('select count(*)::int as n from audit_events')).rows[0]?.n)
+        .toBe(auditBefore.rows[0]?.n);
+    } finally {
+      await old.close();
+    }
   });
 });
 

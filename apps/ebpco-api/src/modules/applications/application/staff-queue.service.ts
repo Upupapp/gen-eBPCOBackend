@@ -935,6 +935,7 @@ export class StaffQueueService {
         row['permit_type'] as string,
         roster,
         (row['assignments'] as Assignments | null) ?? {},
+        (row['delivery_summary'] as { status?: string } | null | undefined)?.status ?? null,
       ),
       imported: row['import_id'] === null || row['import_id'] === undefined ? null : {
         importRef: (row['import_ref'] as string | null) ?? null,
