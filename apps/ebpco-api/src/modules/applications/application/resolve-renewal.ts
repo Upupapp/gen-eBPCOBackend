@@ -117,7 +117,7 @@ export async function resolveRenewal(
     `select g.application_id, a.business_id, a.permit_type
        from generated_permits g
        join applications a on a.id = g.application_id
-      where upper(g.permit_number) = upper($1) and a.applicant_id = $2`,
+      where upper(g.permit_number) = upper($1) and a.applicant_id = $2 and g.archived_at is null`,
     [permitNumber, applicantId],
   );
   const permit = found.rows[0];

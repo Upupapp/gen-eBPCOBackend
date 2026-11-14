@@ -309,6 +309,8 @@ export class RecordImportService {
          left join record_imports i on i.id = a.import_id
          left join record_import_rows r on r.application_id = a.id
         where lower(g.permit_number) = lower($1)
+          -- An undone import's permits are archived and free the number (074).
+          and g.archived_at is null
         limit 1`,
       [permitNumber],
     );
@@ -332,6 +334,7 @@ export class RecordImportService {
          left join record_imports i on i.id = b.import_id
          left join record_import_rows r on r.business_id = b.id
         where lower(b.registration_number) = lower($1)
+          and (b.import_id is null or b.archived_at is null)
         order by b.import_id nulls first
         limit 1`,
       [registrationNumber],
@@ -544,9 +547,13 @@ export class RecordImportService {
   }
 
   /**
-   * Takes a whole import back: its permits, businesses and the holders it
-   * created, while none of them has been used. The import itself, its rows and
-   * the audit trail stay, marked undone.
+   * Takes a whole import back while none of its records has been used: its
+   * permits and businesses are ARCHIVED, never deleted (owner, 2026-11-14:
+   * "archives only, no delete"). They leave every list and count, a QR scan
+   * stops verifying them, their numbers are free for a corrected file, and
+   * they wait in the Archive. The holders stay: with no live records they are
+   * shown and suggested to no one, and a corrected file finds the same person
+   * again. The import itself, its rows and the audit trail stay, marked undone.
    */
   async undo(options: { importId: string; officer: Caller; reason: string }): Promise<{ ok: true; import: ImportSummary } | RecordImportRefusal> {
     const outcome = await this.db.transaction(async (tx): Promise<{ ok: true } | RecordImportRefusal> => {
@@ -559,49 +566,35 @@ export class RecordImportService {
       const blockers = await this.undoBlockers(tx, options.importId);
       if (blockers.length > 0) return { ok: false, reason: 'in-use', detail: `${record.ref} cannot be undone: ${blockers.join(' ')}` };
 
-      await tx.query('savepoint undo_records');
-      try {
-        await tx.query(
-          'delete from generated_permits where application_id in (select id from applications where import_id = $1)', [options.importId]);
-        await tx.query(
-          'delete from application_transitions where application_id in (select id from applications where import_id = $1)', [options.importId]);
-        const permits = await tx.query('delete from applications where import_id = $1', [options.importId]);
-        const businesses = await tx.query('delete from businesses where import_id = $1', [options.importId]);
-        // The holders this import created, unless a later import gave them records too.
-        const orphans = await tx.query<{ id: string; account_id: string }>(
-          `select h.id, h.account_id from applicants h
-            where h.created_by_import = $1 and h.record_holder and h.merged_into is null
-              and not exists (select 1 from applications a where a.applicant_id = h.id or a.record_holder_id = h.id)
-              and not exists (select 1 from businesses b where b.owner_applicant_id = h.id or b.record_holder_id = h.id)`,
-          [options.importId],
-        );
-        for (const holder of orphans.rows) {
-          await tx.query('delete from applicants where id = $1', [holder.id]);
-          await tx.query('delete from accounts where id = $1', [holder.account_id]);
-        }
-        await tx.query('release savepoint undo_records');
-        await tx.query(
-          'update record_imports set undone_at = $2, undone_by = $3, undo_reason = $4 where id = $1',
-          [options.importId, this.clock(), options.officer.accountId, options.reason.trim()],
-        );
-        await this.audit.append({
-          action: 'records.import-undone', subjectType: 'record-import', subjectId: options.importId,
-          outcome: 'allowed', actorAccountId: options.officer.accountId, actorRole: 'staff',
-          afterState: {
-            ref: record.ref, reason: options.reason.trim(), permits: permits.rowCount,
-            businesses: businesses.rowCount, holders: orphans.rows.length,
-          },
-        }, tx);
-        return { ok: true };
-      } catch {
-        // Something else came to depend on a record (a note, a notification):
-        // the import is in use after all.
-        await tx.query('rollback to savepoint undo_records');
-        return {
-          ok: false, reason: 'in-use',
-          detail: `${record.ref} cannot be undone: its records have been used in eBPCO since they were imported.`,
-        };
-      }
+      const now = this.clock();
+      const reason = options.reason.trim();
+      const remarks = `Import ${record.ref} undone: ${reason}`;
+      const permits = await tx.query(
+        `update applications set archived_at = $2, archived_by = $3, archive_remarks = $4, updated_at = $2, updated_by = $3
+          where import_id = $1 and archived_at is null`,
+        [options.importId, now, options.officer.accountId, remarks],
+      );
+      // The permit leaves its number free for a corrected file (074).
+      await tx.query(
+        `update generated_permits set archived_at = $2
+          where application_id in (select id from applications where import_id = $1) and archived_at is null`,
+        [options.importId, now],
+      );
+      const businesses = await tx.query(
+        `update businesses set archived_at = $2, archived_by = $3, archive_reason = $4, updated_at = $2
+          where import_id = $1 and archived_at is null`,
+        [options.importId, now, options.officer.accountId, remarks],
+      );
+      await tx.query(
+        'update record_imports set undone_at = $2, undone_by = $3, undo_reason = $4 where id = $1',
+        [options.importId, now, options.officer.accountId, reason],
+      );
+      await this.audit.append({
+        action: 'records.import-undone', subjectType: 'record-import', subjectId: options.importId,
+        outcome: 'allowed', actorAccountId: options.officer.accountId, actorRole: 'staff',
+        afterState: { ref: record.ref, reason, archivedPermits: permits.rowCount, archivedBusinesses: businesses.rowCount },
+      }, tx);
+      return { ok: true };
     });
     if (!outcome.ok) return outcome;
     return { ok: true, import: (await this.summary(options.importId))! };

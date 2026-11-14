@@ -283,13 +283,21 @@ describe('matching records to the people they belong to', () => {
     expect((await send('POST', `/staff/imports/${first.id}/undo`, records, { reason: 'Wrong file sent' })).statusCode).toBe(409);
     expect((await send('POST', `/staff/records/holders/${holderId}/unlink`, records, { reason: 'Linked to the wrong person' })).statusCode).toBe(200);
     expect((await send('GET', '/me/earlier-permits', citizen)).json()).toEqual({ data: [] });
-    // The business import still holds this holder's business, so undoing the permits keeps the holder.
+    const holdersBefore = (await db.query('select 1 from applicants where record_holder')).rows.length;
     const undone = await send('POST', `/staff/imports/${first.id}/undo`, records, { reason: 'Wrong file sent' });
     expect(undone.statusCode).toBe(200);
     expect(undone.json()).toMatchObject({ import: { undoneAt: expect.any(String), undoReason: 'Wrong file sent' } });
-    expect((await db.query('select 1 from applications where import_id = $1', [first.id])).rows).toHaveLength(0);
-    const left = await db.query<{ n: number }>('select count(*)::int as n from applicants where record_holder');
-    expect(left.rows[0]!.n).toBe(1);
+    // Archived, never deleted (owner, 2026-11-14): every permit is still on file, archived with the reason.
+    const kept = await db.query<{ archived_at: Date | null; archive_remarks: string | null }>(
+      'select archived_at, archive_remarks from applications where import_id = $1', [first.id]);
+    expect(kept.rows.length).toBeGreaterThan(0);
+    expect(kept.rows.every((r) => r.archived_at !== null && r.archive_remarks?.endsWith('undone: Wrong file sent') === true)).toBe(true);
+    expect((await db.query('select 1 from applicants where record_holder')).rows.length).toBe(holdersBefore);
+    // ...and a QR scan of the paper no longer verifies it.
+    expect((await send('GET', `/public/permits/${encodeURIComponent('BP-2019-0412')}`, null)).statusCode).toBe(404);
+    // A corrected file brings the same numbers in again, not "Already imported".
+    const again = await importAll('permits', PERMITS);
+    expect(again.answers.filter((a) => a.outcome === 'imported')).toHaveLength(kept.rows.length);
   });
 
   it('lets a citizen claim a permit, decided by an officer', async () => {

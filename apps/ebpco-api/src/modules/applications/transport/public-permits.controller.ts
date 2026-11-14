@@ -50,7 +50,7 @@ export class PublicPermitsController {
          join applications a on a.id = g.application_id
          left join businesses b on b.id = a.business_id
          left join permit_releases r on r.application_id = g.application_id
-        where upper(g.permit_number) = $1`,
+        where upper(g.permit_number) = $1 and g.archived_at is null`,
       [number],
     );
     const row = found.rows[0];

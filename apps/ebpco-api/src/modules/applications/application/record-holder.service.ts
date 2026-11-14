@@ -192,9 +192,9 @@ export class RecordHolderService {
   /** A holder's records not yet linked to anyone. */
   private async unlinkedRecordsOf(tx: SqlClient, holderId: string): Promise<{ permits: EarlierPermit[]; businesses: EarlierBusiness[] }> {
     const permits = await tx.query<PermitRow>(
-      `${PERMIT_SQL} where a.record_holder_id = $1 and a.applicant_id = $1 order by g.issued_date desc`, [holderId]);
+      `${PERMIT_SQL} where a.record_holder_id = $1 and a.applicant_id = $1 and a.archived_at is null order by g.issued_date desc`, [holderId]);
     const businesses = await tx.query<BusinessRow>(
-      `${BUSINESS_SQL} where record_holder_id = $1 and owner_applicant_id = $1 order by date_registered desc`, [holderId]);
+      `${BUSINESS_SQL} where record_holder_id = $1 and owner_applicant_id = $1 and archived_at is null order by date_registered desc`, [holderId]);
     return { permits: permits.rows.map(toPermit), businesses: businesses.rows.map(toBusiness) };
   }
 
@@ -212,9 +212,9 @@ export class RecordHolderService {
     const citizen = await this.citizen(this.db, 'applicant', applicantId);
     if (citizen === null) return null;
     const permits = await this.db.query<PermitRow>(
-      `${PERMIT_SQL} where a.applicant_id = $1 and a.import_id is not null order by g.issued_date desc`, [applicantId]);
+      `${PERMIT_SQL} where a.applicant_id = $1 and a.import_id is not null and a.archived_at is null order by g.issued_date desc`, [applicantId]);
     const businesses = await this.db.query<BusinessRow>(
-      `${BUSINESS_SQL} where owner_applicant_id = $1 and import_id is not null order by date_registered desc`, [applicantId]);
+      `${BUSINESS_SQL} where owner_applicant_id = $1 and import_id is not null and archived_at is null order by date_registered desc`, [applicantId]);
     return {
       linked: { permits: permits.rows.map(toPermit), businesses: businesses.rows.map(toBusiness) },
       suggestions: await this.suggestionsFor(citizen),
@@ -488,7 +488,7 @@ export class RecordHolderService {
     }
     const record = await this.db.query<{ id: string }>(
       `select a.id from generated_permits g join applications a on a.id = g.application_id
-        where lower(g.permit_number) = lower($1) and a.import_id is not null limit 1`, [permitNumber]);
+        where lower(g.permit_number) = lower($1) and a.import_id is not null and g.archived_at is null limit 1`, [permitNumber]);
     const { rows } = await this.db.query<{ id: string }>(
       `insert into record_claims (account_id, permit_number, date_issued, or_number, application_id, created_at)
        values ($1,$2,$3,$4,$5,$6) returning id`,
@@ -636,32 +636,32 @@ export class RecordHolderService {
   }> {
     const permits = await this.db.query<{ total: number; linked: number }>(
       `select count(*)::int as total, count(*) filter (where applicant_id <> record_holder_id)::int as linked
-         from applications where import_id is not null`);
+         from applications where import_id is not null and archived_at is null`);
     const byYear = await this.db.query<{ year: string; count: number }>(
       `select to_char(g.issued_date at time zone 'Asia/Manila', 'YYYY') as year, count(*)::int as count
          from applications a join generated_permits g on g.application_id = a.id
-        where a.import_id is not null group by 1 order by 1`);
+        where a.import_id is not null and a.archived_at is null group by 1 order by 1`);
     const byMonth = await this.db.query<{ month: string; count: number }>(
       `select to_char(g.issued_date at time zone 'Asia/Manila', 'YYYY-MM') as month, count(*)::int as count
          from applications a join generated_permits g on g.application_id = a.id
-        where a.import_id is not null group by 1 order by 1`);
+        where a.import_id is not null and a.archived_at is null group by 1 order by 1`);
     const byType = await this.db.query<{ permitType: string; count: number }>(
       `select permit_type as "permitType", count(*)::int as count from applications
-        where import_id is not null group by 1 order by 2 desc, 1`);
+        where import_id is not null and archived_at is null group by 1 order by 2 desc, 1`);
     const byStatus = await this.db.query<{ status: string; count: number }>(
       `select lifecycle_status as status, count(*)::int as count from applications
-        where import_id is not null group by 1 order by 2 desc, 1`);
+        where import_id is not null and archived_at is null group by 1 order by 2 desc, 1`);
     const byBusiness = await this.db.query<{ business: string; count: number }>(
       `select b.name as business, count(*)::int as count
          from applications a join businesses b on b.id = a.business_id
-        where a.import_id is not null group by 1 order by 2 desc, 1 limit 50`);
+        where a.import_id is not null and a.archived_at is null group by 1 order by 2 desc, 1 limit 50`);
     const businesses = await this.db.query<{ total: number; linked: number }>(
       `select count(*)::int as total, count(*) filter (where owner_applicant_id <> record_holder_id)::int as linked
-         from businesses where import_id is not null`);
+         from businesses where import_id is not null and archived_at is null`);
     const rest = await this.db.query<{ holders: number; claims: number; imports: number }>(
       `select (select count(*)::int from applicants h where h.record_holder and h.merged_into is null
-                 and (exists (select 1 from applications a where a.applicant_id = h.id)
-                      or exists (select 1 from businesses b where b.owner_applicant_id = h.id))) as holders,
+                 and (exists (select 1 from applications a where a.applicant_id = h.id and a.archived_at is null)
+                      or exists (select 1 from businesses b where b.owner_applicant_id = h.id and b.archived_at is null))) as holders,
               (select count(*)::int from record_claims where status = 'pending') as claims,
               (select count(*)::int from record_imports where finished_at is not null and undone_at is null) as imports`);
     return {
