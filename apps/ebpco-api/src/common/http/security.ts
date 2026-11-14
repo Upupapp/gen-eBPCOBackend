@@ -12,6 +12,7 @@ import {
 } from '../correlation/correlation';
 import { StructuredLogger } from '../logging/logger';
 import { PROBLEM_CONTENT_TYPE, ProblemType } from '../problem/problem';
+import { isQuietRoute } from './polling-route';
 import { isUploadRoute } from './upload-route';
 
 /**
@@ -98,6 +99,13 @@ export async function applySecurity(
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
     credentials: false,
     exposedHeaders: [CORRELATION_HEADER],
+    // A preflight answer the browser may reuse for ten minutes. Every call
+    // the portals make carries an Authorization header, so every one needs a
+    // preflight -- and without a max-age the browser sends it again before
+    // EVERY request, which for a screen asking GET /staff/changes once a
+    // second is a second request every second. Ten minutes is inside every
+    // browser's own cap (Chromium's is two hours), so it holds as written.
+    maxAge: 600,
   });
 
   await app.register(rateLimit, {
@@ -107,6 +115,11 @@ export async function applySecurity(
     // Health and readiness are polled continuously by infrastructure that is
     // not an abuse source; rate limiting them would take an instance out of
     // rotation for being monitored.
+    //
+    // The live-update checks (`@PollingRoute()`: GET /staff/changes, GET
+    // /me/changes) are not on this list. They opt out on the route itself,
+    // with the plugin's own `config.rateLimit: false`, so they are neither
+    // limited nor counted -- see polling-route.ts.
     allowList: (request) => request.url === '/health' || request.url === '/ready',
     // Same shape as every other error the service returns.
     errorResponseBuilder: (_request, context) => ({
@@ -162,6 +175,13 @@ export async function applySecurity(
   });
 
   app.addHook('onResponse', (request: FastifyRequest, reply: FastifyReply, done: () => void) => {
+    // A polling route (`@PollingRoute()`) is asked once a second by every open
+    // screen, and a line for each answer would be most of the log while
+    // saying nothing. Its refusals and failures are still written.
+    if (reply.statusCode < 400 && isQuietRoute(request.routeOptions?.config)) {
+      done();
+      return;
+    }
     logger.info('request', {
       method: request.method,
       // The matched route, never the raw URL: a raw URL carries path

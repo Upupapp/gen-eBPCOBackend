@@ -42,7 +42,7 @@ find out what is missing.
 | `BODY_LIMIT_BYTES` | `1048576` | An unbounded body is a denial-of-service surface. Applies to every route **except** the ones that carry a file (below). |
 | `UPLOAD_BODY_LIMIT_BYTES` | `29360128` | Only the routes marked `@UploadRoute()` (document upload and replacement, profile photo). Sized for the documents service's own 20MB per-file cap once base64 adds a third. **Too low and a scanned plan or a phone photo is refused with a bare 413 that a phone, still sending, sees only as a dropped connection** — the ceiling was ~750KB while this shared the 1MB above. `GET /limits` publishes the resulting file ceiling, so the clients follow it without a release. |
 | `UPLOAD_TIMEOUT_MS` | `300000` | Only the upload routes. The request budget runs from the first byte, so it includes receiving the file; a 20MB file over a phone's mobile data takes minutes, and the 20s JSON budget would cut it off mid-send. |
-| `RATE_LIMIT_MAX` | `300` | — |
+| `RATE_LIMIT_MAX` | `300` | Per client address per `RATE_LIMIT_WINDOW_MS`. **Not counted:** `/health`, `/ready`, and the two live-update checks `GET /staff/changes` and `GET /me/changes`, which every open screen asks once a second (`@PollingRoute()`). Those need a valid token, keep each answer for half a second, and write no request-log line unless they refuse. |
 | `ACCESS_TOKEN_TTL_SECONDS` | `900` | **The default sits at the ceiling deliberately.** The mobile client refreshes *reactively* — it learns a token expired by getting a 401, then refreshes and retries — so halving this does not halve a risk window and stop; it triples the round trips on exactly the connections the offline queue exists for. Since sign-out now revokes access tokens directly (§3a), the stolen-token window is bounded by an explicit revocation rather than by expiry. Lower it where the trade is worth it — shared kiosk hardware in a city hall, good network, device not the applicant's. The 900s ceiling is enforced in code and is not a tuning knob. |
 | `SCHEDULER_ENABLED` | `false` | Off by default. See §4a. |
 | `SCHEDULER_TICK_SECONDS` | `15` | Must stay well below the shortest job interval, or a job due every minute waits for the next tick. |
@@ -65,6 +65,11 @@ see `security.ts`'s own doc comment for why reusing them was the point.
 `Access-Control-Allow-Credentials` is never sent. Both portals authenticate with a
 bearer token in an `Authorization` header, never a cookie, so there is nothing for
 a browser to attach automatically that CORS credentials mode exists to gate.
+
+That header makes every portal call need a preflight, so the preflight answer
+carries `Access-Control-Max-Age: 600`: a browser asks once per URL every ten
+minutes instead of before every request. Without it, a screen polling
+`GET /staff/changes` once a second would send two requests a second.
 
 **If a portal and this API end up on the same origin instead** (one gateway in
 front of both, `API_BASE_URL` left empty in the portal's own `public/config.js`),

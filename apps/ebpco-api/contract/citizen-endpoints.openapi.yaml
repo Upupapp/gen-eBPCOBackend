@@ -329,6 +329,63 @@ paths:
         '409': { description: This permit is already claimed and waiting. }
         '429': { description: Ten claims are already waiting. }
 
+  /me/changes:
+    get:
+      operationId: checkForChanges
+      summary: Has anything on your screens changed? Asked about once a second
+      description: |
+        Live updates (owner request 2026-11-15). An open screen asks this about
+        once a second and fetches its own data again only when a fingerprint it
+        depends on has moved. `t` holds one fingerprint per topic and `v` one
+        for all four, so comparing `v` alone answers "has anything changed?".
+        Equal strings mean nothing changed. They are digests: compare them,
+        never parse them.
+
+        - `applications`: your applications, filed or earlier (once linked):
+          status and history, documents, letters of instruction, permit,
+          release and delivery; and your claims of earlier permits.
+        - `payments`: the Orders of Payment, payments and GCash checkouts on
+          your applications.
+        - `notifications`: your notices -- one arriving, read or resolved.
+        - `account`: your profile and verification, your contacts and your
+          businesses. It also moves when you sign in.
+
+        Read from the database, so it moves for a change made by anyone: an
+        officer, you on another device, a scheduled job, the checkout page.
+        Every fingerprint covers your own records only.
+
+        Not rate limited, so polling never spends the budget other calls share.
+        One answer is kept for half a second, so asking faster than that learns
+        nothing sooner. Sent with `Cache-Control: private, no-store`. The Admin
+        Portal's counterpart is `GET /staff/changes`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: The fingerprints, sixteen base64url characters each.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [v, t]
+                properties:
+                  v: { type: string, description: All four topics at once. }
+                  t:
+                    type: object
+                    additionalProperties: false
+                    required: [applications, payments, notifications, account]
+                    properties:
+                      applications: { type: string }
+                      payments: { type: string }
+                      notifications: { type: string }
+                      account: { type: string }
+        '401':
+          description: No token, or one that has expired or been signed out.
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+        '403':
+          description: A staff token. The Admin Portal asks `GET /staff/changes`.
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+
   /applications/{applicationId}/delivery:
     get:
       operationId: getPermitDelivery
