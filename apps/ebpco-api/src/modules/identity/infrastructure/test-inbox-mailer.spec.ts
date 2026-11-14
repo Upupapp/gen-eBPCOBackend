@@ -4,8 +4,9 @@ import { TestInboxMailer, isReservedTestAddress } from './test-inbox-mailer';
 class Recording implements Mailer {
   readonly real = true;
   readonly sent: OutboundEmail[] = [];
-  async send(message: OutboundEmail): Promise<void> {
+  send(message: OutboundEmail): Promise<void> {
     this.sent.push(message);
+    return Promise.resolve();
   }
 }
 

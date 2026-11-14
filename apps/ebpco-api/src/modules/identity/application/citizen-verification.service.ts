@@ -242,7 +242,7 @@ export class CitizenVerificationService {
       [citizenAccountId],
     );
     const row = rows[0];
-    if (row?.key == null || row.type == null) return null;
+    if (row === undefined || row.key === null || row.type === null) return null;
     const bytes = await this.store.get(row.key);
     return bytes === null ? null : { contentType: row.type, bytes };
   }

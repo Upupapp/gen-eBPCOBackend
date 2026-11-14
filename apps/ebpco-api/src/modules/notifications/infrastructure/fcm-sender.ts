@@ -46,7 +46,7 @@ export class FcmSender {
 
   constructor(
     private readonly account: ServiceAccount,
-    private readonly fetchImpl: Fetch = fetch as unknown as Fetch,
+    private readonly fetchImpl: Fetch = fetch,
     private readonly now: () => number = () => Date.now(),
   ) {}
 
