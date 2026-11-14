@@ -51,6 +51,9 @@ const EXPECTED: Readonly<Record<string, { reason: string; roles: string[] }>> = 
   'Permit Generated': { reason: 'expected-move', roles: ['releasing-officer'] },
   'Ready for Release': { reason: 'expected-move', roles: ['releasing-officer'] },
   'Released': { reason: 'expected-move', roles: ['releasing-officer'] },
+  // On its way by courier (070). The citizen confirms receipt; no officer's
+  // move is waiting.
+  'Out for Delivery': { reason: 'awaiting-applicant', roles: [] },
   'Completed': { reason: 'terminal', roles: [] },
   'Rejected': { reason: 'terminal', roles: [] },
   'Cancelled': { reason: 'terminal', roles: [] },

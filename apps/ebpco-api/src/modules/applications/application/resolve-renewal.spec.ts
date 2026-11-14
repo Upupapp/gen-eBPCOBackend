@@ -45,7 +45,8 @@ const submission = (overrides: Partial<Submission> = {}): Submission => ({
   businessId: null,
   location: '12 Rizal Street, Poblacion Uno',
   documentIds: [],
-  form: {},
+  // A Building Permit states its use of occupancy at filing (071).
+  form: { occupancyGroup: 'B' },
   ...overrides,
 });
 

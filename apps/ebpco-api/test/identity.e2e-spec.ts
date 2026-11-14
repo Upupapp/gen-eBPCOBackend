@@ -121,6 +121,15 @@ const PUBLIC_ROUTES = new Set([
   // only what the paper already shows (number, type, business, whether it was
   // released) and reads nothing else of the application.
   'GET /public/permits/:permitNumber',
+  // The GCash test checkout (070-073): the page the applicant is sent to, and
+  // its Paid / Failed buttons. Public BECAUSE the checkout link is opened in a
+  // browser tab that carries no bearer token; what stands in for sign-in is
+  // the link's own secret `t`, minted at the authenticated "Pay with GCash"
+  // endpoint, without which neither finds the checkout. Paid only lodges the payment as
+  // Pending Verification -- the cashier still verifies it, as with any payment
+  // an applicant reports.
+  'GET /payments/gcash/checkouts/:checkoutId',
+  'POST /payments/gcash/checkouts/:checkoutId/simulate',
 
   // Asking to be given staff access. Public BECAUSE the person asking has no
   // account yet — that is the whole point: `/auth/register` mints an applicant
