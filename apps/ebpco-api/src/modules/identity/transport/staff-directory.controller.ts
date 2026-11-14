@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { ProblemException, ProblemType } from '../../../common/problem/problem';
 import { RequireScopes } from './guards/public.decorator';
 import type { AuthenticatedRequest } from './guards/authentication.guard';
-import { ROLE_SCOPES, StaffRole } from '../domain/account';
+import { ROLE_SCOPES } from '../domain/account';
 import { DirectoryRefusal, StaffDirectoryService, isStaffRole } from '../application/staff-directory.service';
 import { TotpService } from '../application/totp.service';
 
@@ -158,7 +158,7 @@ export class StaffDirectoryController {
     );
     return {
       data: await this.directory.list({
-        ...(filters.role === undefined ? {} : { role: filters.role as StaffRole }),
+        ...(filters.role === undefined ? {} : { role: filters.role }),
         ...(filters.status === undefined ? {} : { status: filters.status }),
       }),
     };
@@ -190,7 +190,7 @@ export class StaffDirectoryController {
     const result = await this.directory.create({
       email: input.email,
       ...(input.fullName === undefined ? {} : { fullName: input.fullName }),
-      roles: input.roles as StaffRole[],
+      roles: input.roles,
       actor: actor.accountId,
       actorRole: actor.role,
     });
@@ -246,7 +246,7 @@ export class StaffDirectoryController {
     const input = parse(rolesShape, body);
     const actor = await actorOf(request, this.directory);
     const result = await this.directory.setRoles({
-      id: userId, roles: input.roles as StaffRole[],
+      id: userId, roles: input.roles,
       actor: actor.accountId, actorRole: actor.role,
     });
     if (!result.ok) refuse(result);

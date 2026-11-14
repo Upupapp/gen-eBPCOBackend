@@ -4,7 +4,6 @@ import {
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../../common/problem/problem';
-import { StaffRole } from '../domain/account';
 import { AccessRequestService, Refusal } from '../application/access-request.service';
 import { ACCESS_LEVELS } from '../domain/staff-access';
 import { StaffAccessService } from '../application/staff-access.service';
@@ -154,7 +153,7 @@ export class StaffAccessRequestsController {
   ): Promise<Record<string, unknown>> {
     const input = parse(approvalShape, body);
     const result = await this.requests.approve(id, {
-      roles: input.roles as StaffRole[],
+      roles: input.roles,
       level: input.level,
       permitTypes: input.permitTypes,
       ...(input.stages === undefined ? {} : { stages: input.stages }),

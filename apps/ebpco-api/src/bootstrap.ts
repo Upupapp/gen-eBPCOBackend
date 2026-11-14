@@ -7,6 +7,8 @@ import { SqlClient } from './persistence/sql-client';
 import { applySecurity } from './common/http/security';
 import { StructuredLogger } from './common/logging/logger';
 import { ProblemDetailsFilter } from './common/problem/problem-details.filter';
+// Zod's fallback texts as people already know them; see the module.
+import './common/problem/zod-messages';
 
 /**
  * Builds the application without listening.

@@ -6,7 +6,7 @@ import { SqlClient } from '../../../persistence/sql-client';
 import { loadMigrations, migrate } from '../../../persistence/migrator';
 import { ROLE_SCOPES } from '../../identity/domain/account';
 import { Caller } from '../domain/application';
-import { EditableFields, RecordsService } from './records.service';
+import { RecordsService } from './records.service';
 
 /**
  * Correcting a filed record — and, since the draft-saving feature, a
@@ -164,7 +164,7 @@ describe('the renewal reference', () => {
   it('refuses renewsPermitNumber given without applicationAction', async () => {
     const id = await file({});
     const result = await records.edit({
-      applicationId: id, patch: { renewsPermitNumber: 'BP-2020-000001' } as EditableFields, caller: officer,
+      applicationId: id, patch: { renewsPermitNumber: 'BP-2020-000001' }, caller: officer,
     });
     expect(result).toEqual({ ok: false, reason: 'renewal-reference-incomplete', detail: expect.any(String) });
   });
@@ -172,7 +172,7 @@ describe('the renewal reference', () => {
   it('refuses priorPermitClaim given without applicationAction', async () => {
     const id = await file({});
     const result = await records.edit({
-      applicationId: id, patch: { priorPermitClaim: 'BP-1998-000042' } as EditableFields, caller: officer,
+      applicationId: id, patch: { priorPermitClaim: 'BP-1998-000042' }, caller: officer,
     });
     expect(result).toEqual({ ok: false, reason: 'renewal-reference-incomplete', detail: expect.any(String) });
   });

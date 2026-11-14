@@ -34,6 +34,9 @@ module.exports = {
   // A worker that has grown past this is recycled between suites rather than
   // carrying a leaked PGlite instance into the next one.
   workerIdleMemoryLimit: '1GB',
+  // The same zod messages production installs in bootstrap.ts, for the unit
+  // suites that never boot the app.
+  setupFiles: ['<rootDir>/src/common/problem/zod-messages.ts'],
   moduleFileExtensions: ['js', 'json', 'ts'],
   rootDir: '.',
   testRegex: '.*\\.(spec|e2e-spec)\\.ts$',
