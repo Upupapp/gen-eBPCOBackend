@@ -797,6 +797,9 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     owner_name: direct('statutory', PERMIT_RECORD),
     owner_address: direct('statutory', PERMIT_RECORD),
     owner_contact: direct('statutory', PERMIT_RECORD),
+    // Migration 074: set when the import that brought the permit in is
+    // undone. A timestamp about the record, not about a person.
+    archived_at: none('statutory'),
   },
 
   permit_releases: {
