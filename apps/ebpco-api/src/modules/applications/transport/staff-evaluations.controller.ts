@@ -28,7 +28,8 @@ const queryShape = z.object({
   // recorded something against, not ones assigned to them — nothing in this
   // service assigns work to a named officer, and pretending otherwise would be
   // a queue that silently shows everyone the same rows.
-  evaluatedByMe: z.coerce.boolean().optional(),
+  // stringbool, not coerce.boolean, which reads the string 'false' as true.
+  evaluatedByMe: z.stringbool().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   cursor: z.string().min(1).max(200).optional(),
 }).strict();

@@ -1,10 +1,25 @@
 import { SqlClient } from '../../../persistence/sql-client';
-import { StaffRole } from '../../identity/domain/account';
+import { ROLE_SCOPES, StaffRole } from '../../identity/domain/account';
 import { LifecycleStatus, TransitionRule } from '../../applications/domain/lifecycle';
-import { StaffNotice, awaitingYou } from '../domain/staff-catalog';
-import { recipientsFor, recipientsWhenApplicantStalls } from '../domain/staff-recipients';
+import { StaffNotice, awaitingYou, awaitingYourStage } from '../domain/staff-catalog';
+import { RecipientDecision, recipientsFor, recipientsWhenApplicantStalls } from '../domain/staff-recipients';
 import { ISSUING_SCOPE } from '../../applications/domain/issuing-office';
 import { ZONING_CLEARANCE } from '../../applications/domain/teams';
+import { EvaluationStage, nextStageOf } from '../../applications/domain/evaluation-stages';
+import { loadTransitions } from '../../applications/domain/transition-repository';
+
+/**
+ * The roles that decide an evaluation stage at all: recording one needs
+ * `staff:evaluate` (POST .../evaluations). A stage assignment on an account
+ * without it -- a cashier given a stage by mistake -- is not a queue.
+ */
+const STAGE_DECIDING_ROLES: readonly StaffRole[] = (Object.keys(ROLE_SCOPES) as StaffRole[])
+  .filter((role) => ROLE_SCOPES[role].includes('staff:evaluate'));
+
+/** Whose assignment decides `stage`: a zoning clearance's Final Approval is its Zoning officers' (issuing-office.ts). */
+function deciderStage(stage: EvaluationStage, permitType: string | undefined): EvaluationStage {
+  return permitType === ZONING_CLEARANCE && stage === 'Final Approval' ? 'Zoning' : stage;
+}
 
 /**
  * Writing to an officer's worklist. TAB 14, owner decision D-7.
@@ -66,6 +81,25 @@ export class StaffNotificationService {
     const { tx, applicationId, reference, status, rules, actingAccountId } = options;
 
     const routed = recipientsFor(status, rules);
+
+    // -- An application waiting on an evaluation stage (migration 057) --
+    //
+    // Routed to the officers assigned THAT stage, not to a whole role. By role
+    // alone, Document Verification told every evaluator -- the Zoning, Fire
+    // Safety and OBO teams included, though only the Initial stage's holder
+    // can move it (LifecycleService refuses everyone else 'wrong-stage') --
+    // and Under Evaluation told the assessors, whose move waits until every
+    // stage has passed. The team whose stage it actually was heard nothing.
+    const stage = await this.stageWaitedOn(tx, applicationId, status, routed);
+    if (stage !== null) {
+      const holders = deciderStage(stage, options.permitType);
+      const written = await this.writeToStage(
+        tx, holders, awaitingYourStage(reference, status, stage, applicationId), applicationId, actingAccountId);
+      if (written === 0 && !await this.anyoneHoldsStage(tx, holders)) {
+        this.onNobodyToTell(status, [`evaluation-stage:${holders}`]);
+      }
+      return written;
+    }
     // A zoning clearance is issued by the Zoning team, not the Building
     // Official (issuing-office.ts): its approve-and-generate steps are told to
     // the evaluators who decide its Zoning stage instead.
@@ -89,6 +123,95 @@ export class StaffNotificationService {
       this.onNobodyToTell(status, decision.roles);
     }
     return written;
+  }
+
+  /**
+   * Tells the next team once an evaluation stage has PASSED (EvaluationService).
+   *
+   * Passing a stage is not a status change, so nothing else announced it: the
+   * Fire Safety team never heard that Zoning had cleared an application for
+   * them, and nobody told the assessors when the last stage passed. Answered
+   * exactly as an arrival at Under Evaluation would be now -- the next stage's
+   * team, or, with every stage passed, whoever makes the next move (the
+   * assessors) -- and only while the application is Under Evaluation: a stage
+   * passed at Document Verification is followed by the move that announces it.
+   */
+  async announceStagePassed(options: {
+    tx: SqlClient; applicationId: string; actingAccountId: string | null;
+  }): Promise<number> {
+    const found = await options.tx.query<{ reference_number: string; lifecycle_status: string; permit_type: string }>(
+      'select reference_number, lifecycle_status, permit_type from applications where id = $1',
+      [options.applicationId],
+    );
+    const row = found.rows[0];
+    if (row === undefined || row.lifecycle_status !== 'Under Evaluation') return 0;
+    return this.announceArrival({
+      tx: options.tx,
+      applicationId: options.applicationId,
+      reference: row.reference_number,
+      status: 'Under Evaluation',
+      rules: await loadTransitions(options.tx),
+      actingAccountId: options.actingAccountId,
+      permitType: row.permit_type,
+    });
+  }
+
+  /**
+   * The evaluation stage an arrival waits on, or null when it waits on none.
+   * The same reading LifecycleService's stage gate makes: out of Document
+   * Verification (when that move needs `staff:evaluate`) the Initial stage; out
+   * of Under Evaluation the first of its stages not yet passed -- null once all
+   * have, when the next move (Assessed) is the assessors' again.
+   */
+  private async stageWaitedOn(
+    tx: SqlClient, applicationId: string, status: LifecycleStatus, routed: RecipientDecision,
+  ): Promise<EvaluationStage | null> {
+    if (status === 'Document Verification') {
+      return routed.awaiting?.requires === 'staff:evaluate' ? 'Initial' : null;
+    }
+    if (status === 'Under Evaluation') return nextStageOf(tx, applicationId);
+    return null;
+  }
+
+  /** Whether any enabled officer who decides stages is assigned this one -- the actor included, as `anyoneHolds`. */
+  private async anyoneHoldsStage(tx: SqlClient, stage: EvaluationStage): Promise<boolean> {
+    const held = await tx.query<{ one: number }>(
+      `select 1 as one from accounts a
+         join staff_evaluation_stages s on s.account_id = a.id and s.stage = $1
+        where a.kind = 'staff' and a.disabled_at is null
+          and exists (select 1 from account_roles r where r.account_id = a.id and r.role = any($2))
+        limit 1`,
+      [stage, [...STAGE_DECIDING_ROLES]],
+    );
+    return held.rows.length > 0;
+  }
+
+  /**
+   * Every enabled officer assigned `stage` who decides stages at all, once
+   * each however many roles they hold. `routed_to_role` records the stage
+   * (`evaluation-stage:Zoning`), the same spelling the lifecycle's own
+   * 'wrong-stage' refusal uses for what was required.
+   */
+  private async writeToStage(
+    tx: SqlClient, stage: EvaluationStage, notice: StaffNotice,
+    applicationId: string, exceptAccountId: string | null,
+  ): Promise<number> {
+    const result = await tx.query<{ id: string }>(
+      `insert into staff_notifications
+         (account_id, type, application_id, routed_to_role, title, body, deep_link)
+       select a.id, $1, $2, $3, $4, $5, $6
+         from accounts a
+         join staff_evaluation_stages s on s.account_id = a.id and s.stage = $7
+        where a.kind = 'staff'
+          and a.disabled_at is null
+          and ($8::uuid is null or a.id <> $8)
+          and exists (select 1 from account_roles r where r.account_id = a.id and r.role = any($9))
+       on conflict do nothing
+       returning id`,
+      [notice.type, applicationId, `evaluation-stage:${stage}`, notice.title, notice.body, notice.deepLink,
+       stage, exceptAccountId, [...STAGE_DECIDING_ROLES]],
+    );
+    return result.rows.length;
   }
 
   /**

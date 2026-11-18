@@ -148,7 +148,11 @@ export type CitizenRefusal =
   // never verify, so no action that presumes a live account (re-enabling it,
   // messaging its email, correcting its details, or ending sessions it does
   // not have) is meaningful against it any more.
-  | { readonly ok: false; readonly reason: 'erased'; readonly detail: string };
+  | { readonly ok: false; readonly reason: 'erased'; readonly detail: string }
+  // The account is in the Archive (`accounts.removed_at`, migration 057). It is
+  // brought back by Archive > Restore, which clears both marks together;
+  // enabling it here would let it sign in while it still sat in the Archive.
+  | { readonly ok: false; readonly reason: 'archived'; readonly detail: string };
 
 export type CitizenRectifyResult =
   | { readonly ok: true; readonly mobileVerificationCleared: boolean }
@@ -167,7 +171,7 @@ export type CitizenResetLinkResult =
 interface ListRow {
   id: string; first_name: string; last_name: string; email: string;
   email_verified_at: Date | null; mobile_verified_at: Date | null; disabled_at: Date | null;
-  has_photo: boolean; erased_at: Date | null;
+  has_photo: boolean; erased_at: Date | null; removed_at: Date | null;
   created_at: Date; business_count: number; application_count: number;
   verification_status: 'unsubmitted' | 'pending' | 'verified' | 'rejected';
   verification_submitted_at: Date | null; registered_as: 'residential' | 'business' | 'both' | null;
@@ -182,7 +186,7 @@ interface ListRow {
 const LIST_SELECT = `
   select a.id, ap.first_name, ap.last_name, a.email,
          a.email_verified_at, a.mobile_verified_at, a.disabled_at,
-         (a.photo_key is not null) as has_photo, a.erased_at, a.created_at,
+         (a.photo_key is not null) as has_photo, a.erased_at, a.removed_at, a.created_at,
          ap.verification_status, ap.verification_submitted_at, ap.registered_as,
          (select count(*)::int from businesses b where b.owner_applicant_id = ap.id) as business_count,
          (select count(*)::int from applications app where app.applicant_id = ap.id) as application_count
@@ -596,6 +600,17 @@ export class CitizenDirectoryService {
           : 'This account was erased at the data subject’s request and cannot be re-enabled.',
       };
     }
+    if (found.row.removed_at !== null) {
+      // Enabling would clear disabled_at and leave removed_at set: an account
+      // still in the Archive, hidden from the Citizens list, that could sign in
+      // and file. Disabling is refused too, because Restore clears disabled_at
+      // and would quietly undo it.
+      return {
+        ok: false, reason: 'archived',
+        detail: 'This account is archived. Restore it from Archive first, then '
+          + (options.disabled ? 'disable it.' : 'it can sign in again.'),
+      };
+    }
     const before = found.row.disabled_at !== null;
 
     const outcome = await this.withOwnTransaction<Record<string, never>>(
@@ -744,8 +759,10 @@ export class CitizenDirectoryService {
         body: { citizenId: options.citizenId, reason: options.reason, changes: options.changes },
       },
       async () => {
+        // byStaff: the officer correcting it is the check, so a verified
+        // account stays verified (a self-service name change does not).
         const result: RectificationResult = await this.rectification.rectify({
-          accountId: options.citizenId, ...options.changes,
+          ...options.changes, accountId: options.citizenId, byStaff: true,
         });
         if (!result.ok) {
           return { ok: false as const, reason: 'no-profile', detail: result.detail };

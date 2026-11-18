@@ -12,6 +12,7 @@ import { StaffFeeConfigController } from './transport/staff-fee-config.controlle
 import { AppConfig, CONFIG } from '../../config/app-config';
 import { GcashService } from './application/gcash.service';
 import { gcashProviderFor } from './application/gcash-provider';
+import { StepGuard } from '../applications/application/step-guard';
 
 /**
  * Orders of Payment, and proof that money arrived.
@@ -45,6 +46,15 @@ import { gcashProviderFor } from './application/gcash-provider';
       provide: PaymentService,
       inject: [SQL_CLIENT],
       useFactory: (db: SqlClient) => new PaymentService(db),
+    },
+    // The owner's team/step rule (2026-09-29), for the cashier's and the
+    // assessors' acts. Provided here rather than imported from
+    // ApplicationsModule, which imports this module: the reverse import would
+    // be circular. It holds no state, so a second instance changes nothing.
+    {
+      provide: StepGuard,
+      inject: [SQL_CLIENT],
+      useFactory: (db: SqlClient) => new StepGuard(db),
     },
     // GCash (migration 071): the provider GCASH_PROVIDER names, or none.
     {

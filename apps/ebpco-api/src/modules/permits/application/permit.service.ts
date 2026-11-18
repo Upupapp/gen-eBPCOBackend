@@ -2,6 +2,7 @@ import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
 import { issuingOfficeFor } from '../../applications/domain/issuing-office';
+import { manilaYearOf } from '../../applications/domain/references';
 
 /**
  * The document at the end of the whole process.
@@ -33,7 +34,7 @@ export type GenerateResult =
   | ({ readonly ok: true; readonly permitNumber: string; readonly issuedDate: string } & PermitOwner)
   | {
       readonly ok: false;
-      readonly reason: 'not-found' | 'not-approved' | 'already-generated' | 'invalid';
+      readonly reason: 'not-found' | 'not-approved' | 'not-paid' | 'already-generated' | 'invalid';
       readonly detail: string;
     };
 
@@ -134,6 +135,24 @@ export class PermitService {
         };
       }
 
+      // The fee is settled, checked here and not only by the transition that
+      // led to Approved (finding of 18 Nov 2026). A payment reversed or
+      // refunded after approval left the application Approved with no money
+      // behind it, and this generated the permit anyway. Paid, not "ever
+      // verified": an undone payment keeps its verified_at (migration 020).
+      // No permit type is fee-free: an Order totalling zero is refused.
+      const paid = await tx.query(
+        `select 1 from payments where application_id = $1 and status = 'Paid' limit 1`, [applicationId],
+      );
+      if (paid.rows.length === 0) {
+        return {
+          ok: false,
+          reason: 'not-paid',
+          detail: 'This application has no payment verified as Paid, so no permit can be generated. '
+            + 'If its payment was reversed or refunded, the applicant must pay the Order of Payment again first.',
+        };
+      }
+
       const issuedDate = this.clock();
       const expiresOn = options.expiresOn?.trim()
         || (row.validity_months === null ? null : await validUntil(tx, issuedDate, row.validity_months));
@@ -151,7 +170,9 @@ export class PermitService {
         approvingOfficial = self.rows[0]?.name ?? null;
       }
       const approvingOffice = options.approvingOffice?.trim() || issuingOfficeFor(row.permit_type);
-      const year = issuedDate.getUTCFullYear();
+      // The year in Castilla, not in UTC: a permit issued at 07:00 on
+      // 1 January in Manila belongs to the new year's series.
+      const year = manilaYearOf(issuedDate);
       const prefix = PERMIT_NUMBER_PREFIXES[row.permit_type] ?? FALLBACK_PREFIX;
 
       // A single statement, so PostgreSQL serialises it on the primary key and

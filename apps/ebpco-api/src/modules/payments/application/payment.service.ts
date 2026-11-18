@@ -1,7 +1,7 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
-import { centavos, parseCentavos } from '../domain/money';
+import { centavos, formatPeso, parseCentavos } from '../domain/money';
 import { SettlementCheck, checkSettles } from '../domain/order-of-payment';
 import { requestDigest } from './assessment.service';
 import { lookup, remember } from '../../../persistence/idempotency';
@@ -73,7 +73,23 @@ export type VerifyOutcome =
  */
 export type RejectOutcome =
   | { readonly ok: true; readonly paymentId: string; readonly applicationId: string; readonly anotherPaymentOpen: boolean }
-  | { readonly ok: false; readonly reason: 'not-found'; readonly detail: string };
+  | { readonly ok: false; readonly reason: 'not-found' | 'invalid'; readonly detail: string };
+
+/** Why a payment in `status` can no longer be verified or rejected, in the cashier's terms. */
+function notAwaitingDecision(status: string, act: 'verified' | 'rejected'): string {
+  switch (status) {
+    case 'Not Yet Available':
+      return `This payment was already rejected, so it cannot be ${act} now. The applicant pays again with a new payment.`;
+    case 'Paid':
+      return 'This payment has already been verified as Paid.';
+    case 'Voided':
+    case 'Reversed':
+    case 'Refunded':
+      return `This payment was ${status.toLowerCase()}, so it cannot be ${act} now.`;
+    default:
+      return `This payment is ${status}. Only a payment Pending Verification can be ${act}.`;
+  }
+}
 
 export class PaymentService {
   private readonly audit: AuditService;
@@ -157,8 +173,11 @@ export class PaymentService {
       };
     }
 
+    // Paid, not "ever verified": a Reversed or Refunded payment keeps its
+    // verified_at as evidence (migration 020), and the fee is owed again after
+    // either, so neither may stand in the way of paying it (migration 075).
     const alreadyVerified = await this.db.query<{ id: string }>(
-      'select id from payments where application_id = $1 and verified_at is not null',
+      `select id from payments where application_id = $1 and status = 'Paid'`,
       [applicationId],
     );
     if (alreadyVerified.rows.length > 0) {
@@ -241,8 +260,9 @@ export class PaymentService {
         order_id: string; total_centavos: string; applicant_account_id: string; already_paid: boolean;
       }>(
         `select o.id as order_id, o.total_centavos, acc.id as applicant_account_id,
+                -- Paid, not "ever verified": see submitProof.
                 exists (select 1 from payments p
-                         where p.application_id = a.id and p.verified_at is not null) as already_paid
+                         where p.application_id = a.id and p.status = 'Paid') as already_paid
            from applications a
            join applicants ap on ap.id = a.applicant_id
            join accounts acc on acc.id = ap.account_id
@@ -331,6 +351,20 @@ export class PaymentService {
    * Separation of duty is enforced by the database, not here — but it is
    * checked here too so the caller gets an explanation rather than a constraint
    * violation.
+   *
+   * Only a payment still waiting for a decision is verified, and the row is
+   * locked while it is decided (finding of 18 Nov 2026). Reading it, checking
+   * it and then updating it unconditionally let a payment a colleague had just
+   * rejected (or voided) become Paid, and let two cashiers verifying at once
+   * both pass, the second overwriting the first one's receipt number.
+   *
+   * A payment made against an Order of Payment that has since been superseded
+   * is refused: it paid a bill that no longer stands, and verifying it would
+   * mark the application paid at the old figure. The cashier rejects it with a
+   * reason and the applicant pays the Order in force — the same answer the
+   * GCash checkout gives when the Order changes under it. An amount that
+   * differs from the Order it was made against is NOT refused here: ADR 0010
+   * leaves that to the officer, who has the figures in front of them.
    */
   async verify(options: {
     paymentId: string;
@@ -338,38 +372,110 @@ export class PaymentService {
     officialReceiptNumber: string;
   }): Promise<VerifyOutcome> {
     const { paymentId, officer, officialReceiptNumber } = options;
+    if (!/^[0-9a-fA-F-]{36}$/.test(paymentId)) return { ok: false, reason: 'not-found', detail: 'no such payment' };
 
-    const payment = await this.db.query<{ submitted_by: string; verified_at: Date | null; application_id: string }>(
-      'select submitted_by, verified_at, application_id from payments where id = $1',
-      [paymentId],
+    return this.db.transaction(async (tx) => {
+      // The application is locked as well as the payment: two different
+      // payments on one application verified at once must not both pass the
+      // "another one is already Paid" check below.
+      const payment = await tx.query<{
+        submitted_by: string; status: string; application_id: string;
+        order_number: string; order_superseded: boolean;
+        in_force_number: string | null; in_force_total: string | null;
+        another_paid: boolean;
+      }>(
+        `select p.submitted_by, p.status, p.application_id,
+                o.number as order_number, (o.superseded_at is not null) as order_superseded,
+                f.number as in_force_number, f.total_centavos as in_force_total,
+                exists (select 1 from payments q
+                         where q.application_id = p.application_id and q.id <> p.id and q.status = 'Paid')
+                  as another_paid
+           from payments p
+           join applications a on a.id = p.application_id
+           join orders_of_payment o on o.id = p.order_of_payment_id
+           left join orders_of_payment f on f.application_id = p.application_id and f.superseded_at is null
+          where p.id = $1
+          for update of p, a`,
+        [paymentId],
+      );
+      const row = payment.rows[0];
+      if (row === undefined) return { ok: false, reason: 'not-found', detail: 'no such payment' };
+      if (row.status === 'Paid') {
+        return { ok: false, reason: 'already-verified', detail: 'this payment has already been verified' };
+      }
+      if (row.status !== 'Pending Verification') {
+        return { ok: false, reason: 'invalid', detail: notAwaitingDecision(row.status, 'verified') };
+      }
+      if (row.another_paid) {
+        return {
+          ok: false, reason: 'already-verified',
+          detail: 'Another payment on this application has already been verified, so this one cannot settle it '
+            + 'as well. Reject this one with a reason the applicant can act on.',
+        };
+      }
+      if (row.submitted_by === officer.accountId) {
+        // The officer who recorded an onsite payment must not also confirm it.
+        return {
+          ok: false,
+          reason: 'self-verification',
+          detail: 'the officer who submitted a payment may not verify it',
+        };
+      }
+      if (row.order_superseded) {
+        const replacement = row.in_force_number === null || row.in_force_total === null
+          ? ''
+          : ` by ${row.in_force_number} for ${formatPeso(parseCentavos(row.in_force_total))}`;
+        return {
+          ok: false, reason: 'invalid',
+          detail: `This payment was made against Order of Payment ${row.order_number}, which has since been `
+            + `replaced${replacement}. Reject it with a reason, so the applicant pays the Order of Payment in force.`,
+        };
+      }
+
+      const inUse = await receiptAlreadyUsed(tx, officialReceiptNumber, paymentId);
+      if (inUse !== null) {
+        return { ok: false, reason: 'invalid', detail: receiptInUseDetail(officialReceiptNumber, inUse) };
+      }
+
+      const updated = await tx.query<{ id: string }>(
+        `update payments
+            set status = 'Paid', verified_at = $1, verified_by = $2, official_receipt_number = $3
+          where id = $4 and status = 'Pending Verification' and verified_at is null
+          returning id`,
+        [this.clock(), officer.accountId, officialReceiptNumber.trim(), paymentId],
+      );
+      if (updated.rows.length === 0) {
+        // Unreachable while the row is locked; answered rather than assumed.
+        return { ok: false, reason: 'already-verified', detail: 'this payment has already been verified' };
+      }
+
+      return { ok: true, paymentId, applicationId: row.application_id };
+    });
+  }
+
+  /**
+   * Whether this cashier already used this Idempotency-Key to receipt a
+   * payment. A replay is answered with the original result, whatever step the
+   * application has moved on to since (the receipt moved it to For Approval),
+   * so the route's team/step check is not asked of it: the original request
+   * already passed it.
+   */
+  async isOnsiteReplay(cashierAccountId: string, idempotencyKey: string): Promise<boolean> {
+    const found = await this.db.query(
+      `select 1 from idempotency_keys
+        where account_id = $1 and key = $2 and operation = 'payment.record-onsite'`,
+      [cashierAccountId, idempotencyKey],
     );
-    const row = payment.rows[0];
-    if (row === undefined) return { ok: false, reason: 'not-found', detail: 'no such payment' };
-    if (row.verified_at !== null) {
-      return { ok: false, reason: 'already-verified', detail: 'this payment has already been verified' };
-    }
-    if (row.submitted_by === officer.accountId) {
-      // The officer who recorded an onsite payment must not also confirm it.
-      return {
-        ok: false,
-        reason: 'self-verification',
-        detail: 'the officer who submitted a payment may not verify it',
-      };
-    }
+    return found.rows.length > 0;
+  }
 
-    const inUse = await receiptAlreadyUsed(this.db, officialReceiptNumber, paymentId);
-    if (inUse !== null) {
-      return { ok: false, reason: 'invalid', detail: receiptInUseDetail(officialReceiptNumber, inUse) };
-    }
-
-    await this.db.query(
-      `update payments
-          set status = 'Paid', verified_at = $1, verified_by = $2, official_receipt_number = $3
-        where id = $4`,
-      [this.clock(), officer.accountId, officialReceiptNumber.trim(), paymentId],
+  /** The application a payment belongs to, or null for no such payment. */
+  async applicationOf(paymentId: string): Promise<string | null> {
+    if (!/^[0-9a-fA-F-]{36}$/.test(paymentId)) return null;
+    const found = await this.db.query<{ application_id: string }>(
+      'select application_id from payments where id = $1', [paymentId],
     );
-
-    return { ok: true, paymentId, applicationId: row.application_id };
+    return found.rows[0]?.application_id ?? null;
   }
 
   /**
@@ -584,15 +690,27 @@ export class PaymentService {
     if (reason.trim().length < 10) {
       return { ok: false, reason: 'not-found', detail: 'a rejection must state a reason the applicant can act on' };
     }
+    if (!/^[0-9a-fA-F-]{36}$/.test(paymentId)) {
+      return { ok: false, reason: 'not-found', detail: 'no unverified payment with that id' };
+    }
 
+    // Only a payment still waiting for a decision. `verified_at is null` alone
+    // also matched a Voided row (whose exception columns then broke
+    // `exception_is_attributable`, a 500) and an already rejected one, whose
+    // reason a second rejection silently replaced.
     const updated = await this.db.query<{ application_id: string }>(
       `update payments set status = 'Not Yet Available', rejection_reason = $2, rejected_at = $3
-        where id = $1 and verified_at is null
+        where id = $1 and status = 'Pending Verification' and verified_at is null
         returning application_id`,
       [paymentId, reason, this.clock()],
     );
     const applicationId = updated.rows[0]?.application_id;
-    if (applicationId === undefined) return { ok: false, reason: 'not-found', detail: 'no unverified payment with that id' };
+    if (applicationId === undefined) {
+      const found = await this.db.query<{ status: string }>('select status from payments where id = $1', [paymentId]);
+      const status = found.rows[0]?.status;
+      if (status === undefined) return { ok: false, reason: 'not-found', detail: 'no unverified payment with that id' };
+      return { ok: false, reason: 'invalid', detail: notAwaitingDecision(status, 'rejected') };
+    }
 
     const open = await this.db.query(
       `select 1 from payments

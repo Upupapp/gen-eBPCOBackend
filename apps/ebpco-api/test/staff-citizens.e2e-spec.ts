@@ -180,6 +180,22 @@ describe('listing and metrics', () => {
     expect(body.total).toBeGreaterThan(0);
   });
 
+  it('"Not verified" (verified=false) lists the unverified emails, not the verified ones', async () => {
+    // z.coerce.boolean() read the string 'false' as true, so the filter
+    // returned exactly the opposite set.
+    const verified = await citizen({ lastName: 'Emailcheck' });
+    const unverified = await citizen({ lastName: 'Emailcheck' });
+    await db.query('update accounts set email_verified_at = now() where id = $1', [verified.id]);
+
+    const ids = async (value: string): Promise<string[]> =>
+      (await send('GET', `/staff/citizens?search=Emailcheck&verified=${value}`, adminToken))
+        .json<{ rows: Array<{ id: string }> }>().rows.map((r) => r.id);
+
+    expect(await ids('false')).toEqual([unverified.id]);
+    expect(await ids('true')).toEqual([verified.id]);
+    expect((await send('GET', '/staff/citizens?verified=maybe', adminToken)).statusCode).toBe(400);
+  });
+
   it('rejects a pageSize over 200', async () => {
     const response = await send('GET', '/staff/citizens?pageSize=99999', adminToken);
     expect(response.statusCode).toBe(400);
@@ -251,6 +267,29 @@ describe('sign-out effect on an already-issued token', () => {
     );
     expect(cleared.rows[0]?.disabled_reason).toBeNull();
     expect(cleared.rows[0]?.disabled_at).toBeNull();
+  });
+
+  it('will not enable or disable an archived account: Archive > Restore brings it back', async () => {
+    // Enabling here used to aim at clearing disabled_at while removed_at stayed
+    // set -- an account still in the Archive that could sign in again (and,
+    // with migration 057's constraint, an opaque 500 instead).
+    const c = await citizen();
+    const archivist = await staffAccount('administrator');
+    await db.query(
+      `update accounts set disabled_at = now(), removed_at = now(), removed_by = $2,
+              removed_reason = 'moved away' where id = $1`,
+      [c.id, archivist.id]);
+
+    const enabled = await mutate('POST', `/staff/citizens/${c.id}/enable`, adminToken);
+    expect(enabled.statusCode).toBe(422);
+    expect(enabled.json<{ detail: string }>().detail).toMatch(/Restore it from Archive/);
+    const disabled = await mutate('POST', `/staff/citizens/${c.id}/disable`, adminToken);
+    expect(disabled.statusCode).toBe(422);
+
+    const stored = await db.query<{ disabled_at: Date | null; removed_at: Date | null }>(
+      'select disabled_at, removed_at from accounts where id = $1', [c.id]);
+    expect(stored.rows[0]?.disabled_at).not.toBeNull();
+    expect(stored.rows[0]?.removed_at).not.toBeNull();
   });
 
   it('"Sign out all sessions" revokes the family, so the OLD refresh token is refused on its next use', async () => {

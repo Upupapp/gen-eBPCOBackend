@@ -8,6 +8,8 @@ import { Caller } from '../../applications/domain/application';
 import { FEE_LINES, FeeLine } from '../domain/order-of-payment';
 import { AssessmentWorkflowService, WorkflowResult } from '../application/assessment-workflow.service';
 import { AssessmentService } from '../application/assessment.service';
+import { StepGuard } from '../../applications/application/step-guard';
+import { refuseStep } from './step-refusal';
 
 /**
  * Preparing an assessment, and having a second officer approve it.
@@ -30,6 +32,10 @@ const draftShape = z.object({
 
 const supersedeShape = z.object({
   reason: z.string().min(10, 'state a reason the applicant can read').max(2000),
+}).strict();
+
+const withdrawShape = z.object({
+  reason: z.string().trim().min(10, 'state why the assessment is being withdrawn').max(2000),
 }).strict();
 
 const lineShape = z.object({
@@ -83,7 +89,33 @@ export class StaffAssessmentsController {
   constructor(
     private readonly workflow: AssessmentWorkflowService,
     private readonly assessments: AssessmentService,
+    private readonly steps: StepGuard,
   ) {}
+
+  /**
+   * The owner's team/step rule (2026-09-29), as every other stage action
+   * applies it: a first assessment is the Assessment team's step ("Issue the
+   * Order of Payment"), and once a member has taken the application only they
+   * or the team lead work on it. So the second signature on another member's
+   * assessment is the lead's (or a super admin's), not any assessor's.
+   *
+   * A REVISION is not held to the step. It corrects an Order already in force,
+   * after the application has moved on to the applicant's, the cashier's or
+   * the Building Official's step — the same reason reversing a payment or
+   * correcting a receipt is not held to the cashier's — and refusing it there
+   * would leave a wrong bill standing.
+   */
+  private async mayWorkOnApplication(caller: Caller, applicationId: string): Promise<void> {
+    const may = await this.steps.check(caller, applicationId, 'act');
+    if (!may.ok) refuseStep(may);
+  }
+
+  private async mayWorkOnAssessment(caller: Caller, assessmentId: string): Promise<void> {
+    const place = await this.workflow.placeOf(assessmentId);
+    if (place === null) throw ProblemException.notFound('No such assessment.');
+    if (place.revision) return;
+    await this.mayWorkOnApplication(caller, place.applicationId);
+  }
 
   /** Opens a draft, pre-filled from the schedule in force today. */
   @Post('applications/:applicationId/assessments')
@@ -95,6 +127,9 @@ export class StaffAssessmentsController {
     @Body() body: unknown,
   ): Promise<Record<string, unknown>> {
     const input = parse(draftShape, body ?? {});
+    // A revision is refused by the service when no Order is in force, so
+    // asking for one cannot carry a first assessment past the step check.
+    if (input.revision !== true) await this.mayWorkOnApplication(callerOf(request), applicationId);
     return answer(await this.workflow.draft({
       applicationId, officer: callerOf(request),
       ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
@@ -144,6 +179,7 @@ export class StaffAssessmentsController {
       );
     }
     const input = parse(lineShape, body);
+    await this.mayWorkOnAssessment(callerOf(request), assessmentId);
     return answer(await this.workflow.setLine({
       assessmentId, line: line as FeeLine, officer: callerOf(request),
       ...(input.amountCentavos === undefined ? {} : { amountCentavos: input.amountCentavos }),
@@ -158,7 +194,26 @@ export class StaffAssessmentsController {
   async submit(
     @Req() request: AuthenticatedRequest, @Param('assessmentId') assessmentId: string,
   ): Promise<Record<string, unknown>> {
+    await this.mayWorkOnAssessment(callerOf(request), assessmentId);
     return answer(await this.workflow.submit({ assessmentId, officer: callerOf(request) }));
+  }
+
+  /**
+   * Withdraws an open assessment (Draft, Submitted or Approved, not yet
+   * issued) with a stated reason, so a corrected one can be drafted. It stays
+   * on record as Withdrawn. See `AssessmentWorkflowService.withdraw`.
+   */
+  @Post('assessments/:assessmentId/withdraw')
+  @HttpCode(HttpStatus.OK)
+  @RequireScopes('staff:assess')
+  async withdraw(
+    @Req() request: AuthenticatedRequest,
+    @Param('assessmentId') assessmentId: string,
+    @Body() body: unknown,
+  ): Promise<Record<string, unknown>> {
+    const input = parse(withdrawShape, body ?? {});
+    await this.mayWorkOnAssessment(callerOf(request), assessmentId);
+    return answer(await this.workflow.withdraw({ assessmentId, officer: callerOf(request), reason: input.reason }));
   }
 
   /**
@@ -201,6 +256,7 @@ export class StaffAssessmentsController {
   async approve(
     @Req() request: AuthenticatedRequest, @Param('assessmentId') assessmentId: string,
   ): Promise<Record<string, unknown>> {
+    await this.mayWorkOnAssessment(callerOf(request), assessmentId);
     return answer(await this.workflow.approve({ assessmentId, officer: callerOf(request) }));
   }
 }

@@ -150,7 +150,8 @@ export class GcashService {
       lifecycle_status: string; order_id: string | null; total_centavos: string | null; paid: boolean;
     }>(
       `select a.lifecycle_status, o.id as order_id, o.total_centavos,
-              exists (select 1 from payments p where p.application_id = a.id and p.verified_at is not null) as paid
+              -- Paid, not "ever verified": a Reversed or Refunded payment leaves the fee owed (075).
+              exists (select 1 from payments p where p.application_id = a.id and p.status = 'Paid') as paid
          from applications a
          left join orders_of_payment o on o.application_id = a.id and o.superseded_at is null
         where a.id = $1`,

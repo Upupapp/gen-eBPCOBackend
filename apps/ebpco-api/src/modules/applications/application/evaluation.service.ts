@@ -10,6 +10,7 @@ import { ZONING_CLEARANCE } from '../domain/teams';
 import { visibleStatusesFor } from '../domain/visibility';
 import { LifecycleStatus } from '../domain/lifecycle';
 import { ASSIGNMENTS_COLUMN, Assignments, Responsibility, responsibilityFor, rosterOf } from './responsibility';
+import { StaffNotificationService } from '../../notifications/application/staff-notification.service';
 
 /**
  * An officer's decision on one stage of an evaluation.
@@ -82,19 +83,25 @@ export interface EvaluationQueueRow {
   readonly responsibility: Responsibility;
 }
 
-/** Same shape as the applications queue's, deliberately: one cursor to learn. */
-function encodeQueueCursor(updatedAt: Date, id: string): string {
-  return Buffer.from(`${updatedAt.toISOString()}|${id}`, 'utf8').toString('base64url');
+/**
+ * Same shape as the applications queue's, deliberately: one cursor to learn.
+ * The timestamp travels as text with all six fractional digits PostgreSQL
+ * keeps (see staff-queue.service.ts): a JS Date rounds it to the millisecond
+ * and the next page skipped rows sharing that millisecond.
+ */
+function encodeQueueCursor(updatedAt: string, id: string): string {
+  return Buffer.from(`${updatedAt}|${id}`, 'utf8').toString('base64url');
 }
 
-function decodeQueueCursor(cursor: string): { updatedAt: Date; id: string } | null {
+const CURSOR_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+
+function decodeQueueCursor(cursor: string): { updatedAt: string; id: string } | null {
   try {
     const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
     if (at === undefined || id === undefined) return null;
-    const updatedAt = new Date(at);
-    if (Number.isNaN(updatedAt.getTime())) return null;
+    if (!CURSOR_AT.test(at) || Number.isNaN(new Date(at).getTime())) return null;
     if (!/^[0-9a-fA-F-]{36}$/.test(id)) return null;
-    return { updatedAt, id };
+    return { updatedAt: at, id };
   } catch {
     return null;
   }
@@ -103,12 +110,17 @@ function decodeQueueCursor(cursor: string): { updatedAt: Date; id: string } | nu
 export class EvaluationService {
   private readonly audit: AuditService;
 
+  private readonly staffNotices: StaffNotificationService;
+
   constructor(
     private readonly db: SqlClient,
     private readonly clock: () => Date = () => new Date(),
     audit?: AuditService,
+    /** The module's own (with its "nobody to tell" logger); one is built here when absent, as LifecycleService does. */
+    staffNotices?: StaffNotificationService,
   ) {
     this.audit = audit ?? new AuditService(db, clock);
+    this.staffNotices = staffNotices ?? new StaffNotificationService(db);
   }
 
   /**
@@ -221,12 +233,12 @@ export class EvaluationService {
     if (filters.cursor !== undefined) {
       const decoded = decodeQueueCursor(filters.cursor);
       if (decoded === null) return { rows: [], nextCursor: null };
-      where.push(`(a.updated_at, a.id) < (${bind(decoded.updatedAt)}, ${bind(decoded.id)})`);
+      where.push(`(a.updated_at, a.id) < (${bind(decoded.updatedAt)}::timestamptz, ${bind(decoded.id)})`);
     }
 
     const result = await this.db.query<{
       id: string; reference_number: string; permit_type: string; lifecycle_status: string;
-      submitted_at: Date | null; updated_at: Date; applicant_name: string; applicant_has_photo: boolean;
+      submitted_at: Date | null; updated_at: Date; cursor_at: string; applicant_name: string; applicant_has_photo: boolean;
       business_id: string | null; business_name: string | null;
       required_documents: { code: string; required: boolean }[] | null;
       attached_documents: number;
@@ -234,6 +246,7 @@ export class EvaluationService {
     }>(
       `select a.id, a.reference_number, a.permit_type, a.lifecycle_status,
               a.submitted_at, a.updated_at,
+              to_char(a.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
               ap.first_name || ' ' || ap.last_name as applicant_name,
               (acc.photo_key is not null) as applicant_has_photo,
               a.business_id, b.name as business_name,
@@ -291,7 +304,7 @@ export class EvaluationService {
     return {
       rows,
       nextCursor: result.rows.length > limit && last !== undefined
-        ? encodeQueueCursor(last.updated_at, last.id)
+        ? encodeQueueCursor(last.cursor_at, last.id)
         : null,
     };
   }
@@ -493,6 +506,12 @@ export class EvaluationService {
             ],
           );
         }
+
+        // And the officers whose turn it now is: the next stage's team, or the
+        // assessors once every stage has passed. Passing a stage is not a
+        // status change, so no transition announces it. In this transaction,
+        // for the reason the applicant's notice above is.
+        await this.staffNotices.announceStagePassed({ tx, applicationId, actingAccountId: evaluator.accountId });
       }
 
       decided.set(stage, result);

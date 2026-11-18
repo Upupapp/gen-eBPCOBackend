@@ -174,6 +174,18 @@ async function seed(db: SqlClient): Promise<Seeded> {
        select $1, t.permit_type, $1 from permit_types t where t.retired_at is null`,
       [id],
     );
+    // The stages an evaluator decides (migration 057), all five, as a fully
+    // assigned officer has. Without them an evaluator belongs to no team, and
+    // every evaluation sample recorded the step guard's "view only" refusal
+    // instead of a decision (or, for the out-of-order sample, a refusal for a
+    // stage not assigned rather than the ordering rule it is there to show).
+    if (role === 'evaluator') {
+      await db.query(
+        `insert into staff_evaluation_stages (account_id, stage, granted_by)
+         select $1, stage, $1 from unnest(array['Initial','Zoning','Fire Safety','OBO','Final Approval']) as stage`,
+        [id],
+      );
+    }
   }
 
   const applicant = randomUUID();
@@ -364,22 +376,47 @@ async function seed(db: SqlClient): Promise<Seeded> {
     reference: 'BP-2026-000045', target: 'Approved', submittedAt: '2026-07-15T01:00:00Z',
   });
 
-  // A payment awaiting verification, submitted by the APPLICANT so the cashier
-  // may verify it — an officer cannot verify what they themselves recorded.
-  const pendingOrder = randomUUID();
+  // Its fee, Paid: a permit is generated only for a fee that is Paid
+  // (18 Nov 2026), as it is in life for every application that got this far.
+  const approvedOrder = randomUUID();
   await db.query(
     `insert into orders_of_payment (id, application_id, number, filing_centavos, processing_centavos,
                                     architectural_centavos, structural_centavos, electrical_centavos,
                                     others_centavos, total_centavos, fee_schedule_version, assessed_by)
      values ($1,$2,'OP-2026-000019',50000,120000,0,512000,0,0,682000,'2026.1',$3)`,
-    [pendingOrder, approved, assessor],
+    [approvedOrder, approved, assessor],
+  );
+  await db.query(
+    `insert into payments (id, order_of_payment_id, application_id, reference_number, amount_centavos,
+                           method, status, submitted_at, submitted_by, verified_at, verified_by,
+                           official_receipt_number)
+     values ($1,$2,$3,'BT-7741208',682000,'Bank Transfer','Paid','2026-07-16T02:00:00Z',$4,
+             '2026-07-16T06:00:00Z',$5,'OR-2026-114770')`,
+    [randomUUID(), approvedOrder, approved, applicantAccount, cashier],
+  );
+
+  // A payment awaiting verification, submitted by the APPLICANT so the cashier
+  // may verify it — an officer cannot verify what they themselves recorded. On
+  // an application at the Cashier's step: since 18 Nov 2026 a cashier verifies
+  // only there (the team/step rule), not on one already Approved.
+  const paying = await file(db, {
+    applicant, business, charter, applicantAccount,
+    reference: 'BP-2026-000046', target: 'Payment Submitted', submittedAt: '2026-07-16T01:00:00Z',
+  });
+  const pendingOrder = randomUUID();
+  await db.query(
+    `insert into orders_of_payment (id, application_id, number, filing_centavos, processing_centavos,
+                                    architectural_centavos, structural_centavos, electrical_centavos,
+                                    others_centavos, total_centavos, fee_schedule_version, assessed_by)
+     values ($1,$2,'OP-2026-000020',50000,120000,0,512000,0,0,682000,'2026.1',$3)`,
+    [pendingOrder, paying, assessor],
   );
   const payment = randomUUID();
   await db.query(
     `insert into payments (id, order_of_payment_id, application_id, reference_number, amount_centavos,
                            method, status, submitted_at, submitted_by)
      values ($1,$2,$3,'BT-7741209',682000,'Bank Transfer','Pending Verification','2026-07-18T02:00:00Z',$4)`,
-    [payment, pendingOrder, approved, applicantAccount],
+    [payment, pendingOrder, paying, applicantAccount],
   );
 
   return {
@@ -495,7 +532,8 @@ async function main(): Promise<void> {
   await record('limits', 'GET', '/limits', '');
 
   const citizenEmail = 'juan.delacruz@example.ph';
-  const citizenPassword = 'a-long-enough-passphrase-for-a-citizen';
+  // One the password policy accepts: it asks for an uppercase letter and a number.
+  const citizenPassword = 'A-long-enough-passphrase-for-a-citizen-2026';
   await record('auth.register', 'POST', '/auth/register', '', {
     firstName: 'Juan', lastName: 'Dela Cruz', email: citizenEmail,
     mobileNumber: '09171234567', password: citizenPassword,
@@ -507,7 +545,14 @@ async function main(): Promise<void> {
   // redacted placeholder the sample will carry.
   const issued = (samples['auth.token'] as { body?: { refreshToken?: string } } | undefined)?.body;
   if (issued?.refreshToken === undefined) {
-    throw new Error('sign-in did not return a refresh token; the auth samples would be a lie');
+    // Says why, so the next person does not have to instrument the script to
+    // find out (a password policy change broke it silently on 18 Nov 2026).
+    const answered = (name: string): string => {
+      const sample = samples[name] as { status?: number; body?: unknown } | undefined;
+      return `${name} ${sample?.status ?? '?'}: ${JSON.stringify(sample?.body ?? null).slice(0, 400)}`;
+    };
+    throw new Error('sign-in did not return a refresh token; the auth samples would be a lie '
+      + `(${answered('auth.register')}; ${answered('auth.token')})`);
   }
   await record('auth.token.refresh', 'POST', '/auth/token/refresh', '', {
     refreshToken: issued.refreshToken,
@@ -529,12 +574,15 @@ async function main(): Promise<void> {
   // NAME change rather than a number, so the sample shows the ordinary case --
   // and `mobileVerificationCleared: false`, which is the field a client must
   // read before deciding whether to re-prompt for verification.
+  // The address only. A self-service NAME change reopens the account's ID
+  // verification (citizen verification, 18 Nov 2026), and the filing samples
+  // below need a verified account.
   await record('me.rectify', 'PATCH', '/me', applicantToken, {
-    firstName: 'Maria Cristina',
     // A real address, because a sample of all-nulls shows a client nothing
     // about the shape it has to render. Both citizen lanes are building this
     // screen from these bytes.
-    street: '12 Rizal Street', barangay: 'Poblacion Uno',
+    // One of Castilla's own barangays, which is all the field accepts.
+    street: '12 Rizal Street', barangay: 'Poblacion',
     city: 'Castilla', province: 'Sorsogon', postalCode: '4718',
   });
   await record('staff.applications.list', 'GET', '/staff/applications?limit=3', officialToken);
@@ -592,7 +640,9 @@ async function main(): Promise<void> {
     { officialReceiptNumber: 'OR-2026-114773', amountCentavos: 682_000 }, randomUUID());
   await record('staff.payments.verify', 'POST',
     `/staff/payments/${seeded.payment}/verify`, cashierToken,
-    { officialReceiptNumber: 'OR-2026-114772' }, randomUUID());
+    // A number no other payment carries: OR-2026-114772 is the completed
+    // application's, and a receipt number is used once.
+    { officialReceiptNumber: 'OR-2026-114774' }, randomUUID());
   await record('staff.permit.create', 'POST',
     `/staff/applications/${seeded.approved}/permit`, officialToken,
     {

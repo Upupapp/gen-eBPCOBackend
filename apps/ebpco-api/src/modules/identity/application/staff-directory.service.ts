@@ -493,11 +493,21 @@ export class StaffDirectoryService {
       return { ok: false, reason: 'not-found', detail: 'No such session for that account.' };
     }
 
+    const now = this.clock();
     await this.db.transaction(async (tx) => {
+      // The refresh tokens first, as signing out does (revokeFamily). The
+      // revoked_sessions row alone only stops ACCESS tokens, and only until its
+      // expiry; the refresh token kept rotating, each rotation good for another
+      // thirty days, so a revoked laptop was back in once the row was purged.
+      await tx.query(
+        `update refresh_tokens set revoked_at = $1
+          where family_id = $2 and account_id = $3 and revoked_at is null`,
+        [now, options.sessionId, options.id],
+      );
       await tx.query(
         `insert into revoked_sessions (family_id, revoked_at, expires_at)
          values ($1, $2, $3) on conflict (family_id) do nothing`,
-        [options.sessionId, this.clock(), expiresAt],
+        [options.sessionId, now, expiresAt],
       );
       await this.audit.append({
         action: 'staff.session.revoked',

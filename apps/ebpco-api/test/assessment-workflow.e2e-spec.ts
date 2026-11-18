@@ -43,7 +43,9 @@ let reviewer: { id: string; token: string };
 let applicationId: string;
 const logLines: string[] = [];
 
-async function staff(role: StaffRole): Promise<{ id: string; token: string }> {
+async function staff(
+  role: StaffRole, teamRole: 'lead' | 'member' = 'member',
+): Promise<{ id: string; token: string }> {
   const id = randomUUID();
   await db.query(
     `insert into accounts (id, kind, email, email_normalised, password_hash)
@@ -53,7 +55,16 @@ async function staff(role: StaffRole): Promise<{ id: string; token: string }> {
   await db.query('insert into account_roles (account_id, role) values ($1,$2)', [id, role]);
   // The access row migration 032 gives every real officer. Without it the step
   // guard (2026-09-29) reads the officer as view-only, holding no work.
-  await db.query("insert into staff_access (account_id, level, assigned_by) values ($1,'view-edit',$1)", [id]);
+  await db.query(
+    "insert into staff_access (account_id, level, assigned_by, team_role) values ($1,'view-edit',$1,$2)",
+    [id, teamRole],
+  );
+  // Every permit type, as a real officer's assignment gives them: the
+  // permit-type allow-list fails CLOSED, and opening an application by id
+  // (which the Order of Payment route does) applies it too.
+  await db.query(
+    `insert into staff_permit_access (account_id, permit_type, granted_by)
+     select $1, permit_type, $1 from permit_types`, [id]);
   const issued = await tokens.issueAccessToken({
     sub: id, sid: randomUUID(), kind: 'staff',
     scopes: [...scopesFor({ kind: 'staff', roles: [role] })],
@@ -80,7 +91,11 @@ beforeEach(async () => {
   tokens = app.get(TokenService);
 
   preparer = await staff('assessor');
-  reviewer = await staff('assessor');
+  // The Assessment team's LEAD. Drafting takes the application for the
+  // preparer (the team/step rule of 2026-09-29, which assessment acts follow
+  // since 18 Nov 2026), so the second signature is the lead's: another plain
+  // member is refused as "assigned to someone else".
+  reviewer = await staff('assessor', 'lead');
 
   const account = randomUUID();
   const applicant = randomUUID();
@@ -728,5 +743,145 @@ describe('undoing a payment, three ways that mean different things', () => {
     });
 
     expect(response.statusCode).toBe(409);
+  });
+});
+
+describe('cashier and assessment acts follow the team/step rule (findings of 18 Nov 2026)', () => {
+  /** An Order in force, and a payment against it waiting for the cashier. */
+  const awaitingCashier = async (): Promise<string> => {
+    const id = (await draft()).json<{ id: string }>().id;
+    await send('POST', `/staff/assessments/${id}/submit`, preparer.token);
+    await send('POST', `/staff/assessments/${id}/approve`, reviewer.token);
+    const orderId = (await send(
+      'POST', `/staff/applications/${applicationId}/order-of-payment`, preparer.token, {},
+    )).json<{ orderId: string }>().orderId;
+    const payment = randomUUID();
+    await db.query(
+      `insert into payments (id, order_of_payment_id, application_id, reference_number,
+                             amount_centavos, method, status, submitted_by)
+       select $1::uuid, $2::uuid, a.id, 'BDO-0001', 682000, 'Bank Transfer', 'Pending Verification', ap.account_id
+         from applications a join applicants ap on ap.id = a.applicant_id where a.id = $3`,
+      [payment, orderId, applicationId],
+    );
+    await db.query(`update applications set lifecycle_status = 'Payment Submitted' where id = $1`, [applicationId]);
+    return payment;
+  };
+
+  it('leaves the second signature on a member\'s assessment to the team lead, not another member', async () => {
+    const otherMember = await staff('assessor');
+    const id = (await draft()).json<{ id: string }>().id;
+    await send('POST', `/staff/assessments/${id}/submit`, preparer.token);
+
+    const refused = await send('POST', `/staff/assessments/${id}/approve`, otherMember.token);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json<{ reason: string }>().reason).toBe('assigned-to-other');
+
+    expect((await send('POST', `/staff/assessments/${id}/approve`, reviewer.token)).statusCode).toBe(200);
+  });
+
+  it('refuses a first assessment while the application is at another team\'s step', async () => {
+    await db.query(`delete from evaluations where application_id = $1 and stage = 'Final Approval'`, [applicationId]);
+
+    const response = await draft();
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json<{ reason: string }>().reason).toBe('not-your-stage');
+  });
+
+  it('withdraws a submitted assessment, with a reason, so a corrected one can be drafted', async () => {
+    const id = (await draft()).json<{ id: string }>().id;
+    await send('POST', `/staff/assessments/${id}/submit`, preparer.token);
+
+    expect((await send('POST', `/staff/assessments/${id}/withdraw`, preparer.token, { reason: 'short' })).statusCode)
+      .toBe(400);
+    const withdrawn = await send('POST', `/staff/assessments/${id}/withdraw`, preparer.token, {
+      reason: 'The structural fee was keyed for the wrong floor area.',
+    });
+
+    expect(withdrawn.statusCode).toBe(200);
+    expect(withdrawn.json<{ status: string }>().status).toBe('Withdrawn');
+    expect((await draft()).statusCode).toBe(201);
+  });
+
+  it('lets only the cashier who took the application, or the lead, verify or reject its payment', async () => {
+    const paymentId = await awaitingCashier();
+    const taker = await staff('cashier');
+    const otherMember = await staff('cashier');
+    const lead = await staff('cashier', 'lead');
+    await db.query(
+      `insert into application_assignments (application_id, team, assigned_to, assigned_by)
+       values ($1, 'cashier', $2, $2)`,
+      [applicationId, taker.id],
+    );
+
+    const verify = await send('POST', `/staff/payments/${paymentId}/verify`, otherMember.token,
+      { officialReceiptNumber: 'OR-2026-000501' });
+    const reject = await send('POST', `/staff/payments/${paymentId}/reject`, otherMember.token,
+      { reason: 'The reference number matches no deposit.' });
+    expect(verify.statusCode).toBe(403);
+    expect(verify.json<{ reason: string }>().reason).toBe('assigned-to-other');
+    expect(reject.statusCode).toBe(403);
+
+    const byLead = await send('POST', `/staff/payments/${paymentId}/verify`, lead.token,
+      { officialReceiptNumber: 'OR-2026-000501' });
+    expect(byLead.statusCode).toBe(200);
+  });
+
+  it('answers 409, not 404 or 500, when rejecting a payment already decided', async () => {
+    const paymentId = await awaitingCashier();
+    const cashier = await staff('cashier');
+    expect((await send('POST', `/staff/payments/${paymentId}/reject`, cashier.token,
+      { reason: 'The slip is unreadable; upload a clearer photo.' })).statusCode).toBe(200);
+
+    const again = await send('POST', `/staff/payments/${paymentId}/reject`, cashier.token,
+      { reason: 'Rejecting the same payment a second time.' });
+
+    expect(again.statusCode).toBe(409);
+  });
+});
+
+describe('the payments queue', () => {
+  it('lists payments waiting for verification first, oldest first, then the rest newest first', async () => {
+    const cashier = await staff('cashier');
+    const id = (await draft()).json<{ id: string }>().id;
+    await send('POST', `/staff/assessments/${id}/submit`, preparer.token);
+    await send('POST', `/staff/assessments/${id}/approve`, reviewer.token);
+    const orderId = (await send(
+      'POST', `/staff/applications/${applicationId}/order-of-payment`, preparer.token, {},
+    )).json<{ orderId: string }>().orderId;
+    // More rejected attempts than one page holds, all recorded long ago: the
+    // portal asks for one page of 100 and pages no further.
+    await db.query(
+      `insert into payments (order_of_payment_id, application_id, reference_number, amount_centavos,
+                             method, status, submitted_by, submitted_at)
+       select $1::uuid, a.id, 'OLD-' || n, 682000, 'Bank Transfer', 'Not Yet Available', ap.account_id,
+              timestamptz '2026-01-01' + n * interval '1 hour'
+         from applications a join applicants ap on ap.id = a.applicant_id,
+              generate_series(1, 120) as n
+        where a.id = $2`,
+      [orderId, applicationId],
+    );
+    for (const [reference, status, at] of [
+      ['WAITING-LATER', 'Pending Verification', '2026-08-03'],
+      ['NEWEST', 'Not Yet Available', '2026-09-01'],
+      ['WAITING-EARLIER', 'Pending Verification', '2026-08-01'],
+    ] as const) {
+      await db.query(
+        `insert into payments (order_of_payment_id, application_id, reference_number, amount_centavos,
+                               method, status, submitted_by, submitted_at)
+         select $1::uuid, a.id, $3::text, 682000, 'Bank Transfer', $4::text, ap.account_id, $5::timestamptz
+           from applications a join applicants ap on ap.id = a.applicant_id where a.id = $2`,
+        [orderId, applicationId, reference, status, at],
+      );
+    }
+
+    const all = (await send('GET', '/staff/payments?limit=100', cashier.token))
+      .json<{ items: { referenceNumber: string }[] }>().items.map((item) => item.referenceNumber);
+    const waiting = (await send('GET', '/staff/payments?status=Pending%20Verification', cashier.token))
+      .json<{ items: { referenceNumber: string }[] }>().items.map((item) => item.referenceNumber);
+
+    expect(all).toHaveLength(100);
+    expect(all.slice(0, 4)).toEqual(['WAITING-EARLIER', 'WAITING-LATER', 'NEWEST', 'OLD-120']);
+    expect(waiting).toEqual(['WAITING-EARLIER', 'WAITING-LATER']);
   });
 });

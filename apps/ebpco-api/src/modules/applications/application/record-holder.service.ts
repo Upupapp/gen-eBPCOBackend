@@ -579,9 +579,18 @@ export class RecordHolderService {
     if (view.record.linkedToSomeoneElse) {
       return { ok: false, reason: 'in-use', detail: 'That permit is linked to another citizen. Unlink it there first if that link was wrong.' };
     }
+    // The permit's business goes with it while the holder still has it. An
+    // imported permit is tied to the holder's imported business, and a permit
+    // moved without it named a business the citizen does not own: every
+    // renewal was then refused (permit-business-mismatch / business-not-yours).
+    // link() moves a business only while the holder still owns it, so naming
+    // one already linked elsewhere changes nothing.
+    const permitBusiness = await this.db.query<{ business_id: string | null }>(
+      'select business_id from applications where id = $1', [view.record.id]);
+    const businessId = permitBusiness.rows[0]?.business_id ?? null;
     const linked = await this.link({
       officer: options.officer, holderId: view.record.holder.id, applicantId: view.citizen.applicantId,
-      applicationIds: [view.record.id], businessIds: [],
+      applicationIds: [view.record.id], businessIds: businessId === null ? [] : [businessId],
     });
     if (!linked.ok && linked.reason !== 'nothing-to-link') return linked;
     await this.db.query(

@@ -1,5 +1,6 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
+import { announceVerificationRequest } from './citizen-verification.service';
 
 /**
  * The RA 10173 §16(d) right to have inaccurate personal data corrected.
@@ -24,8 +25,22 @@ import { AuditService } from '../../compliance/application/audit.service';
  * correcting it is an administrator's job, not self-service.
  */
 export type RectificationResult =
-  | { readonly ok: true; readonly mobileVerificationCleared: boolean }
+  | {
+    readonly ok: true; readonly mobileVerificationCleared: boolean;
+    /**
+     * What a self-service NAME change did to a verified account (migration
+     * 067): 'pending' when an ID is on file for an officer to compare again,
+     * 'unsubmitted' when there is none (an account verified at the counter or
+     * before verification began), null when the verification was untouched.
+     */
+    readonly verificationReopened: 'pending' | 'unsubmitted' | null;
+  }
   | { readonly ok: false; readonly reason: 'no-profile'; readonly detail: string };
+
+/** Case, spacing and a trailing blank are not a different name. */
+function nameKey(value: string | null | undefined): string {
+  return (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
 
 export class RectificationService {
   private readonly audit: AuditService;
@@ -40,6 +55,13 @@ export class RectificationService {
 
   async rectify(options: {
     accountId: string;
+    /**
+     * True when an officer makes the correction from the Citizens screen
+     * (with a stated reason, audited under their name). The officer is the
+     * check, so a verified account stays verified -- that is how a typo in a
+     * verified name is fixed. Self-service (PATCH /me) leaves it false.
+     */
+    byStaff?: boolean | undefined;
     // `| undefined` explicitly, not just optional: `exactOptionalPropertyTypes`
     // is on, and the caller spreads a parsed body whose absent fields are
     // present-and-undefined. Declaring what actually arrives beats making the
@@ -66,9 +88,11 @@ export class RectificationService {
 
     return this.db.transaction(async (tx) => {
       const existing = await tx.query<{
-        first_name: string; last_name: string; mobile_number: string | null;
+        first_name: string; middle_name: string | null; last_name: string; mobile_number: string | null;
+        verification_status: string; has_id: boolean;
       }>(
-        `select ap.first_name, ap.last_name, acc.mobile_number
+        `select ap.first_name, ap.middle_name, ap.last_name, acc.mobile_number,
+                ap.verification_status, (ap.id_front_key is not null) as has_id
            from applicants ap
            join accounts acc on acc.id = ap.account_id
           where ap.account_id = $1
@@ -118,6 +142,57 @@ export class RectificationService {
             where account_id = $${columns.length + 2}`,
           [...columns.map(([, value]) => value), now, accountId],
         );
+      }
+
+      // ── A new name on a verified account is checked again ────────────────
+      //
+      // Verification (migration 067) is an officer comparing a government ID
+      // with THIS name, and filing is gated on it. A citizen verified as one
+      // person who renames the account to another would otherwise keep filing
+      // as verified under a name no officer ever checked -- the same reason
+      // changing the number un-verifies the number below. Self-service only:
+      // an officer correcting a typo from the Citizens screen is the check.
+      const nameChanged = (['firstName', 'middleName', 'lastName'] as const).some((key) => {
+        if (!has(key)) return false;
+        const previous = key === 'firstName' ? before.first_name
+          : key === 'middleName' ? before.middle_name : before.last_name;
+        return nameKey(options[key]) !== nameKey(previous);
+      });
+      let verificationReopened: 'pending' | 'unsubmitted' | null = null;
+      if (options.byStaff !== true && nameChanged && before.verification_status === 'verified') {
+        verificationReopened = before.has_id ? 'pending' : 'unsubmitted';
+        await tx.query(
+          `update applicants
+              set verification_status = $2::text,
+                  verification_submitted_at = case when $2::text = 'pending' then $3::timestamptz end,
+                  verification_decided_at = null, verification_decided_by = null, verification_note = null
+            where account_id = $1`,
+          [accountId, verificationReopened, now],
+        );
+        await this.audit.append({
+          action: 'account.verification-reopened',
+          subjectType: 'account',
+          subjectId: accountId,
+          outcome: 'allowed',
+          actorAccountId: accountId,
+          actorRole: 'applicant',
+          // No names: the same rule as profile.rectified below.
+          afterState: { reason: 'name-changed', status: verificationReopened },
+        }, tx);
+        await tx.query(
+          `insert into notifications (account_id, type, title, body) values ($1, 'account-update', $2, $3)`,
+          [accountId, 'Your account needs to be verified again',
+            verificationReopened === 'pending'
+              ? 'You changed your name, so the Municipality will compare it with your ID again. '
+                + 'You can submit applications once it is verified.'
+              : 'You changed your name. Upload a valid government ID under Profile > Account verification '
+                + 'so the Municipality can verify it; you can submit applications once it is verified.'],
+        );
+        if (verificationReopened === 'pending') {
+          const newName = `${(options.firstName ?? before.first_name).trim()} `
+            + `${(options.lastName ?? before.last_name).trim()}`;
+          await announceVerificationRequest(tx, newName.trim() || 'A citizen', 'name-changed');
+        }
       }
 
       // ── Changing the number un-verifies it ────────────────────────────────
@@ -170,7 +245,7 @@ export class RectificationService {
         actorAccountId: accountId,
       }, tx);
 
-      return { ok: true as const, mobileVerificationCleared: changingNumber };
+      return { ok: true as const, mobileVerificationCleared: changingNumber, verificationReopened };
     });
   }
 }

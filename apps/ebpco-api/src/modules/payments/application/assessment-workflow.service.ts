@@ -396,6 +396,92 @@ export class AssessmentWorkflowService {
     });
   }
 
+  /**
+   * Withdraws an open assessment: a Draft, a Submitted one awaiting review, or
+   * an Approved one not yet issued (finding of 18 Nov 2026).
+   *
+   * Nothing could do this before, although `draft()` has always told an
+   * officer to "withdraw it before starting another" — so a submitted
+   * assessment with a wrong figure could only go forward: a second officer
+   * approving figures they knew were wrong, the wrong Order reaching the
+   * applicant, and a revision superseding it afterwards.
+   *
+   * A withdrawn assessment stays on record, as it was, with status Withdrawn
+   * (archive only, never delete); it no longer holds the one-open-assessment
+   * slot, so a corrected one can be drafted. The reason goes to the audit
+   * trail with the officer's name. An Issued assessment is not withdrawn: it
+   * is an Order the applicant holds, and a revision corrects it.
+   *
+   * Either officer may withdraw it — the one who prepared it and the reviewer
+   * who found the problem — under the same team/step rule as every other
+   * assessment act, which the route applies.
+   */
+  async withdraw(options: { assessmentId: string; officer: Caller; reason: string }): Promise<WorkflowResult> {
+    const { assessmentId, officer } = options;
+    const reason = options.reason.trim();
+    if (reason.length < 10) {
+      return {
+        ok: false, reason: 'reason-required',
+        detail: 'Withdrawing an assessment requires a stated reason, for the record.',
+      };
+    }
+    if (!/^[0-9a-fA-F-]{36}$/.test(assessmentId)) {
+      return { ok: false, reason: 'not-found', detail: 'No such assessment.' };
+    }
+
+    return this.db.transaction(async (tx) => {
+      const locked = await tx.query<{ status: AssessmentStatus }>(
+        'select status from assessments where id = $1 for update', [assessmentId],
+      );
+      const status = locked.rows[0]?.status;
+      if (status === undefined) return { ok: false, reason: 'not-found', detail: 'No such assessment.' };
+      if (!OPEN.includes(status)) {
+        return {
+          ok: false, reason: 'not-open',
+          detail: status === 'Issued'
+            ? 'This assessment has already been issued as an Order of Payment. Draft a revision to correct it.'
+            : 'This assessment has already been withdrawn.',
+        };
+      }
+
+      await tx.query(
+        `update assessments set status = 'Withdrawn', updated_at = $1 where id = $2`,
+        [this.clock(), assessmentId],
+      );
+      await this.audit.append({
+        action: 'assessment.withdrawn',
+        subjectType: 'order-of-payment',
+        subjectId: assessmentId,
+        outcome: 'allowed',
+        actorAccountId: officer.accountId,
+        actorRole: officer.kind,
+        beforeState: { status },
+        afterState: { status: 'Withdrawn', reason },
+      }, tx);
+
+      return { ok: true, assessment: (await this.load(tx, assessmentId))! };
+    });
+  }
+
+  /**
+   * The application an assessment belongs to, and whether it is a revision —
+   * drafted while an Order of Payment is in force, to correct it. For the
+   * route's team/step check, which a first assessment is subject to and a
+   * revision, a correction made after the step has moved on, is not.
+   */
+  async placeOf(assessmentId: string): Promise<{ applicationId: string; revision: boolean } | null> {
+    if (!/^[0-9a-fA-F-]{36}$/.test(assessmentId)) return null;
+    const found = await this.db.query<{ application_id: string; revision: boolean }>(
+      `select s.application_id,
+              exists (select 1 from orders_of_payment o
+                       where o.application_id = s.application_id and o.superseded_at is null) as revision
+         from assessments s where s.id = $1`,
+      [assessmentId],
+    );
+    const row = found.rows[0];
+    return row === undefined ? null : { applicationId: row.application_id, revision: row.revision };
+  }
+
   /** The approved assessment an Order may be issued from, if there is one. */
   async approvedFor(applicationId: string, tx: SqlClient = this.db): Promise<Assessment | null> {
     const found = await tx.query<{ id: string }>(

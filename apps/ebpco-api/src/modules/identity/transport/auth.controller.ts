@@ -348,14 +348,17 @@ export class AuthController {
   @HttpCode(HttpStatus.ACCEPTED)
   async register(@Body() body: unknown): Promise<void> {
     const input = parse(registration, body);
-    // Spent here, once, right before the account is created — not earlier,
-    // so a confirmed-then-abandoned Step 2 cannot be replayed against a
-    // different registration later than its own window (see
-    // RegistrationVerificationService.consumeConfirmedProof's own doc
-    // comment). `false` for the mobile client (which never calls
-    // register/email/request at all) is exactly today's behaviour: an
-    // unverified email, verified later from Profile.
-    const emailPreVerified = await this.registrationVerification.consumeConfirmedProof(input.email);
+    // The confirmed email proof is spent by register() itself, once, only on
+    // the branch that actually creates the account and only after the
+    // password policy passed (see `spendEmailProof`). Spending it here, first,
+    // let a refused password use it up, so the corrected retry made an
+    // account with an unverified email. Not earlier than that either, so a
+    // confirmed-then-abandoned Step 2 cannot be replayed later than its own
+    // window (RegistrationVerificationService.consumeConfirmedProof). Nothing
+    // to spend for the mobile client (which never calls register/email/
+    // request): an unverified email, verified later from Profile.
+    const spendEmailProof = (): Promise<boolean> =>
+      this.registrationVerification.consumeConfirmedProof(input.email);
 
     // `mobileNumber` is validated above and was, until 2026-08-31, discarded
     // here — the service did not even accept it.
@@ -375,7 +378,7 @@ export class AuthController {
       city: input.city,
       province: input.province,
       postalCode: input.postalCode,
-      emailPreVerified,
+      spendEmailProof,
       registeredAs: input.registeredAs,
     });
 

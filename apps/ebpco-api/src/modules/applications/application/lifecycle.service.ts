@@ -10,7 +10,7 @@ import { loadTransitions } from '../domain/transition-repository';
 import { StaffNotificationService } from '../../notifications/application/staff-notification.service';
 import { evaluationStagesOf, holdsStage, nextStageOf } from '../domain/evaluation-stages';
 import { scopesForPermit, stagesForPermit } from '../domain/issuing-office';
-import { DRAFT_REFERENCE_PREFIX } from '../domain/references';
+import { DRAFT_REFERENCE_PREFIX, manilaReferenceInstant } from '../domain/references';
 
 /**
  * Moves an application, and records everything that follows, atomically.
@@ -130,8 +130,12 @@ const SNAPSHOT_SQL = `
        where o.application_id = a.id and o.superseded_at is null
     ) as order_of_payment_issued,
     exists (select 1 from payments p where p.application_id = a.id) as payment_proof_submitted,
+    -- Paid, not "ever verified" (finding of 18 Nov 2026): a Reversed or
+    -- Refunded payment keeps its verified_at as evidence (migration 020), and
+    -- counting it let an application whose money never arrived be approved
+    -- and its permit generated.
     exists (
-      select 1 from payments p where p.application_id = a.id and p.verified_at is not null
+      select 1 from payments p where p.application_id = a.id and p.status = 'Paid'
     ) as payment_verified,
     exists (select 1 from generated_permits g where g.application_id = a.id) as permit_generated,
     exists (
@@ -362,7 +366,7 @@ export class LifecycleService {
                 submitted_at = case when submitted_at is null then $6 else submitted_at end,
                 reference_number = case
                   when $1 = 'Submitted' and reference_number like '${DRAFT_REFERENCE_PREFIX}%'
-                    then next_application_reference($6)
+                    then next_application_reference(${manilaReferenceInstant('$6')})
                   else reference_number end
           where id = $4 and version = $5`,
         [to, caller.accountId, decision.outcome.pledgeSuspended, applicationId, snapshot.version, this.clock()],

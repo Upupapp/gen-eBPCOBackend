@@ -475,6 +475,15 @@ export class StaffActionsController {
     const idempotencyKey = parse(z.string().uuid('an Idempotency-Key must be a UUID'), key ?? null);
 
     const cashier = callerOf(request);
+    // The team/step rule every other stage action follows (finding of 18 Nov
+    // 2026). An application awaiting payment is at the applicant's step, which
+    // no team owns, so any cashier may receipt it; once it is at the Cashier
+    // team's step and taken, only its cashier or the team lead may. A replay
+    // of a receipt already recorded passed this check the first time, and is
+    // answered as it was then even though the application has moved on.
+    if (!(await this.payments.isOnsiteReplay(cashier.accountId, idempotencyKey))) {
+      await this.mayWork(cashier, applicationId, 'act');
+    }
     const result = await this.payments.recordOnsite({
       applicationId,
       cashier,

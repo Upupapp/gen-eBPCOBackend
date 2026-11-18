@@ -113,6 +113,7 @@
     "POST /staff/applications/archive",
     "POST /staff/assessments/:assessmentId/approve",
     "POST /staff/assessments/:assessmentId/submit",
+    "POST /staff/assessments/:assessmentId/withdraw",
     "POST /staff/config/fee-schedules",
     "POST /staff/imports",
     "POST /staff/imports/:importId/finish",

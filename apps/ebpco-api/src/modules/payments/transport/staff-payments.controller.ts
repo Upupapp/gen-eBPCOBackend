@@ -11,7 +11,9 @@ import { Caller } from '../../applications/domain/application';
 import { PaymentService } from '../application/payment.service';
 import { officialReceiptProblem } from '../domain/official-receipt';
 import { LifecycleService } from '../../applications/application/lifecycle.service';
+import { StepGuard } from '../../applications/application/step-guard';
 import { StructuredLogger } from '../../../common/logging/logger';
+import { refuseStep } from './step-refusal';
 
 /**
  * The cashier's queue, and the two decisions made from it.
@@ -84,7 +86,27 @@ export class StaffPaymentsController {
     // import would be circular. See lifecycle.module.ts's own doc comment.
     private readonly lifecycle: LifecycleService,
     private readonly logger: StructuredLogger,
+    private readonly steps: StepGuard,
   ) {}
+
+  /**
+   * Whether the application this payment belongs to is at the Cashier team's
+   * step, and this officer's within it (the owner's rule of 2026-09-29, which
+   * every other stage action already follows): once a cashier has taken an
+   * application, another member may not verify or reject its payment, though
+   * the team lead may. A super admin stands above the teams.
+   *
+   * Verifying and rejecting only. Voiding, reversing, refunding and correcting
+   * a receipt are corrections made after the application has moved on to
+   * another team's step, the way a Records Officer corrects a record, and stay
+   * with `staff:verify-payment` alone.
+   */
+  private async mayDecide(caller: Caller, paymentId: string): Promise<void> {
+    const applicationId = await this.payments.applicationOf(paymentId);
+    if (applicationId === null) throw ProblemException.notFound('no such payment');
+    const may = await this.steps.check(caller, applicationId, 'act');
+    if (!may.ok) refuseStep(may);
+  }
 
   /**
    * The payments queue, optionally narrowed to one status.
@@ -95,6 +117,15 @@ export class StaffPaymentsController {
    * at all — a default that silently filtered to that one status made such a
    * payment look missing rather than merely elsewhere. Pass `status` to get
    * the cashier's narrower worklist or an archive view.
+   *
+   * The order (finding of 18 Nov 2026): payments waiting for verification
+   * first, oldest first, because that is the cashier's worklist and the
+   * longest-waiting applicant is served first; then everything else newest
+   * first. It used to be every payment oldest first, so once more than `limit`
+   * payments were on record the default view and the Paid archive showed the
+   * first ones ever recorded and never a new one. The Admin Portal asks for
+   * one page of 100 and does not page further, so the order decides what it
+   * can show at all.
    *
    * Reading it takes `payments:read`, which every staff position holds: all
    * staff see every application and its payments, and only the cashier acts
@@ -127,7 +158,10 @@ export class StaffPaymentsController {
          left join businesses b on b.id = a.business_id
          left join accounts v on v.id = p.verified_by
         where $1::text is null or p.status = $1
-        order by p.submitted_at
+        order by (p.status = 'Pending Verification') desc,
+                 case when p.status = 'Pending Verification' then p.submitted_at end,
+                 p.submitted_at desc,
+                 p.id
         limit $2`,
       [status, limit],
     );
@@ -168,6 +202,7 @@ export class StaffPaymentsController {
   ): Promise<Record<string, unknown>> {
     const input = parse(verifyShape, body);
     const officer = callerOf(request);
+    await this.mayDecide(officer, paymentId);
     const result = await this.payments.verify({
       paymentId, officer, officialReceiptNumber: input.officialReceiptNumber,
     });
@@ -311,8 +346,17 @@ export class StaffPaymentsController {
     // have left their account.
     const input = parse(rejectShape, body);
     const officer = callerOf(request);
+    await this.mayDecide(officer, paymentId);
     const result = await this.payments.reject({ paymentId, officer, reason: input.reason });
-    if (!result.ok) throw ProblemException.notFound(result.detail);
+    if (!result.ok) {
+      if (result.reason === 'not-found') throw ProblemException.notFound(result.detail);
+      // 409, as verify answers the same states: the payment exists and has
+      // already been decided (rejected, verified or undone).
+      throw new ProblemException(
+        ProblemType.conflict, 'The resource is not in a state that permits this',
+        HttpStatus.CONFLICT, result.detail,
+      );
+    }
 
     // Back to awaiting payment, where it stood before this payment was sent,
     // so the applicant's own page, the cashier's queue and the next payment

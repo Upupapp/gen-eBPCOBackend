@@ -296,6 +296,75 @@ describe('refusals', () => {
   });
 });
 
+describe('a refusal met after the application row is written', () => {
+  // The requirement codes can only be checked against the checklist that
+  // fileApplication() snapshots, so the row and its official number already
+  // exist when the check fails. Returned, the refusal committed them: a
+  // numbered Submitted application nobody filed. Thrown, it rolls back.
+  it('leaves no application, number or attachment behind for an unknown requirement code', async () => {
+    const document = await uploadedDocument(MARIA, 'no-such-requirement');
+    const key = randomUUID();
+
+    const result = await submissions.submit({
+      caller: maria, submission: submission({ documentIds: [document] }), idempotencyKey: key,
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'requirement-unknown', detail: expect.stringContaining('no-such-requirement') });
+    expect(await count('select count(*) as n from applications')).toBe(0);
+    expect(await count(`select count(*) as n from document_number_sequences where series = 'APP'`)).toBe(0);
+    expect(await count('select count(*) as n from idempotency_keys')).toBe(0);
+    expect(await count('select count(*) as n from documents where id = $1 and application_id is null', [document]))
+      .toBe(1);
+
+    // And a retry with the same key is refused the same way, not filed twice.
+    const again = await submissions.submit({
+      caller: maria, submission: submission({ documentIds: [document] }), idempotencyKey: key,
+    });
+    expect(again.ok).toBe(false);
+    expect(await count('select count(*) as n from applications')).toBe(0);
+  });
+
+  it('does not save half a draft edit that is then refused', async () => {
+    const created = await submissions.submit({
+      caller: maria, submission: submission({ saveAsDraft: true }), idempotencyKey: randomUUID(),
+    });
+    if (!created.ok) throw new Error('setup: expected the draft to be created');
+    const document = await uploadedDocument(MARIA, 'no-such-requirement');
+
+    const result = await submissions.updateDraft({
+      caller: maria, applicationId: created.applicationId,
+      patch: { location: 'A new address' }, documentIds: [document],
+    });
+
+    expect(result.ok).toBe(false);
+    const row = await db.query<{ location: string }>(
+      'select location from applications where id = $1', [created.applicationId]);
+    expect(row.rows[0]?.location).toBe('12 Rizal Street, Poblacion Uno');
+  });
+});
+
+describe('the year in the reference number is the year in Castilla', () => {
+  it('numbers a filing at 07:30 on 1 January (Manila) in the new year', async () => {
+    // 2026-12-31T23:30Z is 2027-01-01 07:30 in Manila. Migration 064 reads the
+    // year in UTC, which numbered it E-BPCO-2026 and continued last year's series.
+    const newYear = new SubmissionService(db, () => new Date('2026-12-31T23:30:00Z'));
+
+    const result = await newYear.submit({ caller: maria, submission: submission(), idempotencyKey: randomUUID() });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.referenceNumber).toBe('E-BPCO-2027-000001');
+  });
+
+  it('keeps 31 December evening (Manila) in the old year', async () => {
+    const lateEvening = new SubmissionService(db, () => new Date('2026-12-31T15:30:00Z')); // 23:30 Manila
+
+    const result = await lateEvening.submit({ caller: maria, submission: submission(), idempotencyKey: randomUUID() });
+
+    expect(result.ok && result.referenceNumber).toBe('E-BPCO-2026-000001');
+  });
+});
+
 describe('a permit that predates eBPCO', () => {
   // Migration 053's own reason for existing: eBPCO launched into a
   // Municipality with decades of paper permits already outstanding, so
@@ -642,6 +711,38 @@ describe('filing for a walk-in, as a draft', () => {
       'select lifecycle_status, submitted_at, created_by from applications where id = $1', [result.applicationId],
     );
     expect(row.rows[0]).toEqual({ lifecycle_status: 'Draft', submitted_at: null, created_by: caller.accountId });
+  });
+
+  it('leaves no account, applicant or business behind when the filing is refused', async () => {
+    // The account, applicant and new business are written before the renewal
+    // can be judged. A typo in the renewed permit's number used to keep them
+    // all, and the corrected retry then made a SECOND business of that name.
+    const caller = await officer();
+    const walkIn = (renewsPermitNumber: string | null) => submissions.fileOnBehalf({
+      caller,
+      applicant: { firstName: 'Lito', lastName: 'Bautista', email: 'lito@example.ph', mobileNumber: null },
+      business: {
+        name: 'Bautista Bakery', category: 'Retail', street: '3 Main', barangay: 'Poblacion',
+        city: 'Castilla', province: 'Sorsogon', registrationNumber: 'DTI-11', dateRegistered: '2024-01-01',
+      },
+      businessId: null,
+      submission: {
+        permitType: 'Fencing Permit', applicationAction: renewsPermitNumber === null ? 'New' : 'Renewal',
+        location: null, form: {},
+      },
+      renewsPermitNumber,
+      idempotencyKey: randomUUID(),
+    });
+
+    const refused = await walkIn('BP-TYPO-0001');
+
+    expect(refused).toMatchObject({ ok: false, reason: 'permit-not-found' });
+    expect(await count(`select count(*) as n from accounts where email_normalised = 'lito@example.ph'`)).toBe(0);
+    expect(await count(`select count(*) as n from businesses where name = 'Bautista Bakery'`)).toBe(0);
+
+    const filed = await walkIn(null);
+    expect(filed).toMatchObject({ ok: true, returningApplicant: false });
+    expect(await count(`select count(*) as n from businesses where name = 'Bautista Bakery'`)).toBe(1);
   });
 
   it('tolerates a Renewal naming no reference yet, the same relaxation the self-service path gets', async () => {

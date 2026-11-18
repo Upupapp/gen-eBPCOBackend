@@ -60,6 +60,20 @@ export function awaitingYou(
 }
 
 /**
+ * The same notice for an evaluation stage's team (migration 057): it names the
+ * stage, because at Under Evaluation the status alone does not say whose turn
+ * it is -- Zoning, Fire Safety, OBO and Final Approval all wait there.
+ */
+export function awaitingYourStage(
+  reference: string, status: LifecycleStatus, stage: string, applicationId: string,
+): StaffNotice {
+  return {
+    ...awaitingYou(reference, status, applicationId),
+    body: `Application ${reference} is at ${status} and is waiting for your action at the ${stage} stage.`,
+  };
+}
+
+/**
  * An Order of Payment has fallen due with nothing paid against it.
  *
  * Names the Order number rather than the applicant, same as `awaitingYou`: a

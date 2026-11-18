@@ -94,7 +94,11 @@ jest.setTimeout(30_000);
 let preparerToken: string | null = null;
 let approverToken: string | null = null;
 
-async function approvedAssessment(applicationId: string): Promise<void> {
+async function approvedAssessment(applicationId: string, preparerOverride?: string): Promise<void> {
+  // The officer who then issues the Order, when the test has one: drafting
+  // takes the application for its preparer (team/step rule, 18 Nov 2026), so
+  // only they or the lead may issue it afterwards.
+  if (preparerOverride !== undefined) preparerToken = preparerOverride;
   // Minted once PER TEST, not per call. Every call meant two account inserts
   // and two token signings, which pushed these tests past the five-second
   // default — a fixture cost masquerading as a slow endpoint. Caching across
@@ -106,7 +110,9 @@ async function approvedAssessment(applicationId: string): Promise<void> {
   // the assessing function — the same shape as evaluation's self-review rule,
   // where the refusal is between people holding the same role rather than
   // between roles. `staff:approve` is for approving the PERMIT.
-  approverToken ??= await staffToken('assessor');
+  // The team LEAD since 18 Nov 2026: drafting takes the application for the
+  // preparer under the team/step rule, and then only they or the lead act on it.
+  approverToken ??= await staffToken('assessor', 'lead');
   const preparer = preparerToken;
   const approver = approverToken;
   const draft = await post(`/staff/applications/${applicationId}/assessments`, preparer);
@@ -151,10 +157,39 @@ async function file(reference: string, target: LifecycleStatus): Promise<string>
   while (current !== target) {
     const next = EDGES.find(([from]) => from === current)?.[1];
     if (next === undefined) throw new Error(`no route from ${current} to ${target}`);
+    if (next === 'Payment Verified') await paid(id);
     await db.query('update applications set lifecycle_status = $1 where id = $2', [next, id]);
     current = next;
   }
   return id;
+}
+
+/**
+ * The Order of Payment and the Paid payment an application past Payment
+ * Verified has in life: a permit is generated only for a fee that is Paid
+ * (18 Nov 2026). Verified by an officer of its own, never the applicant.
+ */
+async function paid(applicationId: string): Promise<void> {
+  const officer = randomUUID();
+  await db.query(
+    `insert into accounts (id, kind, email, email_normalised, password_hash)
+     values ($1,'staff',$2,$2,'scrypt$1$1$1$a$b')`,
+    [officer, `fixture-cashier-${officer.slice(0, 8)}@lgu.gov.ph`],
+  );
+  const order = randomUUID();
+  await db.query(
+    `insert into orders_of_payment (id, application_id, number, filing_centavos, processing_centavos,
+       architectural_centavos, structural_centavos, electrical_centavos, others_centavos, total_centavos,
+       fee_schedule_version, assessed_by)
+     values ($1,$2,$3,50000,120000,0,512000,0,0,682000,'2026.1',$4)`,
+    [order, applicationId, `OP-T-${order.slice(0, 8)}`, officer],
+  );
+  await db.query(
+    `insert into payments (order_of_payment_id, application_id, reference_number, amount_centavos, method,
+                           status, submitted_by, verified_at, verified_by, official_receipt_number)
+     values ($1,$2,'BT-FIXTURE',682000,'Bank Transfer','Paid',$3,now(),$4,$5)`,
+    [order, applicationId, APPLICANT_ACCOUNT, officer, `OR-${order.slice(0, 8)}`],
+  );
 }
 
 const STAGES = ['Initial', 'Zoning', 'Fire Safety', 'OBO', 'Final Approval'] as const;
@@ -377,7 +412,7 @@ describe('recording an evaluation', () => {
     }
     expect(complete).toBe(true);
 
-    await approvedAssessment(id);
+    await approvedAssessment(id, assessor);
     const order = await post(`/staff/applications/${id}/order-of-payment`, assessor);
 
     // Issuing the Order is what moves it to Assessed now (2026-09-20) — the
@@ -703,6 +738,28 @@ describe('the cashier’s queue', () => {
     expect(await paymentStatus()).toBe('Not Yet Available');
   });
 
+  it('after a reversal the applicant is no longer told the fee is Paid (18 Nov 2026)', async () => {
+    // A reversed payment keeps its verification date as evidence; the
+    // applicant's page read "Paid" from that date, with the money gone.
+    const { paymentId, applicationId } = await paymentAwaitingVerification();
+    const citizen = (await tokens.issueAccessToken({
+      sub: APPLICANT_ACCOUNT, sid: randomUUID(), kind: 'applicant', scopes: [...APPLICANT_SCOPES],
+    })).token;
+    const paymentStatus = async (): Promise<string> =>
+      (await get(`/applications/${applicationId}`, citizen)).json<{ payment: { status: string } }>().payment.status;
+    expect((await post(`/staff/payments/${paymentId}/verify`, await staffToken('cashier'),
+      { officialReceiptNumber: 'OR-2026-000901' })).statusCode).toBe(200);
+    expect(await paymentStatus()).toBe('Paid');
+
+    const reversed = await post(`/staff/payments/${paymentId}/reverse`, await staffToken('cashier'),
+      { reason: 'The transfer was returned unpaid by the bank.' });
+    expect(reversed.statusCode).toBe(200);
+
+    const status = await paymentStatus();
+    expect(status).not.toBe('Paid');
+    expect(status).not.toBe('Pending Verification');
+  });
+
   const lifecycleOf = async (applicationId: string): Promise<string> =>
     (await db.query<{ lifecycle_status: string }>(
       'select lifecycle_status from applications where id = $1', [applicationId],
@@ -773,8 +830,9 @@ describe('cash across a counter', () => {
     for (const stage of STAGES) {
       await post(`/staff/applications/${applicationId}/evaluations`, evaluator, { stage, result: 'Passed' });
     }
-    await approvedAssessment(applicationId);
-    const order = await post(`/staff/applications/${applicationId}/order-of-payment`, await staffToken('assessor'));
+    const assessor = await staffToken('assessor');
+    await approvedAssessment(applicationId, assessor);
+    const order = await post(`/staff/applications/${applicationId}/order-of-payment`, assessor);
     return { applicationId, total: order.json<{ totalCentavos: number }>().totalCentavos };
   }
 
@@ -796,6 +854,27 @@ describe('cash across a counter', () => {
     expect(row.rows[0]!.status).toBe('Paid');
     expect(row.rows[0]!.method).toBe('Onsite');
     expect(row.rows[0]!.official_receipt_number).toBe('OR-2026-114772');
+  });
+
+  it('follows the team/step rule: a cashier may not receipt an application another cashier has taken (18 Nov 2026)', async () => {
+    const { applicationId, total } = await assessed();
+    await db.query(`update applications set lifecycle_status = 'Payment Submitted' where id = $1`, [applicationId]);
+    const taker = randomUUID();
+    await db.query(
+      `insert into accounts (id, kind, email, email_normalised, password_hash)
+       values ($1,'staff','taker@lgu.gov.ph','taker@lgu.gov.ph','scrypt$1$1$1$a$b')`, [taker]);
+    await db.query(
+      `insert into application_assignments (application_id, team, assigned_to, assigned_by)
+       values ($1,'cashier',$2,$2)`, [applicationId, taker]);
+
+    const member = await post(`/staff/applications/${applicationId}/onsite-payment`,
+      await staffToken('cashier'), { officialReceiptNumber: 'OR-2026-114780', amountCentavos: total });
+    expect(member.statusCode).toBe(403);
+    expect(member.json<{ reason: string }>().reason).toBe('assigned-to-other');
+
+    const lead = await post(`/staff/applications/${applicationId}/onsite-payment`,
+      await staffToken('cashier', 'lead'), { officialReceiptNumber: 'OR-2026-114780', amountCentavos: total });
+    expect(lead.statusCode).toBe(201);
   });
 
   it('records the APPLICANT as the one who paid, and the cashier as the one who received it', async () => {
@@ -836,6 +915,11 @@ describe('cash across a counter', () => {
       [cashier],
     );
     await db.query('insert into account_roles (account_id, role) values ($1,$2)', [cashier, 'cashier']);
+    // The access row every real officer has (migration 032): receipting
+    // follows the team/step rule since 18 Nov 2026, which reads an officer
+    // without one as view-only.
+    await db.query(
+      "insert into staff_access (account_id, level, assigned_by) values ($1,'view-edit',$1)", [cashier]);
     const theirApplicant = randomUUID();
     await db.query(
       `insert into applicants (id, account_id, first_name, last_name) values ($1,$2,'Cash','Ier')`,
@@ -856,6 +940,10 @@ describe('cash across a counter', () => {
        values ($1,$2,'OP-OWN',50000,120000,0,512000,0,0,$3,'2026.1',$4)`,
       [randomUUID(), own, total, APPLICANT_ACCOUNT],
     );
+    // Awaiting payment, where a cashier receipts it (the applicant's step).
+    for (const status of ['Received', 'Document Verification', 'Under Evaluation', 'Assessed']) {
+      await db.query('update applications set lifecycle_status = $1 where id = $2', [status, own]);
+    }
     const token = (await tokens.issueAccessToken({
       sub: cashier, sid: randomUUID(), kind: 'staff',
       scopes: [...scopesFor({ kind: 'staff', roles: ['cashier'] })],
@@ -881,7 +969,10 @@ describe('cash across a counter', () => {
   });
 
   it('refuses before an Order of Payment exists, and says so', async () => {
+    // At the applicant's step, which the team/step rule leaves open to any
+    // cashier, so the refusal is about the missing Order.
     const applicationId = await file('BP-NOOP', 'Under Evaluation');
+    await db.query(`update applications set lifecycle_status = 'Revision Required' where id = $1`, [applicationId]);
 
     const response = await post(`/staff/applications/${applicationId}/onsite-payment`,
       await staffToken('cashier'), { officialReceiptNumber: 'OR-2026-000101', amountCentavos: 1000 });
@@ -890,16 +981,33 @@ describe('cash across a counter', () => {
     expect(response.json().detail).toMatch(/no order of payment/i);
   });
 
+  it('tells a cashier whose step it is when the application is still being evaluated (18 Nov 2026)', async () => {
+    const applicationId = await file('BP-EVAL', 'Under Evaluation');
+
+    const response = await post(`/staff/applications/${applicationId}/onsite-payment`,
+      await staffToken('cashier'), { officialReceiptNumber: 'OR-2026-000101', amountCentavos: 1000 });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json<{ reason: string }>().reason).toBe('not-your-stage');
+  });
+
   it('refuses a second receipt against an application already paid', async () => {
     const { applicationId, total } = await assessed();
     const cashier = await staffToken('cashier');
     await post(`/staff/applications/${applicationId}/onsite-payment`, cashier,
       { officialReceiptNumber: 'OR-2026-000101', amountCentavos: total });
 
+    // The first receipt moved the application on to the Building Official, so
+    // the cashier is now told it is not their step (the team/step rule, 18 Nov
+    // 2026). A super admin stands above the teams and meets the rule this test
+    // is about: one settled payment per application.
     const again = await post(`/staff/applications/${applicationId}/onsite-payment`, cashier,
       { officialReceiptNumber: 'OR-2026-000102', amountCentavos: total });
+    expect(again.statusCode).toBe(403);
 
-    expect(again.statusCode).toBe(409);
+    const bySuperAdmin = await post(`/staff/applications/${applicationId}/onsite-payment`,
+      await staffToken('super-admin'), { officialReceiptNumber: 'OR-2026-000103', amountCentavos: total });
+    expect(bySuperAdmin.statusCode).toBe(409);
   });
 
   it('records one payment however many times the receipt is replayed', async () => {
@@ -1153,7 +1261,7 @@ describe('the whole path, five officers, one application', () => {
       await post(`/staff/applications/${id}/evaluations`, evaluator, { stage, result: 'Passed' });
     }
 
-    await approvedAssessment(id);
+    await approvedAssessment(id, assessor);
     const order = await post(`/staff/applications/${id}/order-of-payment`, assessor);
     expect(order.statusCode).toBe(201);
     expect(order.json<{ totalCentavos: number }>().totalCentavos).toBe(682_000);

@@ -9,7 +9,7 @@ import { unusablePasswordHash } from '../../identity/application/staff-directory
 import { RequirementDocument, RequirementsService } from './requirements.service';
 import { RegistrationVerificationService } from '../../identity/application/registration-verification.service';
 import { RenewalRefusal, resolveRenewal } from './resolve-renewal';
-import { draftReference } from '../domain/references';
+import { draftReference, manilaReferenceInstant } from '../domain/references';
 import { ApplyingAs, BOTH, applicantKindProblem, applyingAsOf, applyingAsProblem } from '../domain/applying-as';
 import { VerificationStatus, filingBlockedBy } from '../../identity/application/citizen-verification.service';
 import { OccupancyProblem, occupancyFilingProblem, occupancyValueProblem } from '../domain/occupancy';
@@ -173,6 +173,31 @@ export type OnBehalfResult =
       readonly emailVerified: boolean }
   | { readonly ok: false; readonly reason: string; readonly detail: string };
 
+/**
+ * A refusal met AFTER the transaction has written something.
+ *
+ * `db.transaction()` commits whenever its callback returns and rolls back only
+ * on a throw (postgres-client.ts). So a refusal returned after an insert left
+ * the insert behind: a numbered Submitted application nobody filed, or a
+ * walk-in's account, applicant and business made for a filing that was
+ * refused. Thrown instead, it rolls all of that back, and `rollsBackOnRefusal`
+ * answers the caller with the refusal exactly as a return would have.
+ */
+class RefusedAfterWriting<T> extends Error {
+  constructor(readonly refusal: T) {
+    super('refused after writing; rolled back');
+  }
+}
+
+async function rollsBackOnRefusal<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof RefusedAfterWriting) return error.refusal as T;
+    throw error;
+  }
+}
+
 /** Names compared as people compare them: case, spacing and stray punctuation aside. */
 function sameName(a: { firstName: string; lastName: string }, b: { firstName: string; lastName: string }): boolean {
   const key = (n: { firstName: string; lastName: string }): string =>
@@ -229,7 +254,7 @@ export class SubmissionService {
     // submission and the applicant's corrections would be silently discarded.
     const digest = requestDigest({ ...submission, documentIds: [...submission.documentIds].sort() });
 
-    return this.db.transaction(async (tx) => {
+    return rollsBackOnRefusal(() => this.db.transaction<SubmitResult>(async (tx) => {
       const replay = await lookup<{ applicationId: string; referenceNumber: string }>(tx, {
         accountId: caller.accountId, key: idempotencyKey,
         operation: 'application.submit', digest,
@@ -409,10 +434,12 @@ export class SubmissionService {
           .filter((code) => !onChecklist.has(code))
           .sort();
         if (unknown.length > 0) {
-          return {
+          // Thrown, not returned: the application row and its official number
+          // were written just above, and only a throw rolls them back.
+          throw new RefusedAfterWriting<SubmitResult>({
             ok: false, reason: 'requirement-unknown',
             detail: `This permit type has no requirement called ${unknown.join(', ')}.`,
-          };
+          });
         }
 
         await tx.query(
@@ -437,7 +464,7 @@ export class SubmissionService {
       });
 
       return { ok: true, ...body, replayed: false };
-    });
+    }));
   }
 
   /**
@@ -487,7 +514,10 @@ export class SubmissionService {
     const occupancy = patch.form === undefined ? null : occupancyValueProblem(patch.form);
     if (occupancy !== null) return { ok: false, ...occupancyRefusal(occupancy), reason: 'occupancy' };
 
-    return this.db.transaction(async (tx) => {
+    // Rolled back on a refusal met after the draft's own columns were updated
+    // below (documents-not-yours, requirement-unknown): the citizen is told
+    // the save failed, so none of it may have happened.
+    return rollsBackOnRefusal(() => this.db.transaction<UpdateDraftResult>(async (tx) => {
       // Ownership is "this citizen's own applicant record", never
       // `created_by` — a walk-in's draft belongs to the CITIZEN it names,
       // whoever at the counter typed it in, the same rule every other
@@ -616,11 +646,11 @@ export class SubmissionService {
           [[...documentIds], caller.accountId],
         );
         if (Number(mine.rows[0]?.n ?? 0) !== documentIds.length) {
-          return {
+          throw new RefusedAfterWriting<UpdateDraftResult>({
             ok: false, reason: 'documents-not-yours',
             detail: 'One or more documents are not yours, are already attached to an application, '
               + 'or no longer exist.',
-          };
+          });
         }
 
         const checklist = requiredDocuments
@@ -638,10 +668,10 @@ export class SubmissionService {
           .filter((code) => !onChecklist.has(code))
           .sort();
         if (unknown.length > 0) {
-          return {
+          throw new RefusedAfterWriting<UpdateDraftResult>({
             ok: false, reason: 'requirement-unknown',
             detail: `This permit type has no requirement called ${unknown.join(', ')}.`,
-          };
+          });
         }
 
         await tx.query(
@@ -651,7 +681,7 @@ export class SubmissionService {
       }
 
       return { ok: true };
-    });
+    }));
   }
 
   /**
@@ -721,7 +751,12 @@ export class SubmissionService {
       : occupancyFilingProblem(submission.permitType, submission.form);
     if (occupancy !== null) return { ok: false, reason: 'occupancy', detail: occupancy.detail };
 
-    return this.db.transaction(async (tx) => {
+    // Every refusal from the email proof onward is THROWN (RefusedAfterWriting)
+    // so it rolls back: the proof, the account, the applicant and a new
+    // business are written before the business, permit type and renewal can
+    // be judged, and a refused walk-in used to keep all of them -- the retry
+    // then made a second business of the same name.
+    return rollsBackOnRefusal(() => this.db.transaction<OnBehalfResult>(async (tx) => {
       const replay = await lookup<{
         applicationId: string; referenceNumber: string; applicantId: string;
         returningApplicant: boolean; emailVerified: boolean;
@@ -836,10 +871,10 @@ export class SubmissionService {
           [businessId, applicantId],
         );
         if (owned.rows.length === 0) {
-          return {
+          throw new RefusedAfterWriting<OnBehalfResult>({
             ok: false, reason: 'business-not-theirs',
             detail: 'That business is not registered to this applicant.',
-          };
+          });
         }
       }
 
@@ -847,13 +882,15 @@ export class SubmissionService {
         'select retired_at from permit_types where permit_type = $1', [submission.permitType],
       );
       if (permitType.rows.length === 0) {
-        return {
+        throw new RefusedAfterWriting<OnBehalfResult>({
           ok: false, reason: 'unknown-permit-type',
           detail: `The LGU does not issue a "${submission.permitType}" permit.`,
-        };
+        });
       }
       if (permitType.rows[0]!.retired_at !== null) {
-        return { ok: false, reason: 'unknown-permit-type', detail: retiredPermitDetail(submission.permitType) };
+        throw new RefusedAfterWriting<OnBehalfResult>({
+          ok: false, reason: 'unknown-permit-type', detail: retiredPermitDetail(submission.permitType),
+        });
       }
 
       const renewal = await resolveRenewal(tx, {
@@ -865,7 +902,9 @@ export class SubmissionService {
         permitType: submission.permitType,
         tolerateNoReferenceYet: options.saveAsDraft ?? false,
       });
-      if (!renewal.ok) return { ok: false, reason: renewal.reason, detail: renewal.detail };
+      if (!renewal.ok) {
+        throw new RefusedAfterWriting<OnBehalfResult>({ ok: false, reason: renewal.reason, detail: renewal.detail });
+      }
 
       const now = this.clock();
       const filed = await this.fileApplication(tx, {
@@ -902,7 +941,7 @@ export class SubmissionService {
         operation: 'application.on-behalf', digest, status: 201, body,
       });
       return { ok: true, ...body, replayed: false };
-    });
+    }));
   }
 
   /**
@@ -988,10 +1027,13 @@ export class SubmissionService {
       requiredDocuments: requirements };
   }
 
-  /** The next official number, from the one function every filing shares (migration 064). */
+  /**
+   * The next official number, from the one function every filing shares
+   * (migration 064), in the Manila year (see manilaReferenceInstant).
+   */
   private async nextReference(tx: SqlClient, now: Date): Promise<string> {
     const issued = await tx.query<{ reference: string }>(
-      'select next_application_reference($1) as reference', [now],
+      `select next_application_reference(${manilaReferenceInstant('$1')}) as reference`, [now],
     );
     return issued.rows[0]?.reference ?? '';
   }

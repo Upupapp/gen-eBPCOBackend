@@ -74,7 +74,10 @@ const eraseShape = z.object({
 const listQueryShape = z.object({
   search: z.string().max(200).optional(),
   status: z.enum(['active', 'disabled']).optional(),
-  verified: z.coerce.boolean().optional(),
+  // stringbool, never coerce.boolean: coercion is JavaScript's Boolean(), which
+  // reads the string 'false' as true, so the portal's "Not verified" filter
+  // listed exactly the verified accounts.
+  verified: z.stringbool().optional(),
   // Migration 067: the account verification an officer decides.
   accountVerification: z.enum(['unsubmitted', 'pending', 'verified', 'rejected']).optional(),
   page: z.coerce.number().int().min(1).optional(),
@@ -120,7 +123,8 @@ function refuse(refusal: CitizenRefusal | { readonly reason: string; readonly de
   if (refusal.reason === 'key-reused') {
     throw new ProblemException(ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT, refusal.detail);
   }
-  if (refusal.reason === 'no-profile' || refusal.reason === 'staff-account' || refusal.reason === 'erased') {
+  if (refusal.reason === 'no-profile' || refusal.reason === 'staff-account' || refusal.reason === 'erased'
+    || refusal.reason === 'archived') {
     throw new ProblemException(ProblemType.unprocessable, 'A precondition is unmet', HttpStatus.UNPROCESSABLE_ENTITY, refusal.detail);
   }
   throw new ProblemException(ProblemType.badRequest, 'The request could not be completed', HttpStatus.BAD_REQUEST, refusal.detail);

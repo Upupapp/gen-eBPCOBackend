@@ -332,6 +332,29 @@ describe('matching records to the people they belong to', () => {
     expect(claims.json<{ data: { status: string }[] }>().data.map((c) => c.status).sort()).toEqual(['confirmed', 'rejected']);
   });
 
+  it('moves the claimed permit\'s business with it, so the citizen can renew it', async () => {
+    // The permit was tied at import to the holder's imported business. Moving
+    // the permit alone left it naming a business the citizen did not own, and
+    // every renewal was refused.
+    await importAll('businesses', BUSINESSES);
+    await importAll('permits', [{ ...PERMITS[0]!, businessName: 'Dela Cruz Sari-Sari Store', businessRegNo: 'DTI-1234567' }]);
+    await send('POST', '/me/record-claims', citizen, { permitNumber: 'BP-2019-0412', dateIssued: '2019-03-14' });
+    const items = (await send('GET', '/staff/record-claims', records))
+      .json<{ items: { id: string; permitNumber: string }[] }>().items;
+
+    const confirmed = await send('POST', `/staff/record-claims/${items[0]!.id}/confirm`, records, {});
+
+    expect(confirmed.statusCode).toBe(200);
+    const permits = (await send('GET', '/me/earlier-permits', citizen))
+      .json<{ data: { permitNumber: string; businessId: string | null }[] }>().data;
+    expect(permits).toHaveLength(1);
+    expect(permits[0]!.businessId).not.toBeNull();
+    const owner = await db.query<{ owner_applicant_id: string }>(
+      'select owner_applicant_id from businesses where id = $1', [permits[0]!.businessId]);
+    expect(owner.rows[0]?.owner_applicant_id).toBe(citizenApplicant);
+    expect(JSON.stringify((await send('GET', '/businesses', citizen)).json())).toContain(permits[0]!.businessId!);
+  });
+
   it('shows the dashboard its own figures for records before eBPCO', async () => {
     await importAll('permits', PERMITS);
     await importAll('businesses', BUSINESSES);

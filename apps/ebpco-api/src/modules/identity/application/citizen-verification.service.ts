@@ -106,6 +106,29 @@ export function filingBlockedBy(verification: Verification | null): string | nul
   }
 }
 
+/**
+ * Tells whoever decides a verification (the Administrators and the Super
+ * Admin) that an account is waiting: on an ID upload, and when a verified
+ * citizen's name change sends the account back to them (RectificationService).
+ */
+export async function announceVerificationRequest(
+  db: SqlClient, name: string, why: 'id-sent' | 'name-changed' = 'id-sent',
+): Promise<void> {
+  const body = why === 'id-sent'
+    ? ' sent a valid ID to verify their account. Review it under Citizens.'
+    : ' changed the name on a verified account. Compare it with their ID again under Citizens.';
+  await db.query(
+    `insert into staff_notifications (account_id, type, application_id, routed_to_role, title, body, deep_link)
+     select distinct on (a.id) a.id, 'citizen-verification-requested', null, r.role, 'Account to verify',
+            $1::text || $2::text, '/citizens'
+       from accounts a join account_roles r on r.account_id = a.id
+      where r.role in ('administrator', 'super-admin') and a.kind = 'staff'
+        and a.disabled_at is null and a.removed_at is null
+     on conflict do nothing`,
+    [name, body],
+  );
+}
+
 export class CitizenVerificationService {
   private readonly audit: AuditService;
 
@@ -183,17 +206,7 @@ export class CitizenVerificationService {
       afterState: { idType: input.idType.trim(), back: back !== null, resubmitted: current.status === 'rejected' },
     });
 
-    // Told to whoever decides it: the Administrators and the Super Admin.
-    await this.db.query(
-      `insert into staff_notifications (account_id, type, application_id, routed_to_role, title, body, deep_link)
-       select distinct on (a.id) a.id, 'citizen-verification-requested', null, r.role, 'Account to verify',
-              $1 || ' sent a valid ID to verify their account. Review it under Citizens.', '/citizens'
-         from accounts a join account_roles r on r.account_id = a.id
-        where r.role in ('administrator', 'super-admin') and a.kind = 'staff'
-          and a.disabled_at is null and a.removed_at is null
-       on conflict do nothing`,
-      [before.rows[0]?.name || 'A citizen'],
-    );
+    await announceVerificationRequest(this.db, before.rows[0]?.name || 'A citizen');
 
     return { ok: true, verification: (await this.of(accountId))! };
   }

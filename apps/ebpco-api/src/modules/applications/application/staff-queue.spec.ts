@@ -343,6 +343,55 @@ describe('paging a queue that is being worked', () => {
     expect(seen).toEqual(expect.arrayContaining(['BP-2', 'BP-3', 'BP-4', 'BP-5', 'BP-6']));
   });
 
+  it('reaches every row of a batch that shares one timestamp, to the microsecond', async () => {
+    // A records import writes its whole batch in one transaction, so every row
+    // carries the same now(). The cursor used to keep only the milliseconds a JS
+    // Date holds, which sat BEFORE all of them: page two jumped straight past
+    // the rest of the batch and those records never appeared in the list.
+    for (let i = 1; i <= 5; i += 1) await file({ reference: `BP-${i}`, status: 'Submitted' });
+    await db.query("update applications set updated_at = '2026-08-19 04:00:00.123456+00'");
+
+    const admin = await officer('administrator');
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let pages = 0; pages < 10; pages += 1) {
+      const page = await queue.page(admin, { limit: 2, ...(cursor === undefined ? {} : { cursor }) });
+      seen.push(...page.rows.map((r) => r.referenceNumber));
+      if (page.nextCursor === null) break;
+      cursor = page.nextCursor;
+    }
+
+    expect(seen.sort()).toEqual(['BP-1', 'BP-2', 'BP-3', 'BP-4', 'BP-5']);
+  });
+
+  it('keeps rows a few microseconds apart in order across a page break', async () => {
+    const ids: string[] = [];
+    for (let i = 1; i <= 4; i += 1) ids.push(await file({ reference: `BP-${i}`, status: 'Submitted' }));
+    // Same millisecond, different microseconds: newest first is BP-4..BP-1.
+    for (const [index, id] of ids.entries()) {
+      await db.query('update applications set updated_at = $1::timestamptz where id = $2',
+        [`2026-08-19 04:00:00.12345${String(index)}+00`, id]);
+    }
+
+    const admin = await officer('administrator');
+    const first = await queue.page(admin, { limit: 2 });
+    const second = await queue.page(admin, { limit: 2, cursor: first.nextCursor! });
+
+    expect(first.rows.map((r) => r.referenceNumber)).toEqual(['BP-4', 'BP-3']);
+    expect(second.rows.map((r) => r.referenceNumber)).toEqual(['BP-2', 'BP-1']);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('still reads a cursor issued before the change (milliseconds only)', async () => {
+    const id = await file({ reference: 'BP-1', status: 'Submitted' });
+    await db.query("update applications set updated_at = '2026-08-19 03:00:00+00' where id = $1", [id]);
+    const old = Buffer.from(`2026-08-19T04:00:00.000Z|${randomUUID()}`, 'utf8').toString('base64url');
+
+    const page = await queue.page(await officer('administrator'), { cursor: old });
+
+    expect(page.rows.map((r) => r.referenceNumber)).toEqual(['BP-1']);
+  });
+
   it('stops rather than looping on a cursor that is not one', async () => {
     await file({ reference: 'BP-1', status: 'Submitted' });
 
@@ -713,6 +762,32 @@ describe('metrics count only what the caller can open', () => {
     expect(Object.values(metrics.trend).every(
       (value) => typeof value !== 'object' || value === null
         || Object.values(value as Record<string, number>).every((n) => n === 0))).toBe(true);
+  });
+
+  it('will not open by id an application of a form the officer is kept off', async () => {
+    // detail() is what the photo, notes and add-note routes gate on as well, so
+    // an id from a link or the changes feed must not reach past the list.
+    const building = await file({ reference: 'BP-7', status: 'Submitted', permitType: 'Building Permit' });
+    const demolition = await file({ reference: 'BP-8', status: 'Submitted', permitType: 'Demolition Permit' });
+    const caller = await officer('administrator');
+    await assign(caller.accountId, ['Building Permit']);
+
+    expect((await queue.detail(caller, building))?.summary.referenceNumber).toBe('BP-7');
+    expect(await queue.detail(caller, demolition)).toBeNull();
+
+    await assign(caller.accountId, []);
+    expect(await queue.detail(caller, building)).toBeNull();
+  });
+
+  it('lets a super admin read every form, whatever their own grant says', async () => {
+    const demolition = await file({ reference: 'BP-9', status: 'Submitted', permitType: 'Demolition Permit' });
+    const boss = await officer('administrator');
+    await db.query(
+      "insert into account_roles (account_id, role, granted_by) values ($1,'super-admin',$1)", [boss.accountId]);
+    await assign(boss.accountId, []);
+
+    expect((await queue.detail(boss, demolition))?.summary.referenceNumber).toBe('BP-9');
+    expect((await queue.page(boss)).rows.map((r) => r.referenceNumber)).toEqual(['BP-9']);
   });
 
   it('scopes the statutory pledge figure too', async () => {

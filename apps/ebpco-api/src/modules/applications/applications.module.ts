@@ -111,8 +111,11 @@ export { CALENDAR_REPOSITORY };
     },
     {
       provide: EvaluationService,
-      inject: [SQL_CLIENT],
-      useFactory: (db: SqlClient) => new EvaluationService(db),
+      // The module's StaffNotificationService, so a passed stage that reaches
+      // nobody is logged the way a transition's notice is.
+      inject: [SQL_CLIENT, StaffNotificationService],
+      useFactory: (db: SqlClient, staffNotices: StaffNotificationService) =>
+        new EvaluationService(db, undefined, undefined, staffNotices),
     },
     {
       provide: StepGuard,

@@ -10,6 +10,7 @@ import { Caller } from '../domain/application';
 import { DeliveryService, DeliveryView } from '../../permits/application/delivery.service';
 import { readableStatusesFor, visibleStatusesFor } from '../domain/visibility';
 import { FormFilter, formFilterFor, formFilterSql } from '../domain/form-access';
+import { holdsSuperAdmin } from '../../identity/application/super-admin-guard';
 import { EvaluationStage, isEvaluationStage } from '../domain/evaluation-stages';
 import { positionOf } from '../domain/teams';
 import {
@@ -282,6 +283,12 @@ const QUEUE_SQL = `
     a.location,
     a.submitted_at,
     a.updated_at,
+    -- The paging cursor's timestamp, to the microsecond PostgreSQL keeps. The
+    -- Date that pg hands back for updated_at keeps only milliseconds, so a
+    -- cursor built from it sat BEFORE rows sharing that millisecond: a whole
+    -- records-import batch carries one now(), and every row after the first
+    -- page of it was skipped for good.
+    to_char(a.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
     a.version,
     (select count(*) from instruction_items ii
        join letters_of_instruction l on l.id = ii.letter_id
@@ -289,8 +296,10 @@ const QUEUE_SQL = `
     (select o.total_centavos from orders_of_payment o
       where o.application_id = a.id and o.superseded_at is null
       order by o.assessed_at desc limit 1) as assessed_amount_centavos,
+    -- Paid, not "ever verified": a Reversed or Refunded payment keeps its
+    -- verified_at (migration 020) and is not a settled fee.
     exists (select 1 from payments p
-             where p.application_id = a.id and p.verified_at is not null) as payment_verified,
+             where p.application_id = a.id and p.status = 'Paid') as payment_verified,
     a.classification as charter_classification,
     a.form,
     a.form_validated_against,
@@ -370,6 +379,11 @@ export class StaffQueueService {
    */
   private async formsFor(caller: Caller): Promise<ReturnType<typeof formFilterFor>> {
     if (caller.kind !== 'staff') return formFilterFor(caller, null);
+    // A super admin reads every permit type whatever their own assignment says
+    // (owner rule: the super admin can do everything). Stated here, now that
+    // detail() applies the list as well, so a super admin's grant missing a
+    // type can never lock them out of opening one.
+    if (await holdsSuperAdmin(this.db, caller.accountId)) return { kind: 'all' };
 
     const { rows } = await this.db.query<{ permit_type: string }>(
       `select p.permit_type from staff_permit_access p
@@ -453,7 +467,7 @@ export class StaffQueueService {
     if (filters.cursor !== undefined) {
       const decoded = decodeCursor(filters.cursor);
       if (decoded === null) return { rows: [], nextCursor: null };
-      where.push(`(a.updated_at, a.id) < (${bind(decoded.updatedAt)}, ${bind(decoded.id)})`);
+      where.push(`(a.updated_at, a.id) < (${bind(decoded.updatedAt)}::timestamptz, ${bind(decoded.id)})`);
     }
 
     const limit = Math.min(Math.max(filters.limit ?? 25, 1), 100);
@@ -472,7 +486,7 @@ export class StaffQueueService {
     return {
       rows,
       nextCursor: hasMore && last !== undefined
-        ? encodeCursor(new Date(last['updated_at'] as string), last['id'] as string)
+        ? encodeCursor(last['cursor_at'] as string, last['id'] as string)
         : null,
     };
   }
@@ -506,8 +520,20 @@ export class StaffQueueService {
     if (Array.isArray(visible) && visible.length === 0) return null;
 
     const values: unknown[] = [applicationId];
-    const clause = visible === 'all' ? '' : ' and a.lifecycle_status = any($2)';
+    let clause = visible === 'all' ? '' : ' and a.lifecycle_status = any($2)';
     if (visible !== 'all') values.push(visible);
+
+    // The same permit-type allow-list the queue, metrics, trend and overdue
+    // reads apply. Without it an officer kept off Building Permits could not
+    // see one in the queue yet read its applicant's address, documents and
+    // payments by id (from a link, a notice or the changes feed) -- and every
+    // route that gates on detail() (photo, notes) let them through too.
+    const forms = formFilterSql(await this.formsFor(caller), 'a.permit_type', values.length + 1);
+    if (forms.sql === 'false') return null;
+    if (forms.sql !== 'true') {
+      clause += ` and ${forms.sql}`;
+      values.push(...forms.params);
+    }
 
     // Deliberately NOT filtered by `archived_at`. Archiving takes an
     // application out of the working QUEUE; it does not take it away from an
@@ -1015,18 +1041,25 @@ function pledgeOf(row: Record<string, unknown>, calendar: HolidayCalendar, now: 
  * again on every request, so a forged cursor can only reposition a caller
  * inside rows they were already entitled to read.
  */
-function encodeCursor(updatedAt: Date, id: string): string {
-  return Buffer.from(`${updatedAt.toISOString()}|${id}`, 'utf8').toString('base64url');
+function encodeCursor(updatedAt: string, id: string): string {
+  return Buffer.from(`${updatedAt}|${id}`, 'utf8').toString('base64url');
 }
 
-function decodeCursor(cursor: string): { updatedAt: Date; id: string } | null {
+/**
+ * The timestamp stays a string, all six fractional digits of it, and is cast
+ * by PostgreSQL: a JS Date would round it back to the millisecond and skip the
+ * rows the cursor exists to reach. A cursor issued before the change (three
+ * digits) still reads.
+ */
+const CURSOR_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+
+function decodeCursor(cursor: string): { updatedAt: string; id: string } | null {
   try {
     const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
     if (at === undefined || id === undefined) return null;
-    const updatedAt = new Date(at);
-    if (Number.isNaN(updatedAt.getTime())) return null;
+    if (!CURSOR_AT.test(at) || Number.isNaN(new Date(at).getTime())) return null;
     if (!/^[0-9a-fA-F-]{36}$/.test(id)) return null;
-    return { updatedAt, id };
+    return { updatedAt: at, id };
   } catch {
     return null;
   }

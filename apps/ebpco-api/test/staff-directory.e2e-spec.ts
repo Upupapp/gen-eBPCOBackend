@@ -405,6 +405,22 @@ describe('sessions', () => {
       .json<{ data: unknown[] }>().data).toHaveLength(0);
   });
 
+  it('revokes the refresh token too, so the session cannot refresh its way back in', async () => {
+    // The revoked_sessions row only stops access tokens, and only until it is
+    // purged. A refresh token left live kept rotating, thirty days at a time.
+    const officer = await staffAccount('evaluator');
+    const session = await tokens.startSession(officer.id);
+
+    const revoked = await send('DELETE', `/staff/users/${officer.id}/sessions/${session.familyId}`, adminToken);
+
+    expect(revoked.statusCode).toBe(204);
+    await expect(tokens.rotate(session.presented)).rejects.toMatchObject({ failure: 'revoked' });
+    const live = await db.query<{ n: string }>(
+      'select count(*) as n from refresh_tokens where family_id = $1 and revoked_at is null',
+      [session.familyId]);
+    expect(Number(live.rows[0]?.n)).toBe(0);
+  });
+
   it('refuses to revoke a session that belongs to a different account', async () => {
     // Checked against the owner rather than the family id alone: otherwise a
     // guessed id revokes anyone's session and the audit entry names the wrong

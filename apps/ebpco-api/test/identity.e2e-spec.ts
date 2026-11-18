@@ -468,6 +468,34 @@ describe('verifying an email before it has an account', () => {
     expect(row.rows[0]?.email_verified_at).toBeNull();
   });
 
+  it('a password the server refuses does not spend the proof: the corrected retry starts Verified', async () => {
+    // The proof used to be spent before the password policy ran, so a refused
+    // password (here simply too short; the breach screen and the own-name rule
+    // are the ones the portal cannot check beforehand) cost the
+    // citizen their verified email on the retry.
+    const email = 'retry-after-weak@example.ph';
+    await requestCode(email);
+    await confirmCode(email, await plantCode(email));
+    const payload = { firstName: 'Lorna', lastName: 'Villanueva', email, mobileNumber: '09171234567' };
+
+    const refused = await app.inject({
+      method: 'POST', url: '/auth/register', payload: { ...payload, password: 'short' },
+    });
+    expect(refused.statusCode).toBe(400);
+    const unspent = await db.query<{ consumed_at: Date | null }>(
+      'select consumed_at from registration_email_challenges where email = $1 and confirmed_at is not null',
+      [email]);
+    expect(unspent.rows[0]?.consumed_at).toBeNull();
+
+    const retried = await app.inject({
+      method: 'POST', url: '/auth/register', payload: { ...payload, password: GOOD_PASSWORD },
+    });
+    expect(retried.statusCode).toBe(202);
+    const row = await db.query<{ email_verified_at: Date | null }>(
+      'select email_verified_at from accounts where email_normalised = $1', [email]);
+    expect(row.rows[0]?.email_verified_at).not.toBeNull();
+  });
+
   it('a confirmed code cannot be replayed to verify a SECOND, different registration', async () => {
     const email = 'replay@example.ph';
     await requestCode(email);

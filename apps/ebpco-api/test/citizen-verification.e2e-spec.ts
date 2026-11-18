@@ -42,7 +42,7 @@ let tokens: TokenService;
 const EMAIL = 'rosa.dimaculangan@example.ph';
 const PASSWORD = 'A-long-enough-passphrase-9284';
 
-const send = (method: 'GET' | 'POST' | 'PUT', url: string, token: string | null, payload?: Record<string, unknown>) =>
+const send = (method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, token: string | null, payload?: Record<string, unknown>) =>
   app.inject({
     method, url,
     headers: {
@@ -202,6 +202,71 @@ describe('a new citizen account is verified by the Municipality before it can fi
       sub: accountId, sid: randomUUID(), kind: 'applicant', scopes: [...APPLICANT_SCOPES],
     })).token;
     expect((await fileResidential(token)).statusCode).toBe(201);
+  });
+});
+
+describe('a verified citizen who changes their own name is checked again', () => {
+  // Verification is an officer comparing an ID with THIS name. A self-service
+  // rename used to keep "verified", so the account filed under a name nobody
+  // had checked.
+  const statusOf = async (token: string): Promise<string> =>
+    (await send('GET', '/me', token)).json<{ verification: { status: string } }>().verification.status;
+
+  it('goes back to the Administrators to compare the ID, and files again once verified', async () => {
+    const citizen = await signUp('residential');
+    const admin = await administrator();
+    await sendId(citizen.token);
+    await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, {});
+    await db.query('delete from staff_notifications');
+
+    const renamed = await send('PATCH', '/me', citizen.token, { lastName: 'Santos' });
+
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({ lastName: 'Santos', verification: { status: 'pending' } });
+    expect((await fileResidential(citizen.token)).statusCode).toBe(422);
+    const told = await db.query<{ account_id: string }>(
+      "select account_id from staff_notifications where type = 'citizen-verification-requested'");
+    expect(told.rows.map((r) => r.account_id)).toContain(admin.id);
+
+    expect((await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, {})).statusCode).toBe(200);
+    expect((await fileResidential(citizen.token)).statusCode).toBe(201);
+  });
+
+  it('asks for an ID when none is on file (verified at the counter)', async () => {
+    const citizen = await signUp('residential');
+    const admin = await administrator();
+    await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, { note: 'PhilID shown at the counter.' });
+
+    await send('PATCH', '/me', citizen.token, { firstName: 'Rosalinda' });
+
+    expect(await statusOf(citizen.token)).toBe('unsubmitted');
+    expect((await fileResidential(citizen.token)).json<{ detail: string }>().detail)
+      .toContain('upload a valid government ID');
+  });
+
+  it('stays verified for a change that is not a different name, or for an address', async () => {
+    const citizen = await signUp('residential');
+    const admin = await administrator();
+    await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, {});
+
+    await send('PATCH', '/me', citizen.token, { firstName: 'ROSA', lastName: 'Dimaculangan' });
+    await send('PATCH', '/me', citizen.token, { street: '12 Rizal St.' });
+
+    expect(await statusOf(citizen.token)).toBe('verified');
+  });
+
+  it('stays verified when an officer corrects the name from the Citizens screen', async () => {
+    const citizen = await signUp('residential');
+    const admin = await administrator();
+    await sendId(citizen.token);
+    await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, {});
+
+    const corrected = await send('POST', `/staff/citizens/${citizen.id}/rectification`, admin.token, {
+      reason: 'Typo in the surname, checked against the PhilID.', changes: { lastName: 'Dimaculangan-Reyes' },
+    });
+
+    expect(corrected.statusCode).toBe(200);
+    expect(await statusOf(citizen.token)).toBe('verified');
   });
 });
 

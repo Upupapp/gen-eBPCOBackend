@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
+import { manilaYearOf } from '../../applications/domain/references';
 import { Centavos, centavos, parseCentavos } from '../domain/money';
 import {
   AssessmentError,
@@ -11,7 +12,7 @@ import {
   assertIssuable,
   buildLineItems,
 } from '../domain/order-of-payment';
-import { FeeSchedule, FeeScheduleUnavailable, scheduleInForce } from '../domain/fee-schedule';
+import { FeeSchedule, FeeScheduleUnavailable } from '../domain/fee-schedule';
 import { AssessmentWorkflowService } from './assessment-workflow.service';
 
 /**
@@ -147,17 +148,18 @@ export class AssessmentService {
       };
     }
 
-    const schedule = scheduleInForce(await this.schedules(), isoDate(this.clock()));
-    if (schedule === null) {
-      // M-08. Quoting a fee from a schedule the LGU has not published, or from
-      // one not in force on this date, is the error the effective dating exists
-      // to prevent.
-      return {
-        ok: false,
-        reason: 'no-schedule',
-        detail: 'no LGU fee schedule is in force on this date; an Order of Payment cannot be issued',
-      };
-    }
+    // The Order cites the schedule its figures were computed under: the
+    // version the assessment captured when it was drafted (finding of 18 Nov
+    // 2026), exactly as `supersede()` cites its revision's. Citing the
+    // schedule in force on the day of issue instead meant that a new schedule
+    // taking effect between drafting and issuing — a 1 January ordinance
+    // while a December draft awaits approval — produced an Order naming 2027.1
+    // and carrying 2026.1 figures: an instrument citing a schedule its own
+    // amounts do not match. M-08 is held where the figures are made: `draft()`
+    // refuses to open an assessment when no schedule is in force.
+    const schedule: FeeSchedule = {
+      version: approved.feeScheduleVersion, effectiveFrom: '', effectiveTo: null, entries: [],
+    };
 
     let items: FeeLineItem[];
     let total: Centavos;
@@ -304,7 +306,8 @@ export class AssessmentService {
     // of ten, and B/8, 0/O and 1/I are all in play at a counter. The randomness
     // also bought nothing: 32 bits is small enough to collide, and the number
     // is not a secret.
-    const year = this.clock().getFullYear();
+    // The year in Castilla, whatever time zone the server runs in.
+    const year = manilaYearOf(this.clock());
     const sequence = await this.db.query<{ last_issued: number }>(
       `insert into document_number_sequences (series, year, last_issued)
        values ('OP', $1, 1)

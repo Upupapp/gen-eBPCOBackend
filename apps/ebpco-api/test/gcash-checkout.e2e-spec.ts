@@ -287,6 +287,10 @@ describe('the simulated outcome', () => {
       `insert into accounts (id, kind, email, email_normalised, password_hash)
        values ($1,'staff','cashier@lgu.gov.ph','cashier@lgu.gov.ph','scrypt$1$1$1$a$b')`, [cashierId]);
     await db.query(`insert into account_roles (account_id, role) values ($1,'cashier')`, [cashierId]);
+    // The access row every real officer has (migration 032). Verifying follows
+    // the team/step rule since 18 Nov 2026, which reads an officer without one
+    // as view-only.
+    await db.query(`insert into staff_access (account_id, level, assigned_by) values ($1,'view-edit',$1)`, [cashierId]);
     const cashier = (await tokens.issueAccessToken({
       sub: cashierId, sid: randomUUID(), kind: 'staff', scopes: [...scopesFor({ kind: 'staff', roles: ['cashier'] })],
     })).token;

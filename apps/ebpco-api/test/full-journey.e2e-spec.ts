@@ -60,7 +60,9 @@ let tokens: TokenService;
 // anything actually wrong with it.
 jest.setTimeout(60_000);
 
-async function staffToken(role: StaffRole | readonly StaffRole[]): Promise<string> {
+async function staffToken(
+  role: StaffRole | readonly StaffRole[], teamRole: 'lead' | 'member' = 'member',
+): Promise<string> {
   const roles: readonly StaffRole[] = typeof role === 'string' ? [role] : role;
   const id = randomUUID();
   await db.query(
@@ -72,8 +74,8 @@ async function staffToken(role: StaffRole | readonly StaffRole[]): Promise<strin
     await db.query('insert into account_roles (account_id, role) values ($1,$2)', [id, each]);
   }
   await db.query(
-    'insert into staff_access (account_id, level, assigned_by) values ($1,$2,$1)',
-    [id, 'view-edit']);
+    'insert into staff_access (account_id, level, assigned_by, team_role) values ($1,$2,$1,$3)',
+    [id, 'view-edit', teamRole]);
   await db.query(
     `insert into staff_permit_access (account_id, permit_type, granted_by)
      select $1, permit_type, $1 from permit_types`, [id]);
@@ -225,7 +227,9 @@ describe('a citizen files a permit, and it really reflects in the admin queue an
     const records = await staffToken('records-officer');
     const evaluator = await staffToken('evaluator');
     const preparer = await staffToken('assessor');
-    const approver = await staffToken('assessor');
+    // The Assessment team's lead: the preparer takes the application by
+    // drafting, so the second signature is the lead's (team/step rule).
+    const approver = await staffToken('assessor', 'lead');
     const cashier = await staffToken('cashier');
     // The Building Official position holds both roles (officer-positions): it
     // decides the Final Approval evaluation and then approves. Since teams

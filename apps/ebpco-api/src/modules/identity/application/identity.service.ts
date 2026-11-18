@@ -234,6 +234,15 @@ export class IdentityService {
      * accounts with an unverified email exactly as it always has.
      */
     emailPreVerified?: boolean;
+    /**
+     * Spends the confirmed email proof and says whether there was one --
+     * called ONLY on the branch that creates the account, after the password
+     * policy has passed. The controller used to spend it first, so a password
+     * the server refused (the breach screen, the citizen's own name: rules the
+     * portal cannot check) used the proof up, and the corrected retry made an
+     * account whose email the citizen had just proved showed as unverified.
+     */
+    spendEmailProof?: (() => Promise<boolean>) | undefined;
     /** Migration 067: what they will mainly apply for. Never a restriction. */
     registeredAs?: 'residential' | 'business' | 'both' | null | undefined;
   }): Promise<{ accepted: boolean; rejections: readonly PasswordRejection[] }> {
@@ -250,13 +259,16 @@ export class IdentityService {
     const existing = await this.accounts.findByEmail(input.email);
     if (existing === null) {
       const now = this.clock();
+      const passwordHash = await this.hasher.hash(input.password);
+      const proven = input.emailPreVerified === true
+        || (input.spendEmailProof !== undefined && await input.spendEmailProof());
       await this.accounts.save({
         id: randomUUID(),
         kind: 'applicant',
         email: normaliseEmail(input.email),
-        passwordHash: await this.hasher.hash(input.password),
+        passwordHash,
         roles: [],
-        emailVerifiedAt: input.emailPreVerified === true ? now : null,
+        emailVerifiedAt: proven ? now : null,
       // Applicants carry their name on the applicant profile, split into first
       // and last. This column is the staff member's own name (migration 034).
       fullName: null,

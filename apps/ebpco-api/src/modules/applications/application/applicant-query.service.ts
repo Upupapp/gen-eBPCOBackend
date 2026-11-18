@@ -65,10 +65,16 @@ const RECORD_SQL = `
     -- A payment the Cashier rejected is not one waiting on them: counting it
     -- told the applicant "waiting for the Cashier" forever and hid Pay Now, so
     -- they could never pay again (live pass, 2026-09-30).
+    -- Nor is a payment voided, reversed or refunded: the fee is owed again
+    -- (or was never owed on that record), and the applicant must see Pay Now.
     (select min(p.submitted_at) from payments p
-      where p.application_id = a.id and p.rejected_at is null) as payment_submitted_at,
+      where p.application_id = a.id and p.rejected_at is null
+        and p.status not in ('Voided', 'Reversed', 'Refunded')) as payment_submitted_at,
+    -- Paid, not "ever verified" (finding of 18 Nov 2026): a Reversed or
+    -- Refunded payment keeps its verified_at as evidence (migration 020), and
+    -- the applicant was still told "Paid" after the money was sent back.
     (select min(p.verified_at) from payments p
-      where p.application_id = a.id and p.verified_at is not null) as payment_verified_at,
+      where p.application_id = a.id and p.status = 'Paid') as payment_verified_at,
     o.number as oop_number, o.assessed_at as oop_assessed_at,
     to_char(o.due_date, 'YYYY-MM-DD') as oop_due_date,
     o.fee_schedule_version as oop_version,

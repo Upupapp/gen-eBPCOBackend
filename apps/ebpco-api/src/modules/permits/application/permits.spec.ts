@@ -46,10 +46,33 @@ async function file(reference: string, target: LifecycleStatus, permitType = 'Fe
   while (current !== target) {
     const next = EDGES.find(([from]) => from === current)?.[1];
     if (next === undefined) throw new Error(`no route from ${current} to ${target}`);
+    if (next === 'Payment Verified') await paid(id);
     await db.query('update applications set lifecycle_status = $1 where id = $2', [next, id]);
     current = next;
   }
   return id;
+}
+
+/**
+ * The Order of Payment and the Paid payment an application past Payment
+ * Verified has in life: a permit is generated only for a fee that is Paid
+ * (18 Nov 2026).
+ */
+async function paid(applicationId: string): Promise<void> {
+  const order = randomUUID();
+  await db.query(
+    `insert into orders_of_payment (id, application_id, number, filing_centavos, processing_centavos,
+       architectural_centavos, structural_centavos, electrical_centavos, others_centavos, total_centavos,
+       fee_schedule_version, assessed_by)
+     values ($1,$2,$3,50000,120000,0,0,0,0,170000,'2026.1',$4)`,
+    [order, applicationId, `OP-T-${order.slice(0, 8)}`, OFFICIAL_ACCOUNT],
+  );
+  await db.query(
+    `insert into payments (order_of_payment_id, application_id, reference_number, amount_centavos, method,
+                           status, submitted_by, verified_at, verified_by, official_receipt_number)
+     values ($1,$2,'BT-1',170000,'Bank Transfer','Paid',$3,now(),$4,$5)`,
+    [order, applicationId, APPLICANT_ACCOUNT, OFFICIAL_ACCOUNT, `OR-${order.slice(0, 8)}`],
+  );
 }
 
 const SCOPE = 'Perimeter fence, 42 linear metres, hollow block on reinforced concrete footing';
@@ -116,6 +139,37 @@ describe('a permit is generated only for an approved application', () => {
     const result = await permits.generate({ applicationId: id, officer: official, scope: 'fence', conditions: [] });
 
     expect(result.ok).toBe(false);
+  });
+
+  it('refuses an approved application whose payment was reversed after approval (18 Nov 2026)', async () => {
+    // The cheque bounced after the Building Official approved: the
+    // application is still Approved, and there is no money behind it.
+    const id = await file('BP-1', 'Approved');
+    await db.query(
+      `update payments set status = 'Reversed', exception_reason = 'The cheque bounced.',
+              exception_at = now(), exception_by = $2
+        where application_id = $1`,
+      [id, OFFICIAL_ACCOUNT],
+    );
+
+    const result = await permits.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] });
+
+    expect(result).toMatchObject({ ok: false, reason: 'not-paid' });
+    if (!result.ok) expect(result.detail).toMatch(/pay the Order of Payment again/);
+    expect((await db.query('select 1 from generated_permits where application_id = $1', [id])).rows).toHaveLength(0);
+  });
+});
+
+describe('the year in a permit number is the year in Castilla', () => {
+  it('numbers a permit issued early on 1 January (Manila) in the new year, not the old one', async () => {
+    // 31 December 2026, 16:30 UTC is 00:30 on 1 January 2027 in Castilla.
+    const newYear = new PermitService(db, () => new Date('2026-12-31T16:30:00Z'));
+    const id = await file('FP-NY', 'Approved', 'Fencing Permit');
+
+    const result = await newYear.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] });
+
+    if (!result.ok) throw new Error(result.detail);
+    expect(result.permitNumber).toMatch(/-2027-000001$/);
   });
 });
 

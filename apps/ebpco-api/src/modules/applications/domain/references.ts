@@ -20,3 +20,34 @@ export function draftReference(): string {
 export function isDraftReference(reference: string | null | undefined): boolean {
   return typeof reference === 'string' && reference.startsWith(DRAFT_REFERENCE_PREFIX);
 }
+
+/**
+ * The SQL argument to give `next_application_reference` for the instant in
+ * the SQL expression `instant`, so the year in E-BPCO-YYYY is the year in
+ * Castilla, not in UTC.
+ *
+ * Migration 064's function reads the year `at time zone 'UTC'`, so a filing
+ * between 00:00 and 07:59 on 1 January (Manila) was numbered in, and
+ * continued, the previous year's series. The function only ever reads the
+ * year from its argument, so it is handed the middle of the Manila year: the
+ * same year read in UTC or in Manila, which keeps this right after a later
+ * migration moves the function itself to 'Asia/Manila'.
+ */
+export function manilaReferenceInstant(instant: string): string {
+  return `make_timestamptz(extract(year from ${instant}::timestamptz at time zone 'Asia/Manila')::int, 7, 1, 0, 0, 0, 'UTC')`;
+}
+
+/**
+ * The calendar year in Castilla at `at`, for the YYYY in a permit or Order of
+ * Payment number. The same rule as `manilaReferenceInstant`, done in
+ * TypeScript where the number is built in TypeScript: `getUTCFullYear()`
+ * numbered anything issued between 00:00 and 07:59 on 1 January (Manila) in
+ * the previous year's series, and `getFullYear()` used whatever time zone the
+ * server happened to run in.
+ *
+ * Asia/Manila is UTC+08:00 all year (no daylight saving since 1978), so the
+ * Manila year is the UTC year of the instant eight hours on.
+ */
+export function manilaYearOf(at: Date): number {
+  return new Date(at.getTime() + 8 * 60 * 60 * 1000).getUTCFullYear();
+}
