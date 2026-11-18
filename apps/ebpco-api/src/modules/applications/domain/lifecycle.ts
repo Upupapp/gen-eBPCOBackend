@@ -51,7 +51,10 @@ export type Precondition =
   | 'permit-released'
   // Migration 070: the permit is with the courier, or came back from it.
   | 'delivery-dispatched'
-  | 'delivery-returned';
+  | 'delivery-returned'
+  // Migration 076: no payment on the application has status 'Paid' -- the
+  // opposite of 'payment-verified', for the moves back to awaiting payment.
+  | 'no-paid-payment';
 
 export interface TransitionRule {
   readonly from: LifecycleStatus;
@@ -250,6 +253,30 @@ export const TRANSITIONS: readonly TransitionRule[] = [
   // The courier brought it back: claimable at the office, or sent again.
   { from: 'Out for Delivery', to: 'Ready for Release', actors: ['staff'], requires: 'staff:release',
     preconditions: ['delivery-returned'], notifies: 'ready-for-release' },
+
+  // A payment reversed (the money never arrived) or refunded (it went back)
+  // after the application had moved on past Assessed, and before a permit
+  // exists (migration 076, the follow-up to the payment fix of 18 Nov 2026).
+  // Until then nothing moved it back: the application sat at Payment
+  // Verified, For Approval or Approved with no Paid payment, so it could be
+  // neither approved nor issued (both need 'payment-verified') and the
+  // citizen was never asked to pay again. Back to Assessed, where the Order
+  // of Payment is still in force and paying is the citizen's own move.
+  //
+  // Made by `PaymentService.undo` itself, in the same transaction as the
+  // reversal or refund and under the cashier's own scope. The precondition
+  // is not ceremony: with a payment still Paid the fee is settled, and
+  // sending the application back would ask the citizen to pay twice. The
+  // notice is the reversal's own ("payment reversed" or "payment refunded",
+  // two catalog types), so these moves send none, as with delivery above.
+  // After a permit is generated a payment cannot be undone at all, so
+  // nothing past Approved needs a way back.
+  { from: 'Payment Verified', to: 'Assessed', actors: ['staff'], requires: 'staff:verify-payment',
+    preconditions: ['no-paid-payment'] },
+  { from: 'For Approval', to: 'Assessed', actors: ['staff'], requires: 'staff:verify-payment',
+    preconditions: ['no-paid-payment'] },
+  { from: 'Approved', to: 'Assessed', actors: ['staff'], requires: 'staff:verify-payment',
+    preconditions: ['no-paid-payment'] },
 ];
 
 /**

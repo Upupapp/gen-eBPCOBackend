@@ -13,6 +13,7 @@ import { AppConfig, CONFIG } from '../../config/app-config';
 import { GcashService } from './application/gcash.service';
 import { gcashProviderFor } from './application/gcash-provider';
 import { StepGuard } from '../applications/application/step-guard';
+import { LifecycleService } from '../applications/application/lifecycle.service';
 
 /**
  * Orders of Payment, and proof that money arrived.
@@ -42,10 +43,15 @@ import { StepGuard } from '../applications/application/step-guard';
       inject: [SQL_CLIENT],
       useFactory: (db: SqlClient) => new AssessmentService(db),
     },
+    // LifecycleService from LifecycleModule (@Global()), as the controllers
+    // here take it: a reversal or refund moves its application back to
+    // awaiting payment in its own transaction (migration 076), and this
+    // instance carries the staff notices the module wires in.
     {
       provide: PaymentService,
-      inject: [SQL_CLIENT],
-      useFactory: (db: SqlClient) => new PaymentService(db),
+      inject: [SQL_CLIENT, LifecycleService],
+      useFactory: (db: SqlClient, lifecycle: LifecycleService) =>
+        new PaymentService(db, () => new Date(), undefined, lifecycle),
     },
     // The owner's team/step rule (2026-09-29), for the cashier's and the
     // assessors' acts. Provided here rather than imported from

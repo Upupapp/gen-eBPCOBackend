@@ -195,6 +195,21 @@ export const CATALOG: readonly CatalogEntry[] = [
     deepLink: APPLICATION,
     title: 'Permit delivered',
     body: 'The courier says your permit was delivered. Open the application and confirm you received it.' },
+  // Migration 076: a payment reversed or refunded before the permit, which
+  // puts the application back to awaiting payment. Two types, not one: a
+  // reversal (the money never arrived) and a refund (it went back to the
+  // citizen) say opposite things about where the money is. Both clients
+  // render `title`/`body` from the feed and read `type` as a plain string.
+  { type: 'payment-reversed', dartName: 'paymentReversed', category: 'payments', priority: 'action',
+    requiresAction: true, statutory: true, serverGenerated: true,
+    deepLink: `${APPLICATION}/pay`,
+    title: 'Payment reversed',
+    body: 'Your payment was reversed, so the fee is still unpaid. Please pay again to continue your application.' },
+  { type: 'payment-refunded', dartName: 'paymentRefunded', category: 'payments', priority: 'action',
+    requiresAction: true, statutory: true, serverGenerated: true,
+    deepLink: `${APPLICATION}/pay`,
+    title: 'Payment refunded',
+    body: 'Your payment was refunded. Please pay again to continue your application.' },
 ];
 
 // Tried adding an 'application-restored' type here for the Archive screen's

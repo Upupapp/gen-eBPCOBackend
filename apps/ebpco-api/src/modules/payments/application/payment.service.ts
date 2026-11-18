@@ -6,6 +6,10 @@ import { SettlementCheck, checkSettles } from '../domain/order-of-payment';
 import { requestDigest } from './assessment.service';
 import { lookup, remember } from '../../../persistence/idempotency';
 import { receiptAlreadyUsed, receiptInUseDetail } from '../domain/official-receipt';
+import { LifecycleService } from '../../applications/application/lifecycle.service';
+import { LifecycleStatus } from '../../applications/domain/lifecycle';
+import { Refusal } from '../../applications/domain/lifecycle-errors';
+import { deepLinkFor, entryFor } from '../../notifications/domain/catalog';
 
 /**
  * Submitting proof of payment, and verifying it.
@@ -56,11 +60,11 @@ export type VerifyResult =
 
 /**
  * Same shape as `VerifyResult`, plus the one field the lifecycle follow-on
- * needs. A separate type rather than widening `VerifyResult` itself: `undo`
- * and `correctReceipt` share that type and have no application to move.
+ * needs. A separate type rather than widening `VerifyResult` itself:
+ * `correctReceipt` shares that type and has no application to move.
  * `verify` advances `Payment Submitted -> Payment Under Verification ->
  * Payment Verified`; `reject` has its own `RejectOutcome`, below, since it
- * moves the application back.
+ * moves the application back, and `undo` its own `UndoOutcome`.
  */
 export type VerifyOutcome =
   | { readonly ok: true; readonly paymentId: string; readonly applicationId: string }
@@ -74,6 +78,51 @@ export type VerifyOutcome =
 export type RejectOutcome =
   | { readonly ok: true; readonly paymentId: string; readonly applicationId: string; readonly anotherPaymentOpen: boolean }
   | { readonly ok: false; readonly reason: 'not-found' | 'invalid'; readonly detail: string };
+
+/**
+ * A payment voided, reversed or refunded, and where its application stands
+ * once that committed (`Assessed` when a reversal or refund sent it back to
+ * awaiting payment). `move-refused`: the application could not be moved back,
+ * so nothing was changed -- the payment included -- and `refusal` says why,
+ * in the lifecycle's own terms.
+ */
+export type UndoOutcome =
+  | {
+      readonly ok: true;
+      readonly paymentId: string;
+      readonly applicationId: string;
+      readonly lifecycleStatus: LifecycleStatus;
+    }
+  | { readonly ok: false; readonly reason: 'not-found' | 'invalid' | 'not-permitted'; readonly detail: string }
+  | { readonly ok: false; readonly reason: 'move-refused'; readonly detail: string; readonly refusal: Refusal };
+
+/**
+ * The way back to awaiting payment, from each status a Paid payment can leave
+ * an application at before its permit exists (migration 076).
+ *
+ * Payment Verified, For Approval and Approved go straight back (076's moves).
+ * Payment Submitted and Payment Under Verification hold a Paid payment only
+ * when verification's own moves stopped short of Payment Verified; they go
+ * back the way a rejected payment takes them (063). Assessed is already
+ * there. Any other status -- a closed one, or one an officer has since
+ * returned the application to -- is not waiting on a payment and is left
+ * where it is.
+ */
+const WAY_BACK: Partial<Readonly<Record<LifecycleStatus, readonly LifecycleStatus[]>>> = {
+  Assessed: [],
+  'Payment Submitted': ['Assessed'],
+  'Payment Under Verification': ['Payment Submitted', 'Assessed'],
+  'Payment Verified': ['Assessed'],
+  'For Approval': ['Assessed'],
+  Approved: ['Assessed'],
+};
+
+/** Thrown inside `undo`'s transaction so a refused move back rolls the undo back with it. */
+class MoveBackRefused extends Error {
+  constructor(readonly refusal: Refusal) {
+    super('the application could not go back to awaiting payment');
+  }
+}
 
 /** Why a payment in `status` can no longer be verified or rejected, in the cashier's terms. */
 function notAwaitingDecision(status: string, act: 'verified' | 'rejected'): string {
@@ -93,13 +142,19 @@ function notAwaitingDecision(status: string, act: 'verified' | 'rejected'): stri
 
 export class PaymentService {
   private readonly audit: AuditService;
+  private readonly lifecycle: LifecycleService;
 
   constructor(
     private readonly db: SqlClient,
     private readonly clock: () => Date = () => new Date(),
     audit?: AuditService,
+    // Constructed by default rather than left optional, as LifecycleService
+    // does with its own collaborators: a reversal that quietly could not move
+    // its application back is the state migration 076 exists to end.
+    lifecycle?: LifecycleService,
   ) {
     this.audit = audit ?? new AuditService(db, clock);
+    this.lifecycle = lifecycle ?? new LifecycleService(db, clock, this.audit);
   }
 
   /**
@@ -508,24 +563,43 @@ export class PaymentService {
    * is out of pocket, which is why they are separate acts with separate names
    * rather than one flag.
    *
-   * ── What this does NOT do ───────────────────────────────────────────────
+   * ── The application goes back to awaiting payment (migration 076) ──────
    *
-   * It does not move the application. Reversing a payment on an application
-   * sitting at Payment Verified leaves it there, and an officer has to move it
-   * back through the transition table — which is the only thing that knows
-   * which moves are legal from where. Driving a transition from here would be a
-   * second lifecycle engine written by someone thinking about money.
+   * A reversal or refund leaves the fee unpaid, so the application goes back
+   * to Assessed, where the Order of Payment is still in force and paying again
+   * is the citizen's own move -- in this same transaction, so a payment is
+   * never undone while its application goes on as if it were paid. Until
+   * 076 an application reversed at Payment Verified, For Approval or Approved
+   * stayed there, unable to be approved or issued, and nobody asked the
+   * citizen to pay again.
    *
-   * A permit already generated is refused outright. Money for an instrument the
-   * applicant is holding is a different problem, and one this route quietly
-   * resolving would be worse than one it declines.
+   * The move is the lifecycle's, made through `LifecycleService.transition`
+   * by this officer and judged against the transition table like any other
+   * (precondition 'no-paid-payment'), never written here: the table is the
+   * only thing that knows which moves are legal from where. It writes the
+   * timeline row and the audit entry. If the move is refused, the undo is
+   * refused with it and nothing changes. The citizen is told, in the same
+   * transaction, whenever the application ends up awaiting their payment.
+   *
+   * Not while another payment on the application is still Pending
+   * Verification: it is waiting on the cashier then, not on the citizen, and
+   * verifying that payment carries it on (the same rule as `reject`'s).
+   * Not from a closed status (a refund after a rejection or cancellation is
+   * the common case) or one an officer has since returned it to: see WAY_BACK.
+   * A void moves nothing, as before: it is made on a payment never verified,
+   * which never carried the application past the cashier's step.
+   *
+   * A permit already generated is refused outright, as before. Money for an
+   * instrument the applicant is holding is a different problem -- a cashier
+   * and records matter -- and one this route quietly resolving would be worse
+   * than one it declines.
    */
   async undo(options: {
     paymentId: string;
     kind: 'Voided' | 'Reversed' | 'Refunded';
     officer: Caller;
     reason: string;
-  }): Promise<VerifyResult> {
+  }): Promise<UndoOutcome> {
     const { paymentId, kind, officer, reason } = options;
 
     if (reason.trim().length < 10) {
@@ -538,84 +612,175 @@ export class PaymentService {
       return { ok: false, reason: 'not-found', detail: 'No such payment.' };
     }
 
-    return this.db.transaction(async (tx) => {
-      const found = await tx.query<{
-        id: string; status: string; application_id: string; verified_by: string | null;
-        has_permit: boolean;
-      }>(
-        `select p.id, p.status, p.application_id, p.verified_by,
-                exists (select 1 from generated_permits g where g.application_id = p.application_id)
-                  as has_permit
-           from payments p where p.id = $1 for update`,
-        [paymentId],
-      );
-      const payment = found.rows[0];
-      if (payment === undefined) {
-        return { ok: false, reason: 'not-found', detail: 'No such payment.' };
-      }
+    try {
+      return await this.db.transaction((tx) => this.undoWithin(tx, { paymentId, kind, officer, reason }));
+    } catch (error) {
+      if (!(error instanceof MoveBackRefused)) throw error;
+      // Rolled back, the payment with it: undoing the money while the
+      // application went on as if paid is the state this exists to end.
+      return {
+        ok: false, reason: 'move-refused', refusal: error.refusal,
+        detail: `The payment was not ${kind.toLowerCase()}: its application could not go back to awaiting `
+          + 'payment, so nothing was changed.',
+      };
+    }
+  }
 
-      if (payment.has_permit) {
-        return {
-          ok: false, reason: 'invalid',
-          detail: 'A permit has already been generated from this application. Undoing its payment '
-            + 'here would leave an issued instrument with no settled fee behind it.',
-        };
-      }
+  private async undoWithin(tx: SqlClient, options: {
+    paymentId: string;
+    kind: 'Voided' | 'Reversed' | 'Refunded';
+    officer: Caller;
+    reason: string;
+  }): Promise<UndoOutcome> {
+    const { paymentId, kind, officer, reason } = options;
+    // The application locked with the payment, as verify() locks them, so
+    // the status the way back is chosen from is the one it moves from.
+    const found = await tx.query<{
+      id: string; status: string; application_id: string; verified_by: string | null;
+      has_permit: boolean; lifecycle_status: LifecycleStatus;
+    }>(
+      `select p.id, p.status, p.application_id, p.verified_by, a.lifecycle_status,
+              exists (select 1 from generated_permits g where g.application_id = p.application_id)
+                as has_permit
+         from payments p
+         join applications a on a.id = p.application_id
+        where p.id = $1
+        for update of p, a`,
+      [paymentId],
+    );
+    const payment = found.rows[0];
+    if (payment === undefined) {
+      return { ok: false, reason: 'not-found', detail: 'No such payment.' };
+    }
 
-      const settled = payment.status === 'Paid';
-      if (kind === 'Voided' && settled) {
-        return {
-          ok: false, reason: 'invalid',
-          detail: 'This payment has been verified as Paid, so it cannot be voided as a clerical '
-            + 'error. Reverse it if the money never arrived, or refund it if it did.',
-        };
-      }
-      if (kind !== 'Voided' && !settled) {
-        return {
-          ok: false, reason: 'invalid',
-          detail: `This payment is ${payment.status}, not Paid. Void it instead — there is no `
-            + 'settlement to reverse or refund.',
-        };
-      }
-      // Super Admin is exempt, the same deliberate reversal as the acting
-      // scopes themselves (account.ts's own doc comment on
-      // SUPER_ADMIN_SCOPES: "Nothing enforces separation of duty for this
-      // role from here on", owner's explicit request, 2026-09-13). Every
-      // OTHER role reaching here already holds staff:verify-payment, which
-      // auditor does not, so audit:read on a caller who does is Super Admin
-      // and nothing else -- not a new field, the same scope-based identity
-      // the rest of this codebase already reads a role from.
-      const isSuperAdmin = officer.scopes.includes('audit:read');
-      if (kind !== 'Voided' && payment.verified_by === officer.accountId && !isSuperAdmin) {
-        // The officer who confirmed the money arrived may not be the one who
-        // says it did not, or who sends it back. Undoing your own confirmation
-        // alone is the same weakness the verifier/submitter rule already
-        // refuses one step earlier.
-        return {
-          ok: false, reason: 'not-permitted',
-          detail: 'An officer may not reverse or refund a payment they verified. '
-            + 'Ask another officer.',
-        };
-      }
+    if (payment.has_permit) {
+      return {
+        ok: false, reason: 'invalid',
+        detail: 'A permit has already been generated from this application. Undoing its payment '
+          + 'here would leave an issued instrument with no settled fee behind it.',
+      };
+    }
 
-      await tx.query(
-        `update payments set status = $1, exception_reason = $2, exception_at = $3, exception_by = $4
-          where id = $5`,
-        [kind, reason.trim(), this.clock(), officer.accountId, paymentId],
-      );
+    const settled = payment.status === 'Paid';
+    if (kind === 'Voided' && settled) {
+      return {
+        ok: false, reason: 'invalid',
+        detail: 'This payment has been verified as Paid, so it cannot be voided as a clerical '
+          + 'error. Reverse it if the money never arrived, or refund it if it did.',
+      };
+    }
+    if (kind !== 'Voided' && !settled) {
+      return {
+        ok: false, reason: 'invalid',
+        detail: `This payment is ${payment.status}, not Paid. Void it instead — there is no `
+          + 'settlement to reverse or refund.',
+      };
+    }
+    // Super Admin is exempt, the same deliberate reversal as the acting
+    // scopes themselves (account.ts's own doc comment on
+    // SUPER_ADMIN_SCOPES: "Nothing enforces separation of duty for this
+    // role from here on", owner's explicit request, 2026-09-13). Every
+    // OTHER role reaching here already holds staff:verify-payment, which
+    // auditor does not, so audit:read on a caller who does is Super Admin
+    // and nothing else -- not a new field, the same scope-based identity
+    // the rest of this codebase already reads a role from.
+    const isSuperAdmin = officer.scopes.includes('audit:read');
+    if (kind !== 'Voided' && payment.verified_by === officer.accountId && !isSuperAdmin) {
+      // The officer who confirmed the money arrived may not be the one who
+      // says it did not, or who sends it back. Undoing your own confirmation
+      // alone is the same weakness the verifier/submitter rule already
+      // refuses one step earlier.
+      return {
+        ok: false, reason: 'not-permitted',
+        detail: 'An officer may not reverse or refund a payment they verified. '
+          + 'Ask another officer.',
+      };
+    }
 
-      await this.audit.append({
-        action: `payment.${kind.toLowerCase()}`,
-        subjectType: 'payment',
-        subjectId: paymentId,
-        outcome: 'allowed',
-        actorAccountId: officer.accountId,
-        beforeState: { status: payment.status, verifiedBy: payment.verified_by },
-        afterState: { status: kind, reason: reason.trim() },
-      }, tx);
+    await tx.query(
+      `update payments set status = $1, exception_reason = $2, exception_at = $3, exception_by = $4
+        where id = $5`,
+      [kind, reason.trim(), this.clock(), officer.accountId, paymentId],
+    );
 
-      return { ok: true, paymentId };
-    });
+    await this.audit.append({
+      action: `payment.${kind.toLowerCase()}`,
+      subjectType: 'payment',
+      subjectId: paymentId,
+      outcome: 'allowed',
+      actorAccountId: officer.accountId,
+      beforeState: { status: payment.status, verifiedBy: payment.verified_by },
+      afterState: { status: kind, reason: reason.trim() },
+    }, tx);
+
+    const lifecycleStatus = kind === 'Voided'
+      ? payment.lifecycle_status
+      : await this.backToAwaitingPayment(tx, {
+        applicationId: payment.application_id, paymentId, from: payment.lifecycle_status,
+        kind, officer, reason: reason.trim(),
+      });
+
+    return { ok: true, paymentId, applicationId: payment.application_id, lifecycleStatus };
+  }
+
+  /**
+   * After a reversal or refund, inside its transaction: the application back
+   * to Assessed along WAY_BACK, and the citizen told to pay again. Returns
+   * where the application stands; throws `MoveBackRefused` when a move is
+   * refused, which rolls the whole undo back.
+   */
+  private async backToAwaitingPayment(tx: SqlClient, options: {
+    applicationId: string; paymentId: string; from: LifecycleStatus;
+    kind: 'Reversed' | 'Refunded'; officer: Caller; reason: string;
+  }): Promise<LifecycleStatus> {
+    const { applicationId, paymentId, from, kind, officer, reason } = options;
+    const hops = WAY_BACK[from];
+    if (hops === undefined) return from;
+
+    const pending = await tx.query(
+      `select 1 from payments
+        where application_id = $1 and id <> $2 and status = 'Pending Verification'
+        limit 1`,
+      [applicationId, paymentId],
+    );
+    if (pending.rows.length > 0) return from;
+
+    // On the citizen's own timeline, verbatim, as every move's remarks are:
+    // the reason was required to be one an applicant can be told.
+    const remarks = `Payment ${kind.toLowerCase()}: ${reason}`;
+    let status = from;
+    for (const to of hops) {
+      const moved = await this.lifecycle.transition({
+        applicationId, caller: officer, to, remarks, within: tx,
+      });
+      if (!moved.ok) {
+        // `reused` needs an idempotency key, and none is passed here.
+        if ('refusal' in moved) throw new MoveBackRefused(moved.refusal);
+        throw new Error('a lifecycle move without an idempotency key reported one reused');
+      }
+      status = moved.status;
+    }
+
+    await this.notifyPayAgain(tx, applicationId, kind === 'Reversed' ? 'payment-reversed' : 'payment-refunded');
+    return status;
+  }
+
+  /**
+   * The notice, from the closed catalog, written to the outbox in the caller's
+   * transaction like every lifecycle notice: committed with the move, or not
+   * at all.
+   */
+  private async notifyPayAgain(
+    tx: SqlClient, applicationId: string, type: 'payment-reversed' | 'payment-refunded',
+  ): Promise<void> {
+    const entry = entryFor(type);
+    if (entry === undefined) return;
+    await tx.query(
+      `insert into notifications (account_id, type, application_id, title, body, deep_link)
+       select ap.account_id, $2, a.id, $3, $4, $5
+         from applications a join applicants ap on ap.id = a.applicant_id where a.id = $1`,
+      [applicationId, type, entry.title, entry.body, deepLinkFor(entry, applicationId)],
+    );
   }
 
   /**

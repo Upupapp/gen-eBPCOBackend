@@ -62,6 +62,9 @@ const SATISFIES: Readonly<Record<Precondition, (snapshot: ApplicationSnapshot) =
   'permit-released': (s) => s.permitReleased,
   'delivery-dispatched': (s) => s.deliveryStatus === 'out-for-delivery',
   'delivery-returned': (s) => s.deliveryStatus === 'returned',
+  // `paymentVerified` is "a payment with status 'Paid' exists" (the snapshot,
+  // since 18 Nov 2026), so this is exactly "no payment is Paid".
+  'no-paid-payment': (s) => !s.paymentVerified,
 };
 
 export interface DecideOptions {

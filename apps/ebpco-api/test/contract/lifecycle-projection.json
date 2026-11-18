@@ -202,15 +202,18 @@
       "Payment Submitted"
     ],
     "Payment Verified": [
-      "For Approval"
+      "For Approval",
+      "Assessed"
     ],
     "For Approval": [
       "Approved",
       "Revision Required",
-      "Rejected"
+      "Rejected",
+      "Assessed"
     ],
     "Approved": [
-      "Permit Generated"
+      "Permit Generated",
+      "Assessed"
     ],
     "Permit Generated": [
       "Out for Delivery",

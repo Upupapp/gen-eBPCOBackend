@@ -4,15 +4,16 @@ import { join } from 'node:path';
 import { CATALOG, SERVER_CATALOG, deepLinkFor, entryFor, isInCatalog } from './catalog';
 
 describe('the catalog is closed', () => {
-  it('has exactly the twenty-seven types the client declares', () => {
+  it('has exactly the twenty-nine types the client declares', () => {
     // The number is the client's, not a choice made here. Changing it is a
     // breaking contract change, deliberately: 25 until migration 070 added
-    // the two of permit delivery (out-for-delivery, permit-delivered).
-    expect(CATALOG).toHaveLength(27);
+    // the two of permit delivery (out-for-delivery, permit-delivered), 27
+    // until 076 added payment-reversed and payment-refunded.
+    expect(CATALOG).toHaveLength(29);
   });
 
   it('has no duplicate types', () => {
-    expect(new Set(CATALOG.map((entry) => entry.type)).size).toBe(27);
+    expect(new Set(CATALOG.map((entry) => entry.type)).size).toBe(29);
   });
 
   it('names the client enum constant each type maps to', () => {
@@ -72,8 +73,8 @@ describe('what each entry claims about itself', () => {
     // Exactly the client's `action` priority, which had already decided this.
     expect(acting.sort()).toEqual([
       'inspection-scheduled', 'letter-of-instruction-issued', 'order-of-payment-issued',
-      'payment-overdue', 'permit-commencement-warning', 'permit-delivered', 'pledge-lapsed',
-      'ready-for-release', 'rejected', 'revision-required',
+      'payment-overdue', 'payment-refunded', 'payment-reversed', 'permit-commencement-warning',
+      'permit-delivered', 'pledge-lapsed', 'ready-for-release', 'rejected', 'revision-required',
     ]);
     expect(acting).not.toContain('received-by-obo');
     expect(acting).not.toContain('occupancy-now-possible');
@@ -177,7 +178,8 @@ describe('every notice in the catalog has something that sends it', () => {
     const emitted = serverGenerated.length - unemitted.length;
     // 16 since 2026-09-27: a document sent back now sends letter-of-instruction-issued.
     // 18 since migration 070: out-for-delivery and permit-delivered.
-    expect(emitted).toBe(18);
-    expect(serverGenerated).toHaveLength(25);
+    // 20 since migration 076: payment-reversed and payment-refunded.
+    expect(emitted).toBe(20);
+    expect(serverGenerated).toHaveLength(27);
   });
 });

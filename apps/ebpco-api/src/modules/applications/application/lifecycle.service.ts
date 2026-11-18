@@ -213,13 +213,22 @@ export class LifecycleService {
      * Every other precondition (returned-documents-replaced included) applies.
      */
     answersOpenInstructions?: boolean;
+    /**
+     * A transaction the caller already holds, for a move that is part of a
+     * larger act and must commit or roll back with it: a payment reversed or
+     * refunded moves its application back to awaiting payment in the same
+     * transaction (migration 076). Both clients run a nested `transaction()`
+     * flat inside the outer one, so every write below joins it. A refused
+     * move writes nothing, and the caller decides whether to roll back.
+     */
+    within?: SqlClient;
   }): Promise<TransitionResult> {
     const { applicationId, caller, to, expectedVersion, remarks, idempotencyKey } = options;
     const answering = options.answersOpenInstructions === true && caller.kind === 'applicant'
       && to === 'Under Evaluation';
     const digest = requestDigest({ applicationId, to, remarks: remarks ?? null });
 
-    return this.db.transaction(async (tx) => {
+    return (options.within ?? this.db).transaction(async (tx) => {
       if (idempotencyKey !== undefined) {
         const seen = await lookup<{ status: LifecycleStatus; version: number }>(tx, {
           accountId: caller.accountId, key: idempotencyKey,

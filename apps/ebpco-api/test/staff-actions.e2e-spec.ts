@@ -1047,6 +1047,112 @@ describe('cash across a counter', () => {
 
     expect(response.statusCode).toBe(400);
   });
+
+  describe('a reversal or refund before the permit sends it back to awaiting payment (migration 076)', () => {
+    /** Paid at the counter, which carries the application on to For Approval. */
+    async function paidAtCounter(): Promise<{ applicationId: string; paymentId: string; total: number; receivedBy: string }> {
+      const { applicationId, total } = await assessed();
+      const receivedBy = await staffToken('cashier');
+      const paid = await post(`/staff/applications/${applicationId}/onsite-payment`, receivedBy,
+        { officialReceiptNumber: 'OR-2026-076001', amountCentavos: total });
+      expect(paid.json<{ lifecycleStatus: string }>().lifecycleStatus).toBe('For Approval');
+      return { applicationId, paymentId: paid.json<{ paymentId: string }>().paymentId, total, receivedBy };
+    }
+
+    const lifecycleOf = async (applicationId: string): Promise<string> =>
+      (await db.query<{ lifecycle_status: string }>(
+        'select lifecycle_status from applications where id = $1', [applicationId],
+      )).rows[0]!.lifecycle_status;
+
+    const paymentStatusOf = async (paymentId: string): Promise<string> =>
+      (await db.query<{ status: string }>('select status from payments where id = $1', [paymentId])).rows[0]!.status;
+
+    const citizenNotices = async (): Promise<Array<Record<string, unknown>>> => {
+      const citizen = (await tokens.issueAccessToken({
+        sub: APPLICANT_ACCOUNT, sid: randomUUID(), kind: 'applicant', scopes: [...APPLICANT_SCOPES],
+      })).token;
+      return (await get('/notifications', citizen)).json<{ data: Array<Record<string, unknown>> }>().data
+        .filter((notice) => notice['type'] === 'payment-reversed' || notice['type'] === 'payment-refunded');
+    };
+
+    it('reversed at For Approval: back to Assessed, the citizen told, and paying again carries it on', async () => {
+      const { applicationId, paymentId, total, receivedBy } = await paidAtCounter();
+
+      const reversed = await post(`/staff/payments/${paymentId}/reverse`, await staffToken('cashier', 'lead'),
+        { reason: 'The bank refused the deposit of these bills.' });
+
+      expect(reversed.statusCode).toBe(200);
+      expect(reversed.json()).toEqual({ paymentId, status: 'Reversed', lifecycleStatus: 'Assessed' });
+      expect(await lifecycleOf(applicationId)).toBe('Assessed');
+      expect(await citizenNotices()).toEqual([expect.objectContaining({
+        type: 'payment-reversed', applicationId, title: 'Payment reversed', requiresAction: true,
+        deepLink: `/applications/${applicationId}/pay`,
+      })]);
+
+      const again = await post(`/staff/applications/${applicationId}/onsite-payment`, receivedBy,
+        { officialReceiptNumber: 'OR-2026-076002', amountCentavos: total });
+
+      expect(again.statusCode).toBe(201);
+      expect(again.json<{ lifecycleStatus: string }>().lifecycleStatus).toBe('For Approval');
+    });
+
+    it('refunded at Approved: back to Assessed, with the refund notice', async () => {
+      const { applicationId, paymentId } = await paidAtCounter();
+      await db.query(`update applications set lifecycle_status = 'Approved' where id = $1`, [applicationId]);
+
+      const refunded = await post(`/staff/payments/${paymentId}/refund`, await staffToken('cashier', 'lead'),
+        { reason: 'The revised assessment lowered the fee; the payment goes back.' });
+
+      expect(refunded.statusCode).toBe(200);
+      expect(refunded.json<{ lifecycleStatus: string }>().lifecycleStatus).toBe('Assessed');
+      expect((await citizenNotices()).map((notice) => notice['title'])).toEqual(['Payment refunded']);
+    });
+
+    it('still refused once the permit is generated: the application stays Approved, nobody is asked to pay', async () => {
+      const { applicationId, paymentId } = await paidAtCounter();
+      await db.query(`update applications set lifecycle_status = 'Approved' where id = $1`, [applicationId]);
+      const official = await db.query<{ id: string }>(`select id from accounts where kind = 'staff' limit 1`);
+      await db.query(
+        `insert into generated_permits (application_id, permit_number, issued_date, generated_by)
+         values ($1,'FP-2026-000076', now(), $2)`,
+        [applicationId, official.rows[0]!.id],
+      );
+
+      const refunded = await post(`/staff/payments/${paymentId}/refund`, await staffToken('cashier', 'lead'),
+        { reason: 'The revised assessment lowered the fee; the payment goes back.' });
+
+      expect(refunded.statusCode).toBe(409);
+      expect(await lifecycleOf(applicationId)).toBe('Approved');
+      expect(await paymentStatusOf(paymentId)).toBe('Paid');
+      expect(await citizenNotices()).toEqual([]);
+    });
+
+    it('changes nothing when the application cannot be moved back, and says why', async () => {
+      // A cashier with no permit types assigned: the lifecycle refuses them
+      // the move, so the reversal is refused with it.
+      const { applicationId, paymentId } = await paidAtCounter();
+      const unassigned = randomUUID();
+      await db.query(
+        `insert into accounts (id, kind, email, email_normalised, password_hash)
+         values ($1,'staff','unassigned-cashier@lgu.gov.ph','unassigned-cashier@lgu.gov.ph','scrypt$1$1$1$a$b')`,
+        [unassigned],
+      );
+      await db.query("insert into account_roles (account_id, role) values ($1,'cashier')", [unassigned]);
+      const token = (await tokens.issueAccessToken({
+        sub: unassigned, sid: randomUUID(), kind: 'staff', scopes: [...scopesFor({ kind: 'staff', roles: ['cashier'] })],
+      })).token;
+
+      const reversed = await post(`/staff/payments/${paymentId}/reverse`, token,
+        { reason: 'The bank refused the deposit of these bills.' });
+
+      expect(reversed.statusCode).toBe(403);
+      expect(reversed.json<{ detail: string }>().detail)
+        .toMatch(/^The payment was not reversed: its application could not go back to awaiting payment/);
+      expect(await paymentStatusOf(paymentId)).toBe('Paid');
+      expect(await lifecycleOf(applicationId)).toBe('For Approval');
+      expect(await citizenNotices()).toEqual([]);
+    });
+  });
 });
 
 describe('release', () => {

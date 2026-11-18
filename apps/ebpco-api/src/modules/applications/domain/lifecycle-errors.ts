@@ -84,4 +84,7 @@ export const PRECONDITION_MESSAGE: Readonly<Record<Precondition, string>> = {
     'The courier has not returned this permit to the office.',
   'permit-released':
     'This permit has not actually been released yet — use Release, not a direct status change.',
+  'no-paid-payment':
+    'A payment on this application is still Paid, so the fee is settled. Reverse or refund that payment '
+    + 'first; the application goes back to awaiting payment only when nothing on it is Paid.',
 };

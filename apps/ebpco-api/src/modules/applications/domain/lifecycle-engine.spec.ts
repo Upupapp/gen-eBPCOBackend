@@ -65,8 +65,14 @@ describe('every legal transition, and only those', () => {
     (from, to) => {
       const rule = ruleFor(TRANSITIONS, from, to)!;
       const caller = rule.actors.includes('applicant') ? applicant() : superOfficer();
+      // The one precondition that is the opposite of another: the moves back
+      // to awaiting payment (076) need no payment Paid, where every other
+      // move out of these statuses needs one.
+      const snapshot = rule.preconditions.includes('no-paid-payment')
+        ? satisfied(from, { paymentVerified: false })
+        : satisfied(from);
 
-      const decision = decide({ rules: TRANSITIONS, snapshot: satisfied(from), caller, to, now: NOW });
+      const decision = decide({ rules: TRANSITIONS, snapshot, caller, to, now: NOW });
 
       expect(decision.ok).toBe(true);
     },
@@ -322,6 +328,58 @@ describe('preconditions', () => {
     if (decision.ok) throw new Error('expected refusal');
     if (decision.refusal.kind !== 'precondition-unmet') throw new Error('wrong refusal');
     expect(decision.refusal.unmet).toHaveLength(2);
+  });
+});
+
+describe('back to awaiting payment after a reversal or refund (migration 076)', () => {
+  const PAST_ASSESSED = ['Payment Verified', 'For Approval', 'Approved'] as const;
+  const cashier = (): Caller => ({ accountId: 'cashier-1', kind: 'staff', scopes: ROLE_SCOPES.cashier });
+
+  it.each(PAST_ASSESSED)('lets the cashier take %s back to Assessed once no payment is Paid', (from) => {
+    const decision = decide({
+      rules: TRANSITIONS, snapshot: satisfied(from, { paymentVerified: false }),
+      caller: cashier(), to: 'Assessed', now: NOW,
+    });
+
+    expect(decision.ok).toBe(true);
+  });
+
+  it.each(PAST_ASSESSED)('refuses %s -> Assessed while a payment is still Paid, and says so', (from) => {
+    // The fee is settled then: sending the application back would ask the
+    // citizen to pay twice.
+    const decision = decide({
+      rules: TRANSITIONS, snapshot: satisfied(from, { paymentVerified: true }),
+      caller: superOfficer(), to: 'Assessed', now: NOW,
+    });
+
+    if (decision.ok) throw new Error('expected refusal');
+    expect(decision.refusal).toMatchObject({ kind: 'precondition-unmet', unmet: ['no-paid-payment'] });
+  });
+
+  it('is the cashier’s move, not the applicant’s or an evaluator’s', () => {
+    const snapshot = satisfied('For Approval', { paymentVerified: false });
+    const evaluator: Caller = { accountId: 'evaluator-1', kind: 'staff', scopes: ROLE_SCOPES.evaluator };
+
+    expect(decide({ rules: TRANSITIONS, snapshot, caller: applicant(), to: 'Assessed', now: NOW }))
+      .toMatchObject({ ok: false, refusal: { kind: 'not-permitted', reason: 'wrong-actor' } });
+    expect(decide({ rules: TRANSITIONS, snapshot, caller: evaluator, to: 'Assessed', now: NOW }))
+      .toMatchObject({ ok: false, refusal: { kind: 'not-permitted', reason: 'missing-scope' } });
+  });
+
+  it('sends no notice of its own: the reversal writes "payment reversed" or "payment refunded"', () => {
+    const decision = decide({
+      rules: TRANSITIONS, snapshot: satisfied('Approved', { paymentVerified: false }),
+      caller: cashier(), to: 'Assessed', now: NOW,
+    });
+
+    if (!decision.ok) throw new Error('expected success');
+    expect(decision.outcome.events.map((event) => event.type)).toEqual(['application.transitioned']);
+  });
+
+  it('gives no way back from a generated permit onward', () => {
+    for (const from of ['Permit Generated', 'Ready for Release', 'Out for Delivery', 'Released'] as const) {
+      expect(ruleFor(TRANSITIONS, from, 'Assessed')).toBeUndefined();
+    }
   });
 });
 

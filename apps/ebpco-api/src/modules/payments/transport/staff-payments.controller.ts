@@ -14,6 +14,7 @@ import { LifecycleService } from '../../applications/application/lifecycle.servi
 import { StepGuard } from '../../applications/application/step-guard';
 import { StructuredLogger } from '../../../common/logging/logger';
 import { refuseStep } from './step-refusal';
+import { refusalToProblem } from '../../applications/transport/refusal-to-problem';
 
 /**
  * The cashier's queue, and the two decisions made from it.
@@ -99,7 +100,9 @@ export class StaffPaymentsController {
    * Verifying and rejecting only. Voiding, reversing, refunding and correcting
    * a receipt are corrections made after the application has moved on to
    * another team's step, the way a Records Officer corrects a record, and stay
-   * with `staff:verify-payment` alone.
+   * with `staff:verify-payment` alone. (A reversal or refund that moves the
+   * application back is also judged as a lifecycle move, which applies the
+   * officer's permit-type assignment like every other move: migration 076.)
    */
   private async mayDecide(caller: Caller, paymentId: string): Promise<void> {
     const applicationId = await this.payments.applicationOf(paymentId);
@@ -293,6 +296,15 @@ export class StaffPaymentsController {
     return this.undo(request, paymentId, body, 'Refunded');
   }
 
+  /**
+   * A reversal or refund before the permit also puts the application back to
+   * awaiting payment, in the same transaction (migration 076; see
+   * `PaymentService.undo`). `lifecycleStatus` is where the application stands
+   * once it committed, added beside the two fields the Admin Portal already
+   * reads, as verify and reject report theirs. When the move back is refused,
+   * nothing was changed, and the answer is the lifecycle's own refusal with
+   * that said first.
+   */
   private async undo(
     request: AuthenticatedRequest, paymentId: string, body: unknown,
     kind: 'Voided' | 'Reversed' | 'Refunded',
@@ -301,7 +313,16 @@ export class StaffPaymentsController {
     const result = await this.payments.undo({
       paymentId, kind, officer: callerOf(request), reason: input.reason,
     });
-    if (result.ok) return { paymentId: result.paymentId, status: kind };
+    if (result.ok) {
+      return { paymentId: result.paymentId, status: kind, lifecycleStatus: result.lifecycleStatus };
+    }
+    if (result.reason === 'move-refused') {
+      const refused = refusalToProblem(result.refusal);
+      throw new ProblemException(
+        refused.problemType, refused.title, refused.getStatus(),
+        `${result.detail} ${refused.detail ?? ''}`.trim(),
+      );
+    }
     if (result.reason === 'not-found') throw ProblemException.notFound(result.detail);
     if (result.reason === 'not-permitted') {
       throw new ProblemException(

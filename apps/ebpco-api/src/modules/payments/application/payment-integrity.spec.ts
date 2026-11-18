@@ -7,6 +7,7 @@ import { loadMigrations, migrate } from '../../../persistence/migrator';
 import { APPLICANT_SCOPES, ROLE_SCOPES } from '../../identity/domain/account';
 import { Caller } from '../../applications/domain/application';
 import { LifecycleService } from '../../applications/application/lifecycle.service';
+import { LifecycleStatus } from '../../applications/domain/lifecycle';
 import { AssessmentService } from './assessment.service';
 import { AssessmentWorkflowService } from './assessment-workflow.service';
 import { GcashService } from './gcash.service';
@@ -269,6 +270,240 @@ describe('a reversed or refunded payment no longer counts as paid, and the fee c
        values ($1,$2,'BDO-X',$3,'Bank Transfer','Paid',$4,now(),$5,$6)`,
       [orderId, applicationId, TOTAL, APPLICANT_ACCOUNT, CASHIER_ACCOUNT, nextReceipt()],
     )).rejects.toThrow(/payments_one_paid_idx/);
+  });
+});
+
+describe('a reversal or refund before the permit puts the application back to awaiting payment (076)', () => {
+  const SUPER_ADMIN_ACCOUNT = randomUUID();
+  const UNASSIGNED_CASHIER_ACCOUNT = randomUUID();
+  const superAdmin: Caller = { accountId: SUPER_ADMIN_ACCOUNT, kind: 'staff', scopes: ROLE_SCOPES['super-admin'] };
+  const unassignedCashier: Caller = { accountId: UNASSIGNED_CASHIER_ACCOUNT, kind: 'staff', scopes: ROLE_SCOPES.cashier };
+  const PATH: readonly LifecycleStatus[] = [
+    'Assessed', 'Payment Submitted', 'Payment Under Verification', 'Payment Verified', 'For Approval', 'Approved',
+  ];
+
+  beforeAll(async () => {
+    await db.query(
+      `insert into accounts (id, kind, email, email_normalised, password_hash)
+       values ($1,'staff','super@lgu.gov.ph','super@lgu.gov.ph','scrypt$1$1$1$a$b'),
+              ($2,'staff','cashier3@lgu.gov.ph','cashier3@lgu.gov.ph','scrypt$1$1$1$a$b')`,
+      [SUPER_ADMIN_ACCOUNT, UNASSIGNED_CASHIER_ACCOUNT],
+    );
+    // Every permit type, as a real officer's assignment gives them: the move
+    // back is a lifecycle move, and the forms allow-list fails closed. The
+    // third cashier is left without one, to see a refused move.
+    for (const account of [CASHIER_ACCOUNT, OTHER_CASHIER_ACCOUNT, SUPER_ADMIN_ACCOUNT]) {
+      await db.query(
+        `insert into staff_permit_access (account_id, permit_type, granted_by)
+         select $1, permit_type, $1 from permit_types`, [account]);
+    }
+  });
+
+  /** An application at `status` with its fee Paid, verified by `verifier` and walked one legal move at a time. */
+  async function paidAt(
+    status: LifecycleStatus, verifier: Caller = cashier,
+  ): Promise<{ applicationId: string; paymentId: string }> {
+    const applicationId = await newApplication();
+    await issuedOrder(applicationId);
+    const paymentId = await submitted(applicationId);
+    const verified = await payments.verify({ paymentId, officer: verifier, officialReceiptNumber: nextReceipt() });
+    if (!verified.ok) throw new Error(`verify: ${verified.detail}`);
+    for (const next of PATH.slice(0, PATH.indexOf(status) + 1)) {
+      await db.query('update applications set lifecycle_status = $1 where id = $2', [next, applicationId]);
+    }
+    return { applicationId, paymentId };
+  }
+
+  const lifecycleOf = async (applicationId: string): Promise<string> =>
+    (await db.query<{ lifecycle_status: string }>(
+      'select lifecycle_status from applications where id = $1', [applicationId],
+    )).rows[0]!.lifecycle_status;
+
+  const noticesOf = async (applicationId: string) =>
+    (await db.query<{ account_id: string; type: string; title: string; body: string; deep_link: string }>(
+      `select account_id, type, title, body, deep_link from notifications
+        where application_id = $1 and type in ('payment-reversed', 'payment-refunded')`,
+      [applicationId],
+    )).rows;
+
+  it('a reversal at For Approval sends it back to Assessed, on its timeline, audited, and the citizen is told', async () => {
+    const { applicationId, paymentId } = await paidAt('For Approval');
+
+    const result = await payments.undo({
+      paymentId, kind: 'Reversed', officer: otherCashier, reason: 'The cheque bounced; the bank returned it.',
+    });
+
+    expect(result).toEqual({ ok: true, paymentId, applicationId, lifecycleStatus: 'Assessed' });
+    expect(await lifecycleOf(applicationId)).toBe('Assessed');
+    expect((await statusOf(paymentId)).status).toBe('Reversed');
+
+    const moves = await db.query<{ actor_account_id: string; remarks: string }>(
+      `select actor_account_id, remarks from application_transitions
+        where application_id = $1 and from_status = 'For Approval' and to_status = 'Assessed'`,
+      [applicationId],
+    );
+    expect(moves.rows).toEqual([{
+      actor_account_id: OTHER_CASHIER_ACCOUNT,
+      remarks: 'Payment reversed: The cheque bounced; the bank returned it.',
+    }]);
+    const audit = await db.query<{ actor_account_id: string }>(
+      `select actor_account_id from audit_events
+        where action = 'application.transitioned' and subject_id = $1
+          and before_state->>'status' = 'For Approval' and after_state->>'status' = 'Assessed'`,
+      [applicationId],
+    );
+    expect(audit.rows).toEqual([{ actor_account_id: OTHER_CASHIER_ACCOUNT }]);
+
+    expect(await noticesOf(applicationId)).toEqual([{
+      account_id: APPLICANT_ACCOUNT, type: 'payment-reversed', title: 'Payment reversed',
+      body: 'Your payment was reversed, so the fee is still unpaid. Please pay again to continue your application.',
+      deep_link: `/applications/${applicationId}/pay`,
+    }]);
+  });
+
+  it.each(['Payment Verified', 'Approved'] as const)('a refund at %s sends it back to Assessed too', async (status) => {
+    const { applicationId, paymentId } = await paidAt(status);
+
+    const result = await payments.undo({
+      paymentId, kind: 'Refunded', officer: otherCashier,
+      reason: 'The revised assessment lowered the fee; the payment is being returned.',
+    });
+
+    expect(result).toMatchObject({ ok: true, lifecycleStatus: 'Assessed' });
+    expect(await lifecycleOf(applicationId)).toBe('Assessed');
+    expect((await noticesOf(applicationId)).map((notice) => [notice.type, notice.title]))
+      .toEqual([['payment-refunded', 'Payment refunded']]);
+  });
+
+  it('from Payment Under Verification it goes back the way a rejection does, through Payment Submitted', async () => {
+    const { applicationId, paymentId } = await paidAt('Payment Under Verification');
+
+    await payments.undo({
+      paymentId, kind: 'Reversed', officer: otherCashier, reason: 'The transfer was recalled by the bank.',
+    });
+
+    // Sorted: both rows carry the same transaction's now().
+    const moves = await db.query<{ from_status: string; to_status: string }>(
+      `select from_status, to_status from application_transitions
+        where application_id = $1 and actor_account_id = $2`,
+      [applicationId, OTHER_CASHIER_ACCOUNT],
+    );
+    expect(moves.rows.map((move) => `${move.from_status} -> ${move.to_status}`).sort())
+      .toEqual(['Payment Submitted -> Assessed', 'Payment Under Verification -> Payment Submitted']);
+    expect(await lifecycleOf(applicationId)).toBe('Assessed');
+  });
+
+  it('the citizen can pay again and the application goes on as before', async () => {
+    const lifecycle = new LifecycleService(db, () => now);
+    const { applicationId, paymentId } = await paidAt('For Approval');
+    await payments.undo({
+      paymentId, kind: 'Reversed', officer: otherCashier, reason: 'The transfer was returned unpaid by the bank.',
+    });
+
+    const second = await submitted(applicationId);
+    expect(await lifecycle.transition({ applicationId, caller: applicant, to: 'Payment Submitted' }))
+      .toMatchObject({ ok: true, status: 'Payment Submitted' });
+    expect((await payments.verify({ paymentId: second, officer: cashier, officialReceiptNumber: nextReceipt() })).ok)
+      .toBe(true);
+    const chain = await lifecycle.followOn({
+      applicationId,
+      hops: [
+        { caller: cashier, to: 'Payment Under Verification' },
+        { caller: cashier, to: 'Payment Verified' },
+        { caller: cashier, to: 'For Approval' },
+      ],
+    });
+
+    expect(chain).toEqual({ status: 'For Approval', stoppedAt: null });
+    expect((await lifecycle.snapshot(applicationId))?.paymentVerified).toBe(true);
+  });
+
+  it('lets Super Admin reverse a payment they verified themselves, and the application still goes back', async () => {
+    const { applicationId, paymentId } = await paidAt('Approved', superAdmin);
+
+    const result = await payments.undo({
+      paymentId, kind: 'Reversed', officer: superAdmin, reason: 'The bank confirms this deposit never settled.',
+    });
+
+    expect(result).toMatchObject({ ok: true, lifecycleStatus: 'Assessed' });
+    expect(await lifecycleOf(applicationId)).toBe('Assessed');
+  });
+
+  it('changes nothing, the payment included, when the application cannot be moved back', async () => {
+    // A cashier with no assignment to this permit type: the lifecycle refuses
+    // the move, and the reversal is refused with it rather than leaving a
+    // reversed payment on an application that goes on as if paid.
+    const { applicationId, paymentId } = await paidAt('For Approval');
+
+    const result = await payments.undo({
+      paymentId, kind: 'Reversed', officer: unassignedCashier, reason: 'The cheque bounced; the bank returned it.',
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: 'move-refused', refusal: { kind: 'not-permitted' } });
+    expect((await statusOf(paymentId)).status).toBe('Paid');
+    expect(await lifecycleOf(applicationId)).toBe('For Approval');
+    expect(await noticesOf(applicationId)).toEqual([]);
+    const audit = await db.query(
+      `select 1 from audit_events where action = 'payment.reversed' and subject_id = $1`, [paymentId],
+    );
+    expect(audit.rows).toEqual([]);
+  });
+
+  it('leaves it where it is while another payment on it is still being checked', async () => {
+    const { applicationId, paymentId } = await paidAt('For Approval');
+    await db.query(
+      `insert into payments (order_of_payment_id, application_id, reference_number, amount_centavos, method,
+                             status, submitted_by)
+       select order_of_payment_id, application_id, 'BDO-SECOND', amount_centavos, 'Bank Transfer',
+              'Pending Verification', submitted_by
+         from payments where id = $1`,
+      [paymentId],
+    );
+
+    const result = await payments.undo({
+      paymentId, kind: 'Reversed', officer: otherCashier, reason: 'The cheque bounced; the bank returned it.',
+    });
+
+    expect(result).toMatchObject({ ok: true, lifecycleStatus: 'For Approval' });
+    expect(await noticesOf(applicationId)).toEqual([]);
+  });
+
+  it('a refund after the application was rejected leaves it closed and asks nobody to pay', async () => {
+    const { applicationId, paymentId } = await paidAt('For Approval');
+    await db.query(`update applications set lifecycle_status = 'Rejected' where id = $1`, [applicationId]);
+
+    const result = await payments.undo({
+      paymentId, kind: 'Refunded', officer: otherCashier, reason: 'The application was rejected; the fee goes back.',
+    });
+
+    expect(result).toMatchObject({ ok: true, lifecycleStatus: 'Rejected' });
+    expect(await noticesOf(applicationId)).toEqual([]);
+  });
+
+  it('still refuses once a permit is generated, and the application stays where it is', async () => {
+    const { applicationId, paymentId } = await paidAt('Approved');
+    await db.query(
+      `insert into generated_permits (application_id, permit_number, issued_date, generated_by)
+       values ($1,'FP-2026-000076', now(), $2)`,
+      [applicationId, REVIEWER_ACCOUNT],
+    );
+
+    const result = await payments.undo({
+      paymentId, kind: 'Refunded', officer: otherCashier, reason: 'The revised assessment lowered the fee.',
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: 'invalid' });
+    expect(await lifecycleOf(applicationId)).toBe('Approved');
+    expect((await statusOf(paymentId)).status).toBe('Paid');
+  });
+
+  it('the move back is refused by hand while the payment is still Paid', async () => {
+    const lifecycle = new LifecycleService(db, () => now);
+    const { applicationId } = await paidAt('For Approval');
+
+    const moved = await lifecycle.transition({ applicationId, caller: otherCashier, to: 'Assessed' });
+
+    expect(moved).toMatchObject({ ok: false, refusal: { kind: 'precondition-unmet', unmet: ['no-paid-payment'] } });
   });
 });
 
