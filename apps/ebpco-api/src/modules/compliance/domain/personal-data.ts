@@ -868,6 +868,9 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     attempted_at: none('account-lifetime'),
     attempts: none('account-lifetime'),
     failure_detail: content('account-lifetime', 'delivery diagnosis'),
+    // Migration 077: when the attempt was planned. A timestamp about a notice,
+    // not about the person; the email sender only picks rows where it is set.
+    planned_at: none('account-lifetime'),
   },
 
   notification_preferences: {

@@ -293,6 +293,15 @@ const schema = z
      */
     MAIL_TEST_INBOX: z.string().email().optional(),
     /**
+     * Citizen notices ("Order of Payment ready", "Permit ready to claim") go
+     * out by email through the mailer above (migration 077,
+     * EmailDeliveryService). Off by default, and off means each planned email
+     * is set aside as 'skipped' rather than kept: switching this on later
+     * starts with the next notice and never sends a backlog. Needs
+     * MAIL_DRIVER=smtp too; the console mailer sends nothing.
+     */
+    NOTIFICATION_EMAIL_ENABLED: boolFromEnv(false),
+    /**
      * Sign-in stops asking TEST accounts — staff on the reserved `.test`
      * domain, never a super admin — for an authenticator code (see
      * domain/test-accounts.ts). For testing positions quickly; refused in

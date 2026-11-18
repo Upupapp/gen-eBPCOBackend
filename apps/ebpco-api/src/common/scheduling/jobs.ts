@@ -5,6 +5,7 @@ import { AuditService } from '../../modules/compliance/application/audit.service
 import { DocumentService } from '../../modules/documents/application/document.service';
 import { NotificationService } from '../../modules/notifications/application/notification.service';
 import { PushDeliveryService } from '../../modules/notifications/application/push-delivery.service';
+import { EmailDeliveryService } from '../../modules/notifications/application/email-delivery.service';
 import { DataExportService } from '../../modules/compliance/application/data-export.service';
 import { deepLinkFor, entryFor } from '../../modules/notifications/domain/catalog';
 import { LifecycleStatus } from '../../modules/applications/domain/lifecycle';
@@ -86,14 +87,21 @@ export function auditVerificationJob(audit: AuditService, logger: StructuredLogg
 
 /**
  * Plans delivery for notifications nobody has planned yet, then sends the push
- * attempts that are due.
+ * and email attempts that are due.
  *
- * Push goes out over FCM when a service account is configured. Email and SMS
- * still have no provider (E-1, M-27): their attempts stay queued, and the
- * detail line says so on every run — claiming those were "dispatched" would be
- * the most consequential lie in this file.
+ * Push goes out over FCM when a service account is configured. Email goes out
+ * through the account mailer (SMTP) when NOTIFICATION_EMAIL_ENABLED is on, in
+ * bounded batches with backoff (migration 077, EmailDeliveryService). SMS
+ * still has no provider (E-1, M-27): its attempts stay queued, and the detail
+ * line says so on every run — claiming those were "dispatched" would be the
+ * most consequential lie in this file. The same goes for email while it is
+ * off: the line says NOT SENT and how many were set aside.
  */
-export function notificationDispatchJob(notifications: NotificationService, push: PushDeliveryService): Job {
+export function notificationDispatchJob(
+  notifications: NotificationService,
+  push: PushDeliveryService,
+  email: EmailDeliveryService,
+): Job {
   return {
     name: 'notification-dispatch',
     // Short: it runs every minute and does bounded work.
@@ -107,12 +115,21 @@ export function notificationDispatchJob(notifications: NotificationService, push
       const attempts = await notifications.planPending(200);
       const planned = attempts.length === 0 ? 'nothing new to plan' : `${attempts.length} attempt(s) planned`;
 
-      if (!push.configured) {
-        return `${planned}; push NOT SENT — FCM is not configured; email/SMS NOT SENT — no provider`;
+      let pushLine = 'push NOT SENT — FCM is not configured';
+      if (push.configured) {
+        const sent = await push.sendDue(100);
+        pushLine = `push sent ${sent.sent}, retrying ${sent.retrying}, failed ${sent.failed}, `
+          + `devices pruned ${sent.prunedDevices}`;
       }
-      const sent = await push.sendDue(100);
-      return `${planned}; push sent ${sent.sent}, retrying ${sent.retrying}, failed ${sent.failed}, `
-        + `devices pruned ${sent.prunedDevices}; email/SMS NOT SENT — no provider`;
+
+      const off = email.offReason;
+      const mailed = await email.sendDue(50);
+      const emailLine = off === null
+        ? `email sent ${mailed.sent}, failed ${mailed.failed}, retrying ${mailed.retrying}, `
+          + `skipped ${mailed.skipped}`
+        : `email NOT SENT — ${off}; ${mailed.skipped} set aside`;
+
+      return `${planned}; ${pushLine}; ${emailLine}; SMS NOT SENT — no provider`;
     },
   };
 }

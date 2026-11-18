@@ -213,7 +213,7 @@ effect of booting.
 |---|---|---|
 | `document-retention` | hourly | Deletes documents whose application closed longer ago than `DOCUMENT_RETENTION_DAYS`. **Unset means it deletes nothing and says so** — the period is the LGU's (M-15), and one invented here would be a data-minimisation decision made by the wrong party. |
 | `audit-chain-verification` | daily | Reads every audit row and checks every link. Fails loudly on a break; does **not** take the instance out of rotation, because the evidence is historical and refusing traffic would not protect it. What it needs is a person. |
-| `notification-dispatch` | every minute | Plans delivery and **queues** attempts. **Nothing is sent** — push, email and SMS all need a provider that has not been chosen. The detail line says `NOT SENT` on every run so this cannot be mistaken for working. |
+| `notification-dispatch` | every minute | Plans delivery, then sends what is due: **push** over FCM when `FCM_SERVICE_ACCOUNT_JSON_BASE64` is set; **email** (at most 50 a run, verified addresses only, backoff 5/30/120/360 min, failed after 5 tries) through the account mailer when `NOTIFICATION_EMAIL_ENABLED=true` and `MAIL_DRIVER=smtp` — while off, planned emails are marked `skipped`, never sent later (migration 077 did the same to the backlog). **SMS** has no provider and stays queued. The detail line says, per channel, what was sent and what was `NOT SENT`. |
 | `operational-data-purge` | daily | Idempotency keys past 48h, expired or consumed refresh tokens, used password-reset tickets. |
 
 **Every job must be safe to run twice.** The lease expires so a SIGKILLed
@@ -289,8 +289,11 @@ This is the section to read before a pilot.
 - **Nothing alerts on `consecutive_failures`.** The number is recorded and
   nothing watches it, so a job that has been failing for a week looks exactly
   like one that has been working.
-- **No notification is ever sent.** The dispatch job plans and queues; no
-  provider exists. An applicant is told nothing by any channel.
+- **No SMS is ever sent**, and email only once `NOTIFICATION_EMAIL_ENABLED` is
+  switched on. Push goes out over FCM; SMS has no provider and its attempts
+  stay queued. Notice emails are tested against a stand-in mailer only; their
+  real deliverability (SPF/DKIM on the sending domain, spam folders) is the
+  provider's and has not been measured.
 - **No log aggregation, metrics or alerting.** The service emits structured JSON
   with correlation ids; nothing collects it.
 - **Hosting is undecided** (E-1/E-2, M-27). Everything above assumes a

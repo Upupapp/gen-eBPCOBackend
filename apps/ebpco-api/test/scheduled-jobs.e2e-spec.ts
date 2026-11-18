@@ -20,10 +20,17 @@ import { dataExportExpiryJob, dataExportJob } from '../src/common/scheduling/job
 import { ObjectStore } from '../src/modules/documents/domain/object-store';
 import { StaffNotificationService } from '../src/modules/notifications/application/staff-notification.service';
 import { PushDeliveryService } from '../src/modules/notifications/application/push-delivery.service';
+import { EmailDeliveryService } from '../src/modules/notifications/application/email-delivery.service';
 import { SecretBox } from '../src/modules/identity/domain/secret-box';
 
 /** Push not configured: attempts queue, nothing is sent. */
 const noPush = (): PushDeliveryService => new PushDeliveryService({} as SqlClient, new SecretBox('x'.repeat(32)), null);
+/** Email switched off (the default): planned emails are set aside, nothing is sent. */
+const noEmail = (): EmailDeliveryService => new EmailDeliveryService(
+  db, { real: false, send: () => Promise.reject(new Error('should not be called')) },
+  { enabled: false, portalBaseUrl: 'https://citizen.example', testInboxConfigured: false },
+  new StructuredLogger('error', () => undefined), () => now,
+);
 
 /**
  * The four jobs, driven by the scheduler, against a real database.
@@ -237,11 +244,14 @@ describe('notification dispatch', () => {
       [randomUUID(), ACCOUNT],
     );
 
-    await runner().runIfDue(notificationDispatchJob(new NotificationService(db, () => now), noPush()));
+    await runner().runIfDue(notificationDispatchJob(new NotificationService(db, () => now), noPush(), noEmail()));
 
     const row = await jobRow('notification-dispatch');
     expect(row.last_outcome).toBe('succeeded');
     expect(row.last_detail).toContain('NOT SENT');
+    // Each channel says for itself whether it went out (migration 077).
+    expect(row.last_detail).toContain('email NOT SENT — switched off (NOTIFICATION_EMAIL_ENABLED); 1 set aside');
+    expect(row.last_detail).toContain('SMS NOT SENT — no provider');
 
     const queued = await db.query<{ n: string }>('select count(*) as n from notification_deliveries');
     expect(Number(queued.rows[0]!.n)).toBeGreaterThan(0);
@@ -255,10 +265,10 @@ describe('notification dispatch', () => {
     );
     const notifications = new NotificationService(db, () => now);
 
-    await runner().runIfDue(notificationDispatchJob(notifications, noPush()));
+    await runner().runIfDue(notificationDispatchJob(notifications, noPush(), noEmail()));
     const after = await db.query<{ n: string }>('select count(*) as n from notification_deliveries');
     now = new Date(now.getTime() + 120_000);
-    await runner().runIfDue(notificationDispatchJob(notifications, noPush()));
+    await runner().runIfDue(notificationDispatchJob(notifications, noPush(), noEmail()));
 
     const again = await db.query<{ n: string }>('select count(*) as n from notification_deliveries');
     expect(again.rows[0]!.n).toBe(after.rows[0]!.n);
@@ -287,7 +297,7 @@ describe('a scheduler tick', () => {
       [
         retentionJob({ runRetention: () => Promise.resolve({ deleted: 0, skippedOpen: 0 }) } as unknown as DocumentService, 3650),
         auditVerificationJob(audit, logger()),
-        notificationDispatchJob(new NotificationService(db, () => now), noPush()),
+        notificationDispatchJob(new NotificationService(db, () => now), noPush(), noEmail()),
         operationalPurgeJob(db, () => now),
       ],
       logger(),
@@ -349,7 +359,7 @@ describe('every seeded job has something to run it', () => {
     const registered = [
       retentionJob({ runRetention: () => Promise.resolve({ deleted: 0, skippedOpen: 0 }) } as unknown as DocumentService, null),
       auditVerificationJob(new AuditService(db, () => now), logger()),
-      notificationDispatchJob(new NotificationService(db, () => now), noPush()),
+      notificationDispatchJob(new NotificationService(db, () => now), noPush(), noEmail()),
       operationalPurgeJob(db, () => now),
       dataExportJob(new DataExportService(db, store, () => now), db),
       dataExportExpiryJob(new DataExportService(db, store, () => now)),

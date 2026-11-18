@@ -124,7 +124,9 @@ export function planDelivery(options: {
 
   // ── email ────────────────────────────────────────────────────────────
   // Always. It is the record of notice, and it makes no noise, so quiet hours
-  // do not apply to it.
+  // do not apply to it. Planned always; SENDING is narrower (verified address,
+  // a switched-off category for a non-statutory notice): see notice-email.ts,
+  // which records each email it does not send as 'skipped' with the reason.
   immediate.push('email');
 
   // ── push ─────────────────────────────────────────────────────────────

@@ -296,6 +296,9 @@ import { ErasureService } from '../compliance/application/erasure.service';
     // The walk-in intake consumes the same pre-registration email proof the
     // citizen sign-up does (submission.service.ts fileOnBehalf).
     RegistrationVerificationService,
+    // Citizen notice emails (notifications module, EmailDeliveryService) go
+    // out over the same mailer as the account emails, not a second transport.
+    MAILER,
   ],
 })
 export class IdentityModule {}

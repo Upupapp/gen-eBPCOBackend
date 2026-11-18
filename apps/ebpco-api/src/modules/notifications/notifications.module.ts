@@ -4,6 +4,7 @@ import { SQL_CLIENT } from '../../persistence/persistence.module';
 import { SqlClient } from '../../persistence/sql-client';
 import { NotificationService } from './application/notification.service';
 import { PushDeliveryService } from './application/push-delivery.service';
+import { EmailDeliveryService } from './application/email-delivery.service';
 import { FcmSender } from './infrastructure/fcm-sender';
 import { NotificationsController } from './transport/notifications.controller';
 import { StaffNotificationService } from './application/staff-notification.service';
@@ -11,15 +12,17 @@ import { StaffNotificationsController } from './transport/staff-notifications.co
 import { StructuredLogger } from '../../common/logging/logger';
 import { AppConfig, CONFIG } from '../../config/app-config';
 import { SecretBox } from '../identity/domain/secret-box';
+import { MAILER, Mailer } from '../identity/infrastructure/mailer';
 
 /**
  * The applicant's feed, their preferences, and the plan for delivering each
  * notice.
  *
  * The controller serves the applicant's own feed, preferences and devices. Push
- * is sent through Firebase Cloud Messaging (PushDeliveryService); email and SMS
- * still need a provider (E-1, M-27), so their planned attempts stay queued for
- * whichever is chosen.
+ * is sent through Firebase Cloud Messaging (PushDeliveryService); email through
+ * the account mailer, MAILER from the identity module (EmailDeliveryService,
+ * migration 077), once NOTIFICATION_EMAIL_ENABLED is on. SMS still needs a
+ * provider (E-1, M-27), so its planned attempts stay queued.
  */
 @Module({
   providers: [
@@ -54,8 +57,21 @@ import { SecretBox } from '../identity/domain/secret-box';
       useFactory: (db: SqlClient, tokens: SecretBox, config: AppConfig) =>
         new PushDeliveryService(db, tokens, FcmSender.fromBase64(config.FCM_SERVICE_ACCOUNT_JSON_BASE64)),
     },
+    {
+      // Email over the same mailer as password resets and verification codes:
+      // its SMTP settings, its MAIL_FROM, and its MAIL_TEST_INBOX redirect for
+      // `.test` accounts. Links point at the Citizen Portal, as reset links do.
+      provide: EmailDeliveryService,
+      inject: [SQL_CLIENT, MAILER, CONFIG, StructuredLogger],
+      useFactory: (db: SqlClient, mailer: Mailer, config: AppConfig, logger: StructuredLogger) =>
+        new EmailDeliveryService(db, mailer, {
+          enabled: config.NOTIFICATION_EMAIL_ENABLED,
+          portalBaseUrl: config.USER_PORTAL_BASE_URL,
+          testInboxConfigured: config.MAIL_TEST_INBOX !== undefined,
+        }, logger),
+    },
   ],
   controllers: [NotificationsController, StaffNotificationsController],
-  exports: [NotificationService, StaffNotificationService, PushDeliveryService],
+  exports: [NotificationService, StaffNotificationService, PushDeliveryService, EmailDeliveryService],
 })
 export class NotificationsModule {}

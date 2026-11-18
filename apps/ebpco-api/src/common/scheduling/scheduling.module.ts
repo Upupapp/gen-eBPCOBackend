@@ -14,6 +14,7 @@ import { NotificationService } from '../../modules/notifications/application/not
 import { NotificationsModule } from '../../modules/notifications/notifications.module';
 import { StaffNotificationService } from '../../modules/notifications/application/staff-notification.service';
 import { PushDeliveryService } from '../../modules/notifications/application/push-delivery.service';
+import { EmailDeliveryService } from '../../modules/notifications/application/email-delivery.service';
 import { Job, JobRunner } from './job-runner';
 import { Scheduler } from './scheduler';
 import {
@@ -52,18 +53,19 @@ export const SCHEDULER = Symbol('EBPCO_SCHEDULER');
       inject: [
         JOB_RUNNER, SQL_CLIENT, StructuredLogger, DRAIN_STATE, CONFIG,
         DocumentService, AuditService, NotificationService, DataExportService,
-        StaffNotificationService, PushDeliveryService,
+        StaffNotificationService, PushDeliveryService, EmailDeliveryService,
       ],
       useFactory: (
         runner: JobRunner, db: SqlClient, logger: StructuredLogger, drain: DrainState,
         config: AppConfig, documents: DocumentService, audit: AuditService,
         notifications: NotificationService, dataExports: DataExportService,
         staffNotices: StaffNotificationService, push: PushDeliveryService,
+        email: EmailDeliveryService,
       ): Scheduler => {
         const jobs: Job[] = [
           retentionJob(documents, config.DOCUMENT_RETENTION_DAYS),
           auditVerificationJob(audit, logger),
-          notificationDispatchJob(notifications, push),
+          notificationDispatchJob(notifications, push, email),
           operationalPurgeJob(db),
           dataExportJob(dataExports, db),
           dataExportExpiryJob(dataExports),
