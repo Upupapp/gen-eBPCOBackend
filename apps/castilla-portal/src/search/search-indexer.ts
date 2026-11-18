@@ -1,6 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import { SQL_CLIENT, SqlClient } from '../persistence/sql-client';
+import { inTransaction } from '../persistence/transaction';
+
+/**
+ * One rebuild at a time, whoever runs it: a confirm, a revert or the
+ * search:reindex script. Two at once would each clear the table and then both
+ * insert the same primary keys.
+ */
+const REBUILD_LOCK = 4713_0009;
 
 /**
  * Rebuilds the search index from the published content.
@@ -20,10 +28,25 @@ import { SQL_CLIENT, SqlClient } from '../persistence/sql-client';
 export class SearchIndexer {
   constructor(@Inject(SQL_CLIENT) private readonly db: SqlClient) {}
 
+  /**
+   * A rebuild of its own, in one transaction: a search running alongside it
+   * sees the old index or the new one, never the empty table in between.
+   */
   async rebuild(): Promise<{ offices: number; permits: number }> {
-    await this.db.query('delete from search_documents');
+    return inTransaction(this.db, (tx) => this.rebuildIn(tx));
+  }
 
-    const offices = await this.db.query<{ n: number }>(`
+  /**
+   * A rebuild inside the caller's transaction — the confirmation workflow's —
+   * so the index commits, or rolls back, with the change that made it stale.
+   */
+  async rebuildIn(tx: SqlClient): Promise<{ offices: number; permits: number }> {
+    await tx.query(`select pg_advisory_xact_lock(${String(REBUILD_LOCK)})`);
+    // A derived table, rebuilt whole from the published content; nothing in it
+    // exists anywhere else, so clearing it loses nothing.
+    await tx.query('delete from search_documents');
+
+    const offices = await tx.query<{ n: number }>(`
       with services as (
         select office_id, string_agg(service, ' ') as text
           from office_services group by office_id
@@ -72,7 +95,7 @@ export class SearchIndexer {
         left join contacts ct on ct.office_id = o.id
       returning 1 as n`);
 
-    const permits = await this.db.query<{ n: number }>(`
+    const permits = await tx.query<{ n: number }>(`
       with requirements as (
         select permit_id, string_agg(requirement, ' ') as text
           from permit_requirements group by permit_id

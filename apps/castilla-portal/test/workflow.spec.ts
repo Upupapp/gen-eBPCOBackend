@@ -3,7 +3,11 @@ import { join } from 'node:path';
 
 import { PGlite } from '@electric-sql/pglite';
 
+import { OfficesRepository } from '../src/offices/offices.repository';
+import { OfficialsRepository } from '../src/officials/officials.repository';
 import { migrate } from '../src/persistence/migrator';
+import { SearchIndexer } from '../src/search/search-indexer';
+import { SearchRepository } from '../src/search/search.repository';
 import { Seeder } from '../src/seed/seeder';
 import { ExtractedPortalData } from '../src/seed/extracted';
 import { ConfirmationService } from '../src/workflow/confirmation.service';
@@ -261,6 +265,180 @@ describe('the backlog is the LGU’s to-do list', () => {
     for (const entry of backlog) {
       expect(entry.label).not.toMatch(/^[0-9a-f-]{36}$/);
     }
+  });
+});
+
+describe('confirming publishes the value that was confirmed', () => {
+  // Until 2026-11-18 confirming flipped the state and wrote nothing else, so
+  // the public read served whatever the column already held.
+  const office = async (slug: string): Promise<string> =>
+    (await db.query<{ id: string }>('select id from offices where slug = $1', [slug]))
+      .rows[0]!.id;
+
+  const proposeAndConfirm = async (
+    entityType: string, entityId: string, fieldName: string, proposedValue: string,
+  ) => {
+    const proposed = await workflow.propose({
+      entityType, entityId, fieldName, proposedValue,
+      sourceDescription: 'the LGU Citizen\'s Charter, page 12, read at the counter',
+      sourcedOn: '2026-11-18', method: 'official-document', proposedBy: 'ana@castilla.gov.ph',
+    });
+    if (!proposed.ok) throw new Error(`propose failed: ${proposed.reason}`);
+    return workflow.confirm(proposed.value, 'ben@castilla.gov.ph');
+  };
+
+  it('serves the proposed contact, never the withheld mailbox it replaces', async () => {
+    // The finding, exactly: the MSWDO's email is a personal Gmail address,
+    // withheld at seed. Confirming an institutional replacement published the
+    // Gmail address instead.
+    const mswdo = await office('municipal-social-welfare');
+    const seeded = await db.query<{ value: string; state: string }>(
+      `select c.value, fs.state::text as state from office_contacts c
+         join field_state fs on fs.entity_type = 'office' and fs.entity_id = c.office_id::text
+          and fs.field_name = 'contact.email'
+        where c.office_id = $1 and c.field_name = 'email'`, [mswdo]);
+    expect(seeded.rows[0]?.state).toBe('withheld');
+    const withheld = seeded.rows[0]!.value;
+
+    expect((await proposeAndConfirm('office', mswdo, 'contact.email', 'mswdo@castilla.gov.ph'))
+      .ok).toBe(true);
+
+    const detail = await new OfficesRepository(db).detail('municipal-social-welfare');
+    expect(detail?.contact?.['email']).toBe('mswdo@castilla.gov.ph');
+    expect(JSON.stringify(detail)).not.toContain(withheld);
+
+    // Overwritten, not lost: the audit row keeps what was there.
+    const trail = await db.query<{ prior_value: string | null }>(
+      `select prior_value from audit_log where action = 'confirmed'
+          and entity_id = $1 and field_name = 'contact.email'`, [mswdo]);
+    expect(trail.rows[0]?.prior_value).toBe(withheld);
+  });
+
+  it('serves a contact confirmed for an office that had none stored', async () => {
+    const treasurer = await anOffice();
+    await proposeAndConfirm('office', treasurer, 'contact.telephone', '(056) 211-0042');
+
+    const detail = await new OfficesRepository(db).detail('municipal-treasurer');
+    expect(detail?.contact?.['telephone']).toBe('(056) 211-0042');
+  });
+
+  it('keeps a confirmed personal mailbox withheld, per the owner’s ruling', async () => {
+    const treasurer = await anOffice();
+    expect((await proposeAndConfirm(
+      'office', treasurer, 'contact.email', 'treasurer.castilla@gmail.com')).ok).toBe(true);
+
+    const detail = await new OfficesRepository(db).detail('municipal-treasurer');
+    expect(detail?.contact?.['email']).toBeUndefined();
+    const state = await db.query<{ state: string }>(
+      `select state::text from field_state
+        where entity_id = $1 and field_name = 'contact.email'`, [treasurer]);
+    expect(state.rows[0]?.state).toBe('withheld');
+  });
+
+  it('confirms a placeholder head instead of failing at COMMIT', async () => {
+    // Placeholder heads have no name stored, and the 005 trigger refuses a
+    // confirmed head with nothing to serve. The route answered 500, always.
+    const treasurer = await anOffice();
+    const result = await proposeAndConfirm(
+      'office', treasurer, 'head', 'Juan D. Dela Cruz\nMunicipal Treasurer');
+
+    expect(result.ok).toBe(true);
+    const detail = await new OfficesRepository(db).detail('municipal-treasurer');
+    expect(detail?.head).toEqual({ name: 'Juan D. Dela Cruz', position: 'Municipal Treasurer' });
+  });
+
+  it('refuses a placeholder head proposal that does not say the position', async () => {
+    const result = await workflow.propose({
+      entityType: 'office', entityId: await anOffice(), fieldName: 'head',
+      proposedValue: 'Juan D. Dela Cruz',
+      sourceDescription: 'the LGU Citizen\'s Charter, page 12, read at the counter',
+      sourcedOn: '2026-11-18', method: 'official-document', proposedBy: 'ana@castilla.gov.ph',
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('head-needs-a-position');
+  });
+
+  it('replaces a written head, keeping the position and dropping the old initials', async () => {
+    const assessor = await office('municipal-assessor');
+    await db.query("update offices set head_initials = 'GHA' where id = $1", [assessor]);
+
+    await proposeAndConfirm('office', assessor, 'head', 'Maria L. Santos');
+
+    const detail = await new OfficesRepository(db).detail('municipal-assessor');
+    expect(detail?.head).toEqual({ name: 'Maria L. Santos', position: 'Municipal Assessor' });
+  });
+
+  it("refuses to give an elected official's office a second copy of the head", async () => {
+    const elected = await db.query<{ id: string }>(
+      'select id from offices where head_official_id is not null limit 1');
+    const result = await workflow.propose({
+      entityType: 'office', entityId: elected.rows[0]!.id, fieldName: 'head',
+      proposedValue: 'Somebody Else\nMunicipal Mayor',
+      sourceDescription: 'the LGU Citizen\'s Charter, page 12, read at the counter',
+      sourcedOn: '2026-11-18', method: 'official-document', proposedBy: 'ana@castilla.gov.ph',
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('head-is-an-official');
+  });
+
+  it("serves an official's confirmed name", async () => {
+    // The ABC President seat, seeded as a placeholder name.
+    const seat = (await db.query<{ id: string }>(
+      "select id from officials where name = 'Name pending confirmation'")).rows[0]!.id;
+
+    await proposeAndConfirm('official', seat, 'name', 'Hon. Rosa M. Lim');
+
+    const names = (await new OfficialsRepository(db).list()).map((o) => o.name);
+    expect(names).toContain('Hon. Rosa M. Lim');
+    expect(names).not.toContain('Name pending confirmation');
+  });
+
+  it('refuses a new figure for a magnitude, whose number it cannot carry', async () => {
+    const population = (await db.query<{ id: string }>(
+      "select id from profile_fields where label = 'Population'")).rows[0]!.id;
+    const result = await workflow.propose({
+      entityType: 'profile', entityId: population, fieldName: 'value',
+      proposedValue: '64,000 (2024 Census)',
+      sourceDescription: 'the PSA 2024 census table for Sorsogon, read directly',
+      sourcedOn: '2026-11-18', method: 'official-document', proposedBy: 'ana@castilla.gov.ph',
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('magnitude-needs-its-number');
+  });
+});
+
+describe('search follows the publication gate as it moves', () => {
+  it('finds a value once confirmed and stops finding it once reverted', async () => {
+    // search:reindex was the only thing that rebuilt the index, so a reverted
+    // contact stayed findable by typing it in until somebody ran it.
+    const indexer = new SearchIndexer(db);
+    await indexer.rebuild();
+    const indexed = new ConfirmationService(db, () => new Date(), undefined, indexer);
+    const search = new SearchRepository(db);
+    const find = async () =>
+      (await search.search({ term: '0917-555-0188', limit: 10 })).map((r) => r.slug);
+    const treasurer = await anOffice();
+
+    const proposed = await indexed.propose({
+      entityType: 'office', entityId: treasurer, fieldName: 'contact.telephone',
+      proposedValue: '0917-555-0188',
+      sourceDescription: 'the LGU Citizen\'s Charter, page 12, read at the counter',
+      sourcedOn: '2026-11-18', method: 'official-document', proposedBy: 'ana@castilla.gov.ph',
+    });
+    if (!proposed.ok) throw new Error(proposed.reason);
+    expect(await find()).not.toContain('municipal-treasurer');
+
+    await indexed.confirm(proposed.value, 'ben@castilla.gov.ph');
+    expect(await find()).toContain('municipal-treasurer');
+
+    await indexed.revert('office', treasurer, 'contact.telephone', 'ben@castilla.gov.ph');
+    expect(await find()).not.toContain('municipal-treasurer');
   });
 });
 

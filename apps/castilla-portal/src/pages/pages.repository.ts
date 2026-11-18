@@ -26,6 +26,9 @@ export interface PageRevision {
   recordedAt: string;
 }
 
+/** How a staff-written revision is credited in public. */
+export const STAFF_AUTHOR = 'LGU Castilla staff';
+
 @Injectable()
 export class PagesRepository {
   constructor(@Inject(SQL_CLIENT) private readonly db: SqlClient) {}
@@ -75,14 +78,25 @@ export class PagesRepository {
     return pages;
   }
 
-  /** Newest first. The placeholder must stay readable after the LGU replaces it. */
+  /**
+   * Newest first. The placeholder must stay readable after the LGU replaces it.
+   *
+   * PUBLIC, and so the author is said without naming the account. The stored
+   * author of a staff edit is the editor's sign-in address, and publishing it
+   * hands anyone the list of content accounts to try passwords against — the
+   * enumeration the sign-in route takes care never to allow. The address stays
+   * where staff can read it: in the stored row and in the audit trail.
+   */
   async revisions(key: string): Promise<PageRevision[]> {
     const { rows } = await this.db.query<{
       title: string; body: string; is_placeholder: boolean;
       author: string; recorded_at: Date;
     }>(
-      `select title, body, is_placeholder, author, recorded_at
-         from content_page_revisions where key = $1 order by recorded_at desc, id`, [key]);
+      `select title, body, is_placeholder,
+              case when position('@' in author) > 0 then $2 else author end as author,
+              recorded_at
+         from content_page_revisions where key = $1 order by recorded_at desc, id`,
+      [key, STAFF_AUTHOR]);
 
     return rows.map((row) => ({
       title: row.title, body: row.body, isPlaceholder: row.is_placeholder,

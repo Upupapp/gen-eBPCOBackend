@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { Pool } from 'pg';
 
 import { BundledFile, FormImporter } from '../src/forms/form-importer';
+import { announceContentChanged } from '../src/http/external-changes';
 
 /**
  * Imports the portal's bundled application forms and reconciles them against
@@ -49,6 +50,11 @@ async function main(): Promise<number> {
     console.log(`portal commit ${commit.slice(0, 7)}: ${files.length} bundled files`);
     console.log(`  imported ${report.imported}, unchanged ${report.unchanged}, `
       + `superseded ${report.superseded}, links ${report.linked}`);
+
+    // The running API cannot see this process's writes, so its ETags for
+    // /forms, /permits and the rest would keep answering 304 with the old
+    // revision. This tells it to expire them.
+    await announceContentChanged(pool, 'forms');
 
     for (const rejected of report.rejected) {
       console.error(`  REJECTED ${rejected.file}: ${rejected.reason}`);

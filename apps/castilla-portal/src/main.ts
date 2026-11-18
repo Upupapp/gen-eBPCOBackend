@@ -1,11 +1,14 @@
 import 'reflect-metadata';
 
 import compress from '@fastify/compress';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 
 import { AppModule } from './app.module';
+import { ContentVersions } from './http/cache';
+import { listenForContentChanges } from './http/external-changes';
 
 /**
  * The production bootstrap.
@@ -56,6 +59,15 @@ async function bootstrap(): Promise<void> {
   app.enableCors({ origin: [...defaultOrigins, ...extraOrigins] });
 
   app.enableShutdownHooks();
+
+  // forms:import, search:reindex and the seeder write from processes of their
+  // own and announce it on a Postgres channel; this connection hears them and
+  // expires the ETags this process holds. Its own Client, not one of the pool's:
+  // a LISTEN lives on one session for as long as the process does.
+  const log = new Logger('ContentChanges');
+  listenForContentChanges(
+    () => new Client({ connectionString }), app.get(ContentVersions),
+    (message) => log.warn(message));
 
   const port = Number(process.env['PORT'] ?? 3000);
   await app.listen(port, '0.0.0.0');

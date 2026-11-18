@@ -60,8 +60,17 @@ export class CacheInterceptor implements NestInterceptor {
       return of(undefined);
     }
 
-    return next.handle().pipe(tap(() => {
-      void reply.header('ETag', etag);
+    return next.handle().pipe(tap({
+      next: () => {
+        void reply.header('ETag', etag);
+      },
+      // An error is not a version of the resource. A 404 for an announcement
+      // scheduled for later, sent with the resource's tag and a public max-age,
+      // would be revalidated with that tag and kept, by 304, after it went live.
+      error: () => {
+        void reply.removeHeader('ETag');
+        void reply.header('Cache-Control', 'no-store');
+      },
     }));
   }
 }

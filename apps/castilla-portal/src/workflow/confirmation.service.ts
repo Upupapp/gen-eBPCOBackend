@@ -3,9 +3,29 @@ import { ContentVersions } from '../http/cache';
 import { invalidateFor } from '../http/invalidation';
 import { inTransaction } from '../persistence/transaction';
 import { requiresTwoPeople } from './four-eyes';
+import { Refusal, publishConfirmedValue, refusalFor } from './served-value';
 
 export interface Sql {
   query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
+}
+
+/**
+ * The search index, rebuilt INSIDE the confirming or reverting transaction.
+ *
+ * Inside rather than after, because the index must never disagree with the
+ * publication gate: a reverted contact that stays searchable is the side
+ * channel the indexer exists to close, and a rebuild that fails rolls the
+ * change back with it instead of leaving the two out of step.
+ */
+export interface SearchIndex {
+  rebuildIn(tx: Sql): Promise<unknown>;
+}
+
+/** Thrown inside a transaction to roll it back and answer with a refusal. */
+class Refused extends Error {
+  constructor(readonly refusal: Refusal) {
+    super(refusal.reason);
+  }
 }
 
 export interface ProposalInput {
@@ -56,6 +76,8 @@ export class ConfirmationService {
      * predate TAB 13 construct it with two arguments.
      */
     private readonly versions?: ContentVersions,
+    /** Optional for the same reason; the application module always supplies it. */
+    private readonly search?: SearchIndex,
   ) {}
 
   /**
@@ -78,6 +100,13 @@ export class ConfirmationService {
           + 'someone else could check — an office, a document, a page, and when it was read.',
       };
     }
+
+    // A proposal that could never be confirmed is refused now, while a person
+    // can still act on the sentence. Opened, it would sit in the one open slot
+    // its field has, and block every later proposal for that field.
+    const refused = await refusalFor(
+      this.db, input.entityType, input.entityId, input.fieldName, input.proposedValue);
+    if (refused !== null) return { ok: false, ...refused };
 
     try {
       const created = await this.db.query<{ id: string }>(
@@ -166,6 +195,14 @@ export class ConfirmationService {
         };
       }
 
+      // Asked again here, after the lock, in case the record changed since the
+      // proposal was made. Thrown rather than returned, so the transition
+      // above rolls back and the proposal stays open.
+      const refused = await refusalFor(
+        tx, proposal.entity_type, proposal.entity_id, proposal.field_name,
+        proposal.proposed_value);
+      if (refused !== null) throw new Refused(refused);
+
       const sourced = await tx.query<{ id: string }>(
         `insert into provenance (entity_type, entity_id, field_name, source_description,
                                  source_url, sourced_on, method)
@@ -183,35 +220,52 @@ export class ConfirmationService {
         [proposal.entity_type, proposal.entity_id, proposal.field_name],
       );
 
+      // The value the proposal named goes into the column the public read
+      // serves. Opening the gate alone published whatever that column already
+      // held — see served-value.ts.
+      const published = await publishConfirmedValue(
+        tx, proposal.entity_type, proposal.entity_id, proposal.field_name,
+        proposal.proposed_value);
+
       await tx.query(
         `insert into field_state (entity_type, entity_id, field_name, state)
-         values ($1,$2,$3,'confirmed')
+         values ($1,$2,$3,$4::confirmation_state)
          on conflict (entity_type, entity_id, field_name)
-         do update set state = 'confirmed', updated_at = now()`,
-        [proposal.entity_type, proposal.entity_id, proposal.field_name],
+         do update set state = excluded.state, updated_at = now()`,
+        [proposal.entity_type, proposal.entity_id, proposal.field_name, published.state],
       );
 
       await tx.query(
         `insert into field_value_history (entity_type, entity_id, field_name, value, state,
                                           proposal_id, recorded_by)
-         values ($1,$2,$3,$4,'confirmed',$5,$6)`,
+         values ($1,$2,$3,$4,$5::confirmation_state,$6,$7)`,
         [proposal.entity_type, proposal.entity_id, proposal.field_name,
-         proposal.proposed_value, proposalId, confirmedBy],
+         proposal.proposed_value, published.state, proposalId, confirmedBy],
       );
 
       await audit(tx, {
         actor: confirmedBy, action: 'confirmed',
         entityType: proposal.entity_type, entityId: proposal.entity_id,
         fieldName: proposal.field_name,
-        priorValue: previous.rows[0]?.value ?? null,
+        // What a citizen was actually served before, where the field has a
+        // column of its own: the value history starts empty for every seeded
+        // fact, so it cannot say what an overwrite replaced.
+        priorValue: published.prior === undefined
+          ? previous.rows[0]?.value ?? null : published.prior,
         newValue: proposal.proposed_value,
         // The source the confirmation rested on, one hop away rather than a
         // join nobody remembers to make.
         provenanceId: sourced.rows[0]?.id ?? null,
-        detail: `proposed by ${proposal.proposed_by}`,
+        detail: [`proposed by ${proposal.proposed_by}`, published.note]
+          .filter((part) => part !== null).join('; '),
       });
 
+      await this.search?.rebuildIn(tx);
+
       return { ok: true as const, value: undefined };
+    }).catch((error: unknown) => {
+      if (error instanceof Refused) return { ok: false as const, ...error.refusal };
+      throw error;
     });
 
     if (result.ok) await this.invalidate(proposal.entity_type, proposal.entity_id);
@@ -271,6 +325,10 @@ export class ConfirmationService {
         // No new value: reverting changes the STATE, not the text.
         detail: 'confirmed -> pending',
       });
+
+      // Out of the index in the same transaction it leaves public view, or the
+      // reverted value stays findable by typing it into search.
+      await this.search?.rebuildIn(tx);
 
       return { ok: true as const, value: undefined };
     });

@@ -63,8 +63,22 @@ export const Cacheable = (
 export class ContentVersions {
   private readonly nonce = randomBytes(8).toString('hex');
   private readonly versions = new Map<string, number>();
+  /** Bumped by `bumpAll`, and part of every tag. */
+  private generation = 0;
+  /**
+   * Moments at which content changes with nobody acting: a scheduled notice
+   * going live, a notice lapsing. Soonest first.
+   */
+  private readonly deadlines: { at: number; keys: readonly string[] }[] = [];
+
+  /**
+   * The clock deadlines are read against. A property rather than a constructor
+   * argument so the container can build this with none; tests move it.
+   */
+  now: () => number = () => Date.now();
 
   versionOf(key: string): number {
+    this.settle();
     return this.versions.get(key) ?? 0;
   }
 
@@ -74,15 +88,46 @@ export class ContentVersions {
    * citizen can read, so expiring caches for one would be pure waste.
    */
   bump(...keys: string[]): void {
-    for (const key of keys) this.versions.set(key, this.versionOf(key) + 1);
+    for (const key of keys) this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+  }
+
+  /**
+   * Every tag, at once. For a change made outside this process, whose effect
+   * on individual keys nobody here can know (see external-changes.ts).
+   */
+  bumpAll(): void {
+    this.generation += 1;
+  }
+
+  /**
+   * Bump `keys` when `at` arrives.
+   *
+   * Announcements go live and lapse by the clock, with no request and no job
+   * marking the moment, so a counter bumped only by people would hand a
+   * returning visitor a 304 for the list as it was before the typhoon advisory
+   * went live. Settled lazily, on the next tag asked for — still no database
+   * read on a revalidation.
+   */
+  expireAt(at: Date, ...keys: string[]): void {
+    if (at.getTime() <= this.now()) return;
+    this.deadlines.push({ at: at.getTime(), keys });
+    this.deadlines.sort((a, b) => a.at - b.at);
   }
 
   etagFor(key: string): string {
+    const version = this.versionOf(key);
     const digest = createHash('sha256')
-      .update(`${this.nonce}:${key}:${String(this.versionOf(key))}`)
+      .update(`${this.nonce}:${String(this.generation)}:${key}:${String(version)}`)
       .digest('base64url')
       .slice(0, 27);
     // Strong, not weak: the bytes for a given key and version are identical.
     return `"${digest}"`;
+  }
+
+  private settle(): void {
+    const now = this.now();
+    while (this.deadlines[0] !== undefined && this.deadlines[0].at <= now) {
+      this.bump(...this.deadlines.shift()!.keys);
+    }
   }
 }

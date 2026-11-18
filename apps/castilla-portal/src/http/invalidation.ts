@@ -51,9 +51,14 @@ export async function invalidateFor(
     case 'page':
       versions.bump('pages', `page:${entityId}`);
       return;
-    case 'announcement':
-      versions.bump('announcements');
+    case 'announcement': {
+      // The detail route is keyed by slug, and a withdrawn notice whose
+      // detail tag never moves is served by 304 to everyone who saw it.
+      const { rows } = await db.query<{ slug: string }>(
+        'select slug from announcements where slug = $1 or id::text = $1', [entityId]);
+      versions.bump('announcements', ...rows.map((row) => `announcement:${row.slug}`));
       return;
+    }
     case 'profile':
       versions.bump('municipality');
       return;

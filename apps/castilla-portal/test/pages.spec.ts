@@ -1,4 +1,4 @@
-import { PagesRepository } from '../src/pages/pages.repository';
+import { PagesRepository, STAFF_AUTHOR } from '../src/pages/pages.repository';
 import { PagesService } from '../src/pages/pages.service';
 import { Harness, harness } from './http-harness';
 
@@ -110,7 +110,9 @@ describe('revision history', () => {
     const history = await pages.revisions('privacy-policy');
     expect(history).toHaveLength(1);
     expect(history[0]?.body).toBe(placeholder);
-    expect(history[0]?.author).toBe('ana@castilla.gov.ph');
+    // Credited to whoever wrote the placeholder — the portal's own source —
+    // not to ana, who replaced it.
+    expect(history[0]?.author).toContain('privacy.html');
   });
 
   it('can state third-party data flows', async () => {
@@ -163,6 +165,71 @@ describe('revision history', () => {
     const history = await pages.revisions('mission');
 
     expect(history.map((r) => r.body)).toEqual(['Replacement one.', before]);
+  });
+
+  it('credits each archived text to the person who wrote it, when they wrote it', async () => {
+    // The finding: every revision named the editor who REPLACED the text, at
+    // the moment of replacing, so each attribution was shifted by one.
+    await service.replace('seal-description', {
+      title: 'The Municipal Seal', body: 'Written by ana.', isPlaceholder: true,
+    }, 'ana@castilla.gov.ph');
+    const anaWroteAt = (await pages.byKey('seal-description'))!.updatedAt;
+    await service.replace('seal-description', {
+      title: 'The Municipal Seal', body: 'Written by ben.', isPlaceholder: true,
+    }, 'ben@castilla.gov.ph');
+
+    const stored = await api.db.query<{ body: string; author: string; recorded_at: Date }>(
+      `select body, author, recorded_at from content_page_revisions
+        where key = 'seal-description' order by recorded_at desc`);
+    expect(stored.rows[0]?.body).toBe('Written by ana.');
+    expect(stored.rows[0]?.author).toBe('ana@castilla.gov.ph');
+    expect(stored.rows[0]?.recorded_at.toISOString()).toBe(anaWroteAt);
+    expect(stored.rows[1]?.author).toContain('SEAL_DESCRIPTION');
+  });
+
+  it('supersedes an open proposal about the words it replaces', async () => {
+    // Confirming it afterwards would mark the NEW, unsourced words confirmed on
+    // the strength of a source somebody read for the old ones.
+    const { rows } = await api.db.query<{ id: string }>(
+      `insert into proposals (entity_type, entity_id, field_name, proposed_value,
+                              source_description, sourced_on, method, proposed_by)
+       values ('page', 'vision', 'body', 'the vision as it stands',
+               'the LGU executive order adopting the vision', date '2026-11-18',
+               'official-document', 'ana@castilla.gov.ph')
+       returning id`);
+
+    await service.replace('vision', {
+      title: 'Vision', body: 'A different vision.', isPlaceholder: true,
+    }, 'ben@castilla.gov.ph');
+
+    const after = await api.db.query<{ status: string }>(
+      'select status::text from proposals where id = $1', [rows[0]!.id]);
+    expect(after.rows[0]?.status).toBe('superseded');
+  });
+});
+
+describe('the public revision history names no staff account', () => {
+  it('says a staff edit was by LGU staff, never which sign-in made it', async () => {
+    // GET /pages/:key/revisions is public. It returned the editors' sign-in
+    // addresses, which is the list of accounts to try passwords against.
+    await service.replace('history', {
+      title: 'History of Castilla', body: 'A first edit.', isPlaceholder: false,
+    }, 'ana@castilla.gov.ph');
+    await service.replace('history', {
+      title: 'History of Castilla', body: 'A second edit.', isPlaceholder: false,
+    }, 'ben@castilla.gov.ph');
+
+    const { status, body } = await api.get('/pages/history/revisions');
+
+    expect(status).toBe(200);
+    expect(JSON.stringify(body)).not.toContain('@');
+    const revisions = (body as { revisions: { body: string; author: string }[] }).revisions;
+    expect(revisions.find((r) => r.body === 'A first edit.')?.author).toBe(STAFF_AUTHOR);
+
+    // The address is kept where staff read it.
+    const stored = await api.db.query<{ author: string }>(
+      "select author from content_page_revisions where key = 'history' and body = 'A first edit.'");
+    expect(stored.rows[0]?.author).toBe('ana@castilla.gov.ph');
   });
 });
 

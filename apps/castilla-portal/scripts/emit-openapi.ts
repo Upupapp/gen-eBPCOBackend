@@ -153,7 +153,11 @@ const document = {
           'A proposal changes NOTHING a citizen can read until it is confirmed — that is what '
           + 'makes the four-eyes rule meaningful rather than merely delaying harm. The proposer '
           + 'is taken from the session and MUST NOT be sent in the body; an undeclared key is '
-          + 'refused outright. Requires `content:propose`.',
+          + 'refused outright. An office `head` is the name on the first line and, optionally, '
+          + 'the position on the second; the position is required when the office has no head '
+          + 'on record. A proposal that could never be confirmed (an unknown contact field, a '
+          + 'second name for a head who is an elected official, a new figure for a counted '
+          + 'magnitude) is refused with 409. Requires `content:propose`.',
         security: [{ bearer: [] }],
         requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ProposalRequest' } } } },
         responses: {
@@ -170,7 +174,9 @@ const document = {
         description:
           'Refused when the confirmer is the proposer, for a contact field or an official\'s '
           + 'name — a change to a real person needs two people. Enforced in authorisation before '
-          + 'the handler AND in the domain. Requires `content:confirm`.',
+          + 'the handler AND in the domain. Confirming publishes the proposed value itself, '
+          + 'except that a personal mailbox is stored and kept withheld. Requires '
+          + '`content:confirm`.',
         security: [{ bearer: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
         responses: {
@@ -352,7 +358,8 @@ const document = {
       get: {
         summary: 'What this page said before',
         description:
-          'Newest first, each with an author and a timestamp. The privacy policy in particular '
+          'Newest first, each with who wrote it and when. A staff edit is credited to '
+          + '"LGU Castilla staff", never to a sign-in address. The privacy policy in particular '
           + 'will be replaced by an LGU-authored document, and the placeholder must remain '
           + 'retrievable: what the site said at a given time is a fact about the site.',
         parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }],

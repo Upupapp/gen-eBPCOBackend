@@ -1,7 +1,9 @@
 import { ExtractedEntity, ExtractedPortalData, expressionOf, spreadsOf } from './extracted';
 import { formatMagnitude } from '../municipality/magnitude';
 import { provenanceFor } from './provenance';
+import { announceContentChanged } from '../http/external-changes';
 import type { OfficialRole } from '../officials/officials.repository';
+import { isInstitutionalContact } from '../workflow/served-value';
 
 /**
  * Importing the portal's committed data without losing a field, a source or a
@@ -406,6 +408,10 @@ export class Seeder {
       await this.state('profile', id, 'value', this.stateOf(f, 'value'), f, unsourced);
     }
 
+    // The seeder runs outside the API, so it cannot expire the API's ETags
+    // itself. It says so on the channel the API listens to.
+    if (this.writes > 0) await announceContentChanged(this.db, 'seed');
+
     return {
       portalCommit: data.commit,
       counts: {
@@ -585,7 +591,9 @@ export class Seeder {
       // Institutional unless the value is plainly a person's mailbox. The
       // owner's ruling withholds personal contacts, and this is the column that
       // makes the ruling decidable.
-      const institutional = !/@gmail\.|@yahoo\.|@hotmail\./i.test(value);
+      // The same test the confirmation workflow applies, so a mailbox withheld
+      // here cannot be published by confirming it.
+      const institutional = isInstitutionalContact(value);
       await this.upsert(
         `insert into office_contacts (office_id, field_name, value, is_institutional)
          values ($1,$2,$3,$4)

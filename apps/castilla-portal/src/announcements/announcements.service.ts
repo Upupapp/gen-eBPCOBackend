@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationBootstrap } from '@nestjs/common';
 
 import { audit } from '../audit/audit';
 import { ContentVersions } from '../http/cache';
@@ -31,11 +31,42 @@ export type LifecycleResult =
  * the layer that makes sure there is a name to give it.
  */
 @Injectable()
-export class AnnouncementsService {
+export class AnnouncementsService implements OnApplicationBootstrap {
   constructor(
     @Inject(SQL_CLIENT) private readonly db: SqlClient,
     private readonly versions?: ContentVersions,
   ) {}
+
+  /**
+   * The go-live and lapse moments still ahead, registered with the cache when
+   * the process starts. The tags are new anyway (a restart changes them all);
+   * what would be lost is the NEXT change, the one nobody makes by hand.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    if (this.versions === undefined) return;
+    const { rows } = await this.db.query<{
+      slug: string; published_at: Date; expires_at: Date | null;
+    }>(
+      `select slug, published_at, expires_at from announcements
+        where status = 'published' and (published_at > now() or expires_at > now())`);
+    for (const row of rows) this.expireOnTime(row.slug, row.published_at, row.expires_at);
+  }
+
+  /**
+   * Both of an announcement's cached answers — the list it appears in and its
+   * own page. Bumping only the list left the detail tag unchanged forever, so
+   * a withdrawn notice kept being served by 304 to anyone who had seen it.
+   */
+  private expire(slug: string): void {
+    this.versions?.bump('announcements', `announcement:${slug}`);
+  }
+
+  /** The same two, again at the moments the clock changes what they say. */
+  private expireOnTime(slug: string, at: Date, expiresAt: Date | null): void {
+    const keys = ['announcements', `announcement:${slug}`];
+    this.versions?.expireAt(at, ...keys);
+    if (expiresAt !== null) this.versions?.expireAt(expiresAt, ...keys);
+  }
 
   async draft(input: DraftAnnouncement, actor: string): Promise<LifecycleResult> {
     if (actor.trim() === '') return { ok: false, reason: 'actor-required' };
@@ -92,8 +123,10 @@ export class AnnouncementsService {
       newValue: at.toISOString(),
       detail: expiresAt === undefined ? null : `expires ${expiresAt.toISOString()}`,
     });
-    // Publication is one of the three moments public content changes.
-    this.versions?.bump('announcements');
+    // Publication is one of the three moments public content changes — and a
+    // scheduled one, or one with an expiry, changes again later on its own.
+    this.expire(slug);
+    this.expireOnTime(slug, at, expiresAt ?? null);
     return { ok: true, id };
   }
 
@@ -129,7 +162,7 @@ export class AnnouncementsService {
     });
     // And withdrawal is the third — the one where a stale cache would keep
     // showing a notice the LGU has taken down.
-    this.versions?.bump('announcements');
+    this.expire(slug);
     return { ok: true, id };
   }
 

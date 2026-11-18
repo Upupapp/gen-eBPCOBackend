@@ -1,7 +1,12 @@
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { AnnouncementsService } from '../src/announcements/announcements.service';
 import { ContentVersions } from '../src/http/cache';
+import {
+  CONTENT_CHANGED, announceContentChanged, listenForContentChanges,
+} from '../src/http/external-changes';
 import { ConfirmationService } from '../src/workflow/confirmation.service';
 import { Harness, harness } from './http-harness';
 
@@ -150,6 +155,176 @@ describe('invalidation happens at the three moments content changes', () => {
       'office', await officeId('municipal-civil-registrar'), 'contact.location', 'ben@x.ph');
 
     expect((await call('/offices/municipal-civil-registrar')).headers['etag']).not.toBe(after);
+  });
+});
+
+describe('the running application expires what its workflow changes', () => {
+  // The caching tests above build the workflow with the cache themselves.
+  // The application's own module built it WITHOUT one until 2026-11-18, so in
+  // production a confirm or a revert expired nothing at all.
+  it('expires the office and re-indexes search when confirmed through the app', async () => {
+    const app = api.app.get(ConfirmationService);
+    const office = (await api.db.query<{ id: string }>(
+      "select id from offices where slug = 'general-services'")).rows[0]!.id;
+    const before = (await call('/offices/general-services')).headers['etag']!;
+    const searchBefore = (await call('/search?q=0917-555-0177')).headers['etag']!;
+
+    const proposed = await app.propose({
+      entityType: 'office', entityId: office, fieldName: 'contact.telephone',
+      proposedValue: '0917-555-0177',
+      sourceDescription: "the LGU Citizen's Charter, page 12, read at the counter",
+      sourcedOn: '2026-11-18', method: 'official-document', proposedBy: 'ana@castilla.gov.ph',
+    });
+    if (!proposed.ok) throw new Error(proposed.reason);
+    expect((await app.confirm(proposed.value, 'ben@castilla.gov.ph')).ok).toBe(true);
+
+    const after = await call('/offices/general-services', { 'if-none-match': before });
+    expect(after.statusCode).toBe(200);
+    expect((JSON.parse(after.body) as { contact?: Record<string, string> }).contact?.['telephone'])
+      .toBe('0917-555-0177');
+
+    const search = await call('/search?q=0917-555-0177', { 'if-none-match': searchBefore });
+    expect(search.statusCode).toBe(200);
+    expect((JSON.parse(search.body) as { results: { slug: string }[] }).results
+      .map((r) => r.slug)).toContain('general-services');
+  });
+});
+
+describe('an announcement’s own page expires with it', () => {
+  const HOUR = 60 * 60 * 1000;
+  const announcements = () => api.app.get(AnnouncementsService);
+
+  afterEach(() => { versions.now = () => Date.now(); });
+
+  it('stops answering 304 for a withdrawn notice', async () => {
+    // Withdrawal bumped only the list. The detail tag never moved, so anyone
+    // who had read the notice was told by 304 to keep showing it.
+    await announcements().draft({
+      slug: 'cache-withdrawn', title: 'Road closure', category: 'advisory',
+      body: 'The road to the port is closed.',
+    }, 'ana@castilla.gov.ph');
+    await announcements().publish(
+      'cache-withdrawn', 'ana@castilla.gov.ph', new Date(Date.now() - HOUR));
+    const seen = await call('/announcements/cache-withdrawn');
+    expect(seen.statusCode).toBe(200);
+
+    await announcements().withdraw('cache-withdrawn', 'ben@castilla.gov.ph', 'wrong road');
+
+    const again = await call('/announcements/cache-withdrawn',
+      { 'if-none-match': seen.headers['etag']! });
+    expect(again.statusCode).toBe(404);
+  });
+
+  it('changes the tags when a scheduled notice goes live, with nobody acting', async () => {
+    await announcements().draft({
+      slug: 'cache-scheduled', title: 'Typhoon advisory', category: 'advisory',
+      body: 'Signal No. 2 from 6 PM.',
+    }, 'ana@castilla.gov.ph');
+    const goLive = new Date(Date.now() + HOUR);
+    await announcements().publish('cache-scheduled', 'ana@castilla.gov.ph', goLive);
+
+    const list = (await call('/announcements')).headers['etag']!;
+    const detail = versions.etagFor('announcement:cache-scheduled');
+
+    // The clock passes the moment. Nothing else happens.
+    versions.now = () => goLive.getTime() + 1;
+
+    expect((await call('/announcements')).headers['etag']).not.toBe(list);
+    expect(versions.etagFor('announcement:cache-scheduled')).not.toBe(detail);
+  });
+
+  it('sends no tag and no public caching with an error', async () => {
+    // A 404 carrying the resource's tag and a public max-age is kept by 304
+    // after the resource exists.
+    const missing = await call('/announcements/not-yet-or-never');
+
+    expect(missing.statusCode).toBe(404);
+    expect(missing.headers['etag']).toBeUndefined();
+    expect(missing.headers['cache-control']).toBe('no-store');
+  });
+});
+
+describe('deadlines', () => {
+  it('bumps the named keys once the moment passes, and not before', () => {
+    const own = new ContentVersions();
+    let now = 1_000;
+    own.now = () => now;
+    own.expireAt(new Date(2_000), 'announcements');
+    const before = own.etagFor('announcements');
+    const offices = own.etagFor('offices');
+
+    now = 1_999;
+    expect(own.etagFor('announcements')).toBe(before);
+    now = 2_000;
+    expect(own.etagFor('announcements')).not.toBe(before);
+    expect(own.etagFor('offices')).toBe(offices);
+  });
+
+  it('ignores a moment already past, which the caller bumps itself', () => {
+    const own = new ContentVersions();
+    own.now = () => 5_000;
+    const before = own.etagFor('announcements');
+    own.expireAt(new Date(4_000), 'announcements');
+
+    expect(own.etagFor('announcements')).toBe(before);
+  });
+});
+
+describe('changes made outside the API process', () => {
+  // forms:import, search:reindex and the seeder run in processes of their
+  // own, and could not bump this process's counters: clients kept getting 304
+  // for the superseded form until somebody restarted the API.
+  class FakeClient extends EventEmitter {
+    readonly queries: string[] = [];
+    ended = false;
+    connect(): Promise<void> { return Promise.resolve(); }
+    query(sql: string): Promise<void> { this.queries.push(sql); return Promise.resolve(); }
+    end(): Promise<void> { this.ended = true; return Promise.resolve(); }
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('is announced on a channel the database delivers', async () => {
+    const heard: string[] = [];
+    const unlisten = await api.db.listen(CONTENT_CHANGED, (payload) => { heard.push(payload); });
+
+    await announceContentChanged(api.db, 'forms');
+    await settle();
+    await unlisten();
+
+    expect(heard).toEqual(['forms']);
+  });
+
+  it('expires every tag when a notice arrives, and listens again after a drop', async () => {
+    const own = new ContentVersions();
+    const clients: FakeClient[] = [];
+    const listening = listenForContentChanges(() => {
+      const client = new FakeClient();
+      clients.push(client);
+      return client;
+    }, own, () => undefined, 5);
+    await settle();
+    expect(clients[0]!.queries).toEqual([`listen ${CONTENT_CHANGED}`]);
+
+    const forms = own.etagFor('forms');
+    clients[0]!.emit('notification', { channel: CONTENT_CHANGED, payload: 'forms' });
+    expect(own.etagFor('forms')).not.toBe(forms);
+
+    const unrelated = own.etagFor('forms');
+    clients[0]!.emit('notification', { channel: 'somebody_else', payload: 'x' });
+    expect(own.etagFor('forms')).toBe(unrelated);
+
+    // A dropped connection: whatever was announced in the gap is lost, so
+    // reconnecting expires everything too.
+    const beforeDrop = own.etagFor('search');
+    clients[0]!.emit('end');
+    await settle();
+    expect(clients).toHaveLength(2);
+    expect(clients[1]!.queries).toEqual([`listen ${CONTENT_CHANGED}`]);
+    expect(own.etagFor('search')).not.toBe(beforeDrop);
+
+    await listening.stop();
+    expect(clients[1]!.ended).toBe(true);
   });
 });
 

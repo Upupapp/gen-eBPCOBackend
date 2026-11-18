@@ -1,5 +1,6 @@
 import { Pool } from 'pg';
 
+import { announceContentChanged } from '../src/http/external-changes';
 import { SearchIndexer } from '../src/search/search-indexer';
 
 /**
@@ -10,7 +11,9 @@ import { SearchIndexer } from '../src/search/search-indexer';
  * index is a second source of truth that drifts silently — which is how a
  * withheld contact ends up searchable long after it was withdrawn.
  *
- * Run it after seeding, and after any content change.
+ * Run it after seeding, and after any content change made outside the API.
+ * Confirmations and reverts rebuild the index themselves, in their own
+ * transaction.
  */
 async function main(): Promise<number> {
   const connectionString = process.env['DATABASE_URL'];
@@ -23,6 +26,9 @@ async function main(): Promise<number> {
   try {
     const { offices, permits } = await new SearchIndexer(pool).rebuild();
     console.log(`indexed ${offices} offices and ${permits} permits`);
+    // The running API holds the search ETags in its own memory; without this
+    // it keeps answering 304 with results from the old index.
+    await announceContentChanged(pool, 'search');
     return 0;
   } finally {
     await pool.end();
