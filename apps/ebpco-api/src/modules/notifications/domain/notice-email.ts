@@ -15,14 +15,17 @@ import { CatalogEntry } from './catalog';
  * E-9 (ADR 0011) makes email the record of notice and plans one for every
  * notification. Sending is narrower than planning:
  *
+ * - Only the six types in `EMAILED_NOTICE_TYPES` (owner, 19 Nov 2026). Every
+ *   other notice is bell and push only, and its planned email is recorded as
+ *   skipped with that reason.
  * - Only to an address the citizen VERIFIED. An unverified address may be a
  *   typo, or someone else's; a permit notice sent there discloses the
  *   application to a stranger.
  * - A category the citizen switched off is respected, EXCEPT for a statutory
- *   notice: one that starts a clock the citizen can miss (Order of Payment,
- *   revision required, payment overdue...). That is the same line E-9 draws for
- *   SMS: "a mute is a preference about noise, not a waiver of notice". Owner
- *   decision pending; `STATUTORY_EMAIL_IGNORES_MUTE` is the one switch.
+ *   notice: one that starts a clock the citizen can miss. That is the same line
+ *   E-9 draws for SMS: "a mute is a preference about noise, not a waiver of
+ *   notice". All six emailed types are statutory, so a switch never stops
+ *   one of them; the Citizen Portal says so beside the switches.
  * - Never to a disabled (archived) account.
  * - A reserved `.test` address goes nowhere unless MAIL_TEST_INBOX is set, so
  *   without one it is skipped rather than handed to the provider to bounce.
@@ -31,8 +34,26 @@ import { CatalogEntry } from './catalog';
  * detail, ever carries the address or any other personal datum.
  */
 
-/** See the module comment. Flip to false to let a mute silence every email. */
+/**
+ * Owner decision (19 Nov 2026): a mute does not silence a notice that needs the
+ * citizen to act; the Citizen Portal says so beside the switches.
+ */
 export const STATUTORY_EMAIL_IGNORES_MUTE = true;
+
+/**
+ * The only notice types that are emailed (owner, 19 Nov 2026: Brevo's sending
+ * limit is shared with the account emails, so email is kept for what a business
+ * owner must not miss). Every other notice still reaches the portal's bell and
+ * the app's push: email does not repeat them.
+ */
+export const EMAILED_NOTICE_TYPES: ReadonlySet<string> = new Set([
+  'order-of-payment-issued', // must pay
+  'revision-required', // must fix something
+  'payment-reversed', // must pay again
+  'payment-refunded', // must pay again
+  'rejected', // the final result
+  'ready-for-release', // the permit can be claimed
+]);
 
 export const MAX_EMAIL_ATTEMPTS = 5;
 
@@ -69,6 +90,7 @@ export function decideNoticeEmail(options: {
   const { entry, recipient, testInboxConfigured } = options;
 
   if (entry === undefined) return { send: false, reason: 'not a catalogued notice type' };
+  if (!EMAILED_NOTICE_TYPES.has(entry.type)) return { send: false, reason: 'not an emailed notice type (bell and push only)' };
   if (recipient.kind !== 'applicant') return { send: false, reason: 'not a citizen account' };
   if (recipient.disabled) return { send: false, reason: 'account is disabled' };
   if (!recipient.verified) return { send: false, reason: 'email address not verified' };
@@ -175,9 +197,11 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+// True since the allow-list (19 Nov 2026): only must-act notices are emailed,
+// whatever the switches say; every other update is on the portal and the app.
 const FOOTNOTE =
-  'Notices that need you to act are always emailed. Other updates can be switched off '
-  + 'on the Citizen Portal under Profile, Notifications.';
+  'We email only notices that need you to act, and always send them. '
+  + 'Your other updates are under Notifications on the Citizen Portal.';
 
 /**
  * The email. The same shape and voice as the account emails

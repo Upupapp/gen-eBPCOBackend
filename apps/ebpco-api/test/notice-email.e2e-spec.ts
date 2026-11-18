@@ -84,13 +84,16 @@ afterEach(async () => {
 });
 
 describe('notice emails through the dispatch job', () => {
-  it('plans and emails on one tick, sends a test citizen\'s to the test inbox, and says so', async () => {
+  it('plans and emails on one tick, only must-act notices, a test citizen\'s to the test inbox, and says so', async () => {
     const real = await citizenWithApplication('juan@example.ph', 'BP-2026-000101');
     const tester = await citizenWithApplication('res-911@castilla.test', 'BP-2026-000102');
     await notice(real.account, real.application, 'ready-for-release', 'Permit ready to claim',
       'Open the application to see where to claim it, when, and what to bring.');
     await notice(tester.account, tester.application, 'order-of-payment-issued', 'Order of Payment ready',
       'Fees have been assessed. Open the application to see the breakdown and how to pay.');
+    // Bell and push only (owner, 19 Nov 2026): planned, never emailed.
+    await notice(real.account, real.application, 'approved', 'Application approved',
+      'Your application has been approved. Your permit is being generated.');
 
     const smtp = new RecordingSmtp();
     const logger = new StructuredLogger('info', (line) => lines.push(line));
@@ -106,7 +109,7 @@ describe('notice emails through the dispatch job', () => {
       "select last_outcome, last_detail from scheduled_jobs where name = 'notification-dispatch'",
     );
     expect(job.rows[0]).toMatchObject({ last_outcome: 'succeeded' });
-    expect(job.rows[0]!.last_detail).toContain('email sent 2, failed 0');
+    expect(job.rows[0]!.last_detail).toContain('email sent 2, failed 0, retrying 0, skipped 1');
     expect(job.rows[0]!.last_detail).toContain('SMS NOT SENT — no provider');
 
     // The real citizen's goes to them, untouched.
@@ -121,10 +124,16 @@ describe('notice emails through the dispatch job', () => {
     expect(toInbox.text).toContain(`${PORTAL}/payments/${tester.application}`);
     expect(smtp.sent).toHaveLength(2);
 
-    const statuses = await db.query<{ status: string }>(
-      "select status from notification_deliveries where channel = 'email'",
+    const statuses = await db.query<{ type: string; status: string; failure_detail: string | null }>(
+      `select n.type, d.status, d.failure_detail from notification_deliveries d
+         join notifications n on n.id = d.notification_id
+        where d.channel = 'email' order by n.type`,
     );
-    expect(statuses.rows.map((row) => row.status)).toEqual(['sent', 'sent']);
+    expect(statuses.rows.map((row) => [row.type, row.status, row.failure_detail])).toEqual([
+      ['approved', 'skipped', 'not an emailed notice type (bell and push only)'],
+      ['order-of-payment-issued', 'sent', null],
+      ['ready-for-release', 'sent', null],
+    ]);
     // Nothing about either citizen reached a log line.
     expect(lines.join('\n')).not.toMatch(/juan|castilla\.test|example\.ph/i);
 

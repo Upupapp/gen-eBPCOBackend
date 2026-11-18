@@ -1,7 +1,7 @@
 import { CATALOG, entryFor } from './catalog';
 import {
-  MAX_EMAIL_ATTEMPTS, NoticeRecipient, citizenPortalLink, decideNoticeEmail, describeSendFailure,
-  noticeEmail, retryDelayMinutes,
+  EMAILED_NOTICE_TYPES, MAX_EMAIL_ATTEMPTS, NoticeRecipient, citizenPortalLink, decideNoticeEmail,
+  describeSendFailure, noticeEmail, retryDelayMinutes,
 } from './notice-email';
 
 const PORTAL = 'https://citizen.castilla-ebpco.online';
@@ -17,7 +17,7 @@ const decide = (type: string, recipient: NoticeRecipient, testInboxConfigured = 
 
 describe('who gets a notice email', () => {
   it('sends to a verified citizen address', () => {
-    expect(decide('application-submitted', citizen())).toEqual({ send: true });
+    expect(decide('order-of-payment-issued', citizen())).toEqual({ send: true });
   });
 
   it('never sends to an address the citizen has not verified', () => {
@@ -26,26 +26,9 @@ describe('who gets a notice email', () => {
       .toEqual({ send: false, reason: 'email address not verified' });
   });
 
-  it('respects a category the citizen switched off', () => {
-    expect(decide('received-by-obo', citizen({ mutedCategories: ['applicationUpdates'] })))
-      .toEqual({ send: false, reason: 'category switched off by the citizen' });
-    expect(decide('payment-verified', citizen({ mutedCategories: ['payments'] })))
-      .toEqual({ send: false, reason: 'category switched off by the citizen' });
-  });
-
-  it('still emails a statutory notice in a switched-off category (E-9: a mute is not a waiver of notice)', () => {
-    for (const entry of CATALOG.filter((e) => e.statutory && e.serverGenerated)) {
-      expect(decide(entry.type, citizen({ mutedCategories: [entry.category] }))).toEqual({ send: true });
-    }
-  });
-
-  it('mutes only the categories switched off', () => {
-    expect(decide('received-by-obo', citizen({ mutedCategories: ['payments'] }))).toEqual({ send: true });
-  });
-
   it('never sends to a disabled (archived) account or a non-citizen one', () => {
-    expect(decide('approved', citizen({ disabled: true }))).toEqual({ send: false, reason: 'account is disabled' });
-    expect(decide('approved', citizen({ kind: 'staff' }))).toEqual({ send: false, reason: 'not a citizen account' });
+    expect(decide('rejected', citizen({ disabled: true }))).toEqual({ send: false, reason: 'account is disabled' });
+    expect(decide('rejected', citizen({ kind: 'staff' }))).toEqual({ send: false, reason: 'not a citizen account' });
   });
 
   it('skips a type outside the catalog', () => {
@@ -54,21 +37,58 @@ describe('who gets a notice email', () => {
 
   it('sends a .test address only when a test inbox will catch it', () => {
     const tester = citizen({ address: 'live.update.check@castilla.test' });
-    expect(decide('approved', tester, false))
+    expect(decide('ready-for-release', tester, false))
       .toEqual({ send: false, reason: 'test address and no test inbox configured' });
-    expect(decide('approved', tester, true)).toEqual({ send: true });
+    expect(decide('ready-for-release', tester, true)).toEqual({ send: true });
   });
 
   it('never puts the address in a reason', () => {
-    const cases: NoticeRecipient[] = [
-      citizen({ verified: false }), citizen({ disabled: true }), citizen({ mutedCategories: ['permitStatus'] }),
-      citizen({ address: 'x@castilla.test' }),
+    const cases: Array<[string, NoticeRecipient]> = [
+      ['rejected', citizen({ verified: false })], ['rejected', citizen({ disabled: true })],
+      ['approved', citizen()], ['rejected', citizen({ address: 'x@castilla.test' })],
     ];
-    for (const recipient of cases) {
-      const decision = decide('approved', recipient);
+    for (const [type, recipient] of cases) {
+      const decision = decide(type, recipient);
       expect(decision.send).toBe(false);
       if (!decision.send) expect(decision.reason).not.toMatch(/@|maria|castilla\.test/);
     }
+  });
+});
+
+describe('only the six must-act notices are emailed (owner, 19 Nov 2026)', () => {
+  const LISTED = ['order-of-payment-issued', 'revision-required', 'payment-reversed', 'payment-refunded',
+    'rejected', 'ready-for-release'];
+
+  it('lists exactly the six, each a catalogued, server-sent, statutory notice', () => {
+    expect([...EMAILED_NOTICE_TYPES].sort()).toEqual([...LISTED].sort());
+    for (const type of LISTED) {
+      expect(entryFor(type)).toMatchObject({ serverGenerated: true, statutory: true, requiresAction: true });
+    }
+  });
+
+  it('skips every other notice type: bell and push only', () => {
+    const others = CATALOG.filter((entry) => entry.serverGenerated && !EMAILED_NOTICE_TYPES.has(entry.type));
+    expect(others.length).toBeGreaterThan(0);
+    for (const entry of others) {
+      expect(decide(entry.type, citizen()))
+        .toEqual({ send: false, reason: 'not an emailed notice type (bell and push only)' });
+    }
+  });
+
+  it('emails a listed notice even when the citizen switched its category off', () => {
+    // Owner: a notice that needs the citizen to act is emailed whatever the
+    // switches say; the portal says so beside them.
+    const everyCategory = [...new Set(CATALOG.map((entry) => entry.category))];
+    for (const type of LISTED) {
+      expect(decide(type, citizen({ mutedCategories: everyCategory }))).toEqual({ send: true });
+    }
+  });
+
+  it('decides the type before anything about the person', () => {
+    // A bell-only notice to an unverified address says why it was not emailed
+    // in the terms that matter: it was never going to be.
+    expect(decide('approved', citizen({ verified: false })))
+      .toEqual({ send: false, reason: 'not an emailed notice type (bell and push only)' });
   });
 });
 
@@ -157,8 +177,8 @@ describe('the email itself', () => {
       + 'Fees have been assessed. Open the application to see the breakdown and how to pay.\n\n'
       + 'Application E-BPCO-2026-000031\n\n'
       + `Open it on the E-BPCO Citizen Portal:\n${PORTAL}/payments/${APP}\n\n`
-      + 'Notices that need you to act are always emailed. Other updates can be switched off '
-      + 'on the Citizen Portal under Profile, Notifications.',
+      + 'We email only notices that need you to act, and always send them. '
+      + 'Your other updates are under Notifications on the Citizen Portal.',
     );
     expect(email.html).toContain(`href="${PORTAL}/payments/${APP}"`);
     expect(email.html).toContain('Open Application');

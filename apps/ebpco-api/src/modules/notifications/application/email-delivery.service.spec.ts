@@ -53,7 +53,7 @@ const smtpError = (code: string, responseCode?: number): Error => Object.assign(
 const service = (mailer: Mailer, options: EmailDeliveryOptions = ENABLED): EmailDeliveryService =>
   new EmailDeliveryService(db, mailer, options, new StructuredLogger('info', (line) => lines.push(line)), () => now);
 
-async function notify(type = 'application-submitted', applicationId: string | null = APPLICATION): Promise<void> {
+async function notify(type = 'ready-for-release', applicationId: string | null = APPLICATION): Promise<void> {
   await db.query(
     `insert into notifications (id, account_id, type, title, body, application_id)
      select $1::uuid, $2::uuid, type, 'Title of ' || type, 'Body of ' || type, $3::uuid
@@ -130,9 +130,9 @@ describe('sending a notice email', () => {
     expect(mailer.sent).toHaveLength(1);
   });
 
-  it('links an ordinary update to the application, and one with no application to the dashboard', async () => {
-    await notify('received-by-obo');
-    await notify('account-update', null);
+  it('links a notice to its application, and one with no application to the dashboard', async () => {
+    await notify('rejected');
+    await notify('ready-for-release', null);
     const mailer = new FakeMailer();
 
     await service(mailer).sendDue();
@@ -153,21 +153,32 @@ describe('sending a notice email', () => {
     });
   });
 
-  it('respects a switched-off category, except for a statutory notice', async () => {
-    await new NotificationService(db, () => now).replacePreferences(ACCOUNT, {
-      mutedCategories: ['applicationUpdates', 'payments'],
-      quietHours: { enabled: true, start: '21:00', end: '07:00' },
-    });
-    await notify('received-by-obo');           // applicationUpdates, not statutory
-    await notify('order-of-payment-issued');   // payments, statutory
+  it('emails only the six must-act types; every other notice is bell and push only', async () => {
+    await notify('received-by-obo');
+    await notify('approved');
+    await notify('order-of-payment-issued');
     const mailer = new FakeMailer();
 
-    expect(await service(mailer).sendDue()).toMatchObject({ sent: 1, skipped: 1 });
+    expect(await service(mailer).sendDue()).toMatchObject({ sent: 1, skipped: 2 });
     expect(mailer.sent.map((email) => email.subject)).toEqual(['Title of order-of-payment-issued']);
-    expect((await emailRows()).map((row) => [row.status, row.failure_detail])).toEqual([
-      ['skipped', 'category switched off by the citizen'],
-      ['sent', null],
+    expect((await emailRows()).map((row) => [row.status, row.attempts, row.failure_detail])).toEqual([
+      ['skipped', 0, 'not an emailed notice type (bell and push only)'],
+      ['skipped', 0, 'not an emailed notice type (bell and push only)'],
+      ['sent', 1, null],
     ]);
+  });
+
+  it('emails a must-act notice even when the citizen switched its category off', async () => {
+    await new NotificationService(db, () => now).replacePreferences(ACCOUNT, {
+      mutedCategories: ['applicationUpdates', 'payments', 'permitStatus', 'documentReminders', 'appointments', 'account'],
+      quietHours: { enabled: true, start: '21:00', end: '07:00' },
+    });
+    for (const type of ['order-of-payment-issued', 'revision-required', 'payment-reversed', 'payment-refunded',
+      'rejected', 'ready-for-release']) await notify(type);
+    const mailer = new FakeMailer();
+
+    expect(await service(mailer).sendDue()).toMatchObject({ sent: 6, skipped: 0 });
+    expect((await emailRows()).every((row) => row.status === 'sent')).toBe(true);
   });
 
   it('never emails a disabled account', async () => {
@@ -230,7 +241,7 @@ describe('sending a notice email', () => {
 
     expect(lines).toHaveLength(1);
     const logged = JSON.parse(lines[0]!) as Record<string, unknown>;
-    expect(logged).toMatchObject({ level: 'warn', message: 'notice email not sent', noticeType: 'application-submitted' });
+    expect(logged).toMatchObject({ level: 'warn', message: 'notice email not sent', noticeType: 'ready-for-release' });
     for (const text of [lines.join('\n'), (await emailRow()).failure_detail ?? '']) {
       expect(text).not.toContain(ADDRESS);
       expect(text).not.toMatch(/maria|santos|example\.ph|BP-2026/i);
@@ -267,9 +278,9 @@ describe('while email sending is off', () => {
     // Switched on: only what is planned from now on goes out.
     await service(mailer).sendDue();
     expect(mailer.tries).toBe(0);
-    await notify('approved');
+    await notify('rejected');
     await service(mailer).sendDue();
-    expect(mailer.sent.map((email) => email.subject)).toEqual(['Title of approved']);
+    expect(mailer.sent.map((email) => email.subject)).toEqual(['Title of rejected']);
   });
 
   it('treats the console mailer as no provider', async () => {
@@ -322,9 +333,9 @@ describe('the backlog from before email sending (migration 077)', () => {
     expect(mailer.tries).toBe(0);
 
     // A notice planned after the migration is.
-    await notify('approved');
+    await notify('rejected');
     await service(mailer).sendDue();
-    expect(mailer.sent.map((email) => email.subject)).toEqual(['Title of approved']);
+    expect(mailer.sent.map((email) => email.subject)).toEqual(['Title of rejected']);
   });
 
   it('refuses a status outside the list', async () => {
