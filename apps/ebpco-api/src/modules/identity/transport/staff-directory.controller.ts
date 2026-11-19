@@ -25,7 +25,7 @@ const roleShape = z.string().refine(isStaffRole, {
 });
 
 const createShape = z.object({
-  email: z.string().email().max(320),
+  email: z.string().trim().email().max(320),
   // The officer's own name, shown on every decision they make. Optional only
   // because accounts made before names were recorded exist.
   fullName: z.string().trim().min(2).max(200).optional(),
@@ -43,7 +43,7 @@ const disableShape = z.object({
 }).strict();
 
 const patchShape = z.object({
-  email: z.string().email().max(320).optional(),
+  email: z.string().trim().email().max(320).optional(),
   // The name shown on the officer's decisions. Correctable, unlike the address.
   fullName: z.string().trim().min(2).max(200).optional(),
 }).strict().refine((body) => body.email !== undefined || body.fullName !== undefined, {

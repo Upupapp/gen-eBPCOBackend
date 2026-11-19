@@ -540,6 +540,11 @@ describe('sign-in over HTTP', () => {
     });
   });
 
+  it('takes an email copied with a space before or after it', async () => {
+    // Testers pasting from the testing sheet were refused "validation failed" (20 Nov).
+    expect((await signIn(app, '  maria@example.ph ')).statusCode).toBe(200);
+  });
+
   it('answers identically for an unknown account and a wrong password', async () => {
     const unknown = await signIn(app, 'nobody@example.ph');
     const wrong = await signIn(app, 'maria@example.ph', 'the wrong phrase entirely');

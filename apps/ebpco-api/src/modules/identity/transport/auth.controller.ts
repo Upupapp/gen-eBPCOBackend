@@ -35,7 +35,7 @@ import { teamsOf } from '../../applications/domain/teams';
 
 const credentials = z.object({
   grantType: z.literal('password'),
-  email: z.string().email().max(320),
+  email: z.string().trim().email().max(320),
   // Bounded. scrypt's cost comes from its parameters rather than the input
   // length, but the body limit still allows a one-megabyte "password" that has
   // to be read, copied and hashed on every attempt — and an unbounded field on
@@ -51,7 +51,7 @@ const credentials = z.object({
 const registration = z.object({
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
-  email: z.string().email().max(320),
+  email: z.string().trim().email().max(320),
   mobileNumber: z.string().regex(/^(09\d{9}|\+639\d{9})$/, 'must be 09XXXXXXXXX or +639XXXXXXXXX'),
   password: z.string().min(1).max(512),
   // Migration 038. Optional, not required: the mobile client's live request
@@ -126,15 +126,15 @@ const rectification = z.object({
   { message: 'name at least one field to correct' },
 );
 
-const registerEmailVerificationRequest = z.object({ email: z.string().email().max(320) }).strict();
+const registerEmailVerificationRequest = z.object({ email: z.string().trim().email().max(320) }).strict();
 const registerEmailVerificationConfirm = z.object({
-  email: z.string().email().max(320),
+  email: z.string().trim().email().max(320),
   code: z.string().regex(/^\d{6}$/, 'must be the six-digit code'),
 }).strict();
 
 const refreshRequest = z.object({ refreshToken: z.string().min(1) });
 const revokeRequest = z.object({ allSessions: z.boolean().optional() });
-const forgotRequest = z.object({ email: z.string().email().max(320) });
+const forgotRequest = z.object({ email: z.string().trim().email().max(320) });
 const resetRequest = z.object({
   token: z.string().uuid('must be a reset token'),
   password: z.string().min(1).max(512),

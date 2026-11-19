@@ -30,7 +30,7 @@ const LEVELS = ACCESS_LEVELS as readonly ['view', 'view-edit'];
 
 const requestShape = z.object({
   fullName: z.string().min(1).max(200),
-  email: z.string().email().max(320),
+  email: z.string().trim().email().max(320),
   mobile: z.string().min(7).max(40),
   officePosition: z.string().min(2).max(200),
   permitTypes: z.array(z.string().min(1).max(120)).min(1).max(30),

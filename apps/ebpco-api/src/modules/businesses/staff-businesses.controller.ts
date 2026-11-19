@@ -196,7 +196,7 @@ const registrationShape = z.object({
     // Required, and the schema is why: `applicants.account_id` is NOT NULL and
     // an account needs a unique address. An owner with no email cannot be
     // registered until that constraint changes -- which is a schema decision.
-    email: z.string().email().max(320),
+    email: z.string().trim().email().max(320),
     mobileNumber: z.string().min(7).max(20).optional(),
   }).strict(),
   business: z.object({
