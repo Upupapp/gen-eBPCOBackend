@@ -13,6 +13,7 @@ import { TokenService } from '../src/modules/identity/application/token.service'
 import {
   APPLICANT_SCOPES, PORTAL_ROLE_LABELS, ROLE_SCOPES, StaffRole, scopesFor,
 } from '../src/modules/identity/domain/account';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * WP-01 / TAB 00 — the role table, proved against the real route table.
@@ -106,6 +107,8 @@ const probe = async (route: string, token: string): Promise<number> => {
 beforeAll(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', () => undefined), db);
 
   // Collected as Fastify registers each route, not parsed from printRoutes():

@@ -11,6 +11,8 @@ import { StaffQueueService } from '../application/staff-queue.service';
 import { StepGuard } from '../application/step-guard';
 import { stepRefused } from './staff-teams.controller';
 import { DeliveryRefusal, DeliveryService, DeliveryView } from '../../permits/application/delivery.service';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { LguWording, wordingOf } from '../../lgu-settings/domain/lgu';
 
 /**
  * Permit delivery (migration 070), over HTTP.
@@ -25,7 +27,9 @@ import { DeliveryRefusal, DeliveryService, DeliveryView } from '../../permits/ap
  */
 
 /** What the citizen is told about the cost, everywhere the choice is offered. */
-export const DELIVERY_FEE_NOTE = 'Delivery is at your expense: you pay the courier when the permit arrives. The Municipality collects nothing for it.';
+export function deliveryFeeNote(lgu: LguWording): string {
+  return `Delivery is at your expense: you pay the courier when the permit arrives. ${lgu.TheLgu} collects nothing for it.`;
+}
 
 const addressShape = z.object({
   recipientName: z.string().trim().min(2).max(160),
@@ -93,14 +97,14 @@ function refuse(refusal: DeliveryRefusal): never {
 }
 
 /** The citizen-facing summary: the choice, where the delivery stands, and what they may do now. */
-function citizenView(lifecycleStatus: string, delivery: DeliveryView | null): Record<string, unknown> {
+function citizenView(lifecycleStatus: string, delivery: DeliveryView | null, lgu: LguWording): Record<string, unknown> {
   const before = !['Out for Delivery', 'Released', 'Completed', 'Rejected', 'Cancelled', 'Expired'].includes(lifecycleStatus);
   return {
     receiveBy: delivery === null ? 'pickup' : 'delivery',
     delivery,
     canChange: before && (delivery === null || delivery.status === 'requested' || delivery.status === 'returned'),
     canConfirmReceipt: delivery !== null && (delivery.status === 'out-for-delivery' || delivery.status === 'delivered'),
-    feeNote: DELIVERY_FEE_NOTE,
+    feeNote: deliveryFeeNote(lgu),
   };
 }
 
@@ -110,7 +114,12 @@ export class CitizenDeliveryController {
     private readonly deliveries: DeliveryService,
     private readonly lifecycle: LifecycleService,
     private readonly logger: StructuredLogger,
+    private readonly lgu: LguSettingsService,
   ) {}
+
+  private async wording(): Promise<LguWording> {
+    return wordingOf(await this.lgu.current());
+  }
 
   private async statusOf(caller: Caller, applicationId: string): Promise<string> {
     const snapshot = await this.lifecycle.snapshot(applicationId);
@@ -125,7 +134,7 @@ export class CitizenDeliveryController {
   async get(@Req() request: AuthenticatedRequest, @Param('applicationId') applicationId: string): Promise<Record<string, unknown>> {
     const caller = callerOf(request, 'applicant');
     const status = await this.statusOf(caller, parse(z.string().uuid(), applicationId));
-    return citizenView(status, await this.deliveries.of(applicationId));
+    return citizenView(status, await this.deliveries.of(applicationId), await this.wording());
   }
 
   /** Pick up, or delivery to this address. */
@@ -141,7 +150,7 @@ export class CitizenDeliveryController {
       applicationId: id, actor: caller, receiveBy: input.receiveBy, address: input.address ?? null,
     });
     if (!outcome.ok) refuse(outcome);
-    return citizenView(await this.statusOf(caller, id), outcome.delivery);
+    return citizenView(await this.statusOf(caller, id), outcome.delivery, await this.wording());
   }
 
   /** "I received my permit": the delivery, and the application, are closed. */
@@ -157,7 +166,7 @@ export class CitizenDeliveryController {
     if (chain.stoppedAt !== null) {
       this.logger.warn('delivery confirmed but the application did not close', { applicationId: id, refusal: chain.stoppedAt.refusal });
     }
-    return { ...citizenView(chain.status ?? 'Completed', outcome.delivery), lifecycleStatus: chain.status };
+    return { ...citizenView(chain.status ?? 'Completed', outcome.delivery, await this.wording()), lifecycleStatus: chain.status };
   }
 }
 

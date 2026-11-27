@@ -50,7 +50,7 @@ function main(): number {
   // Read from the COMMIT, not the working tree. A dirty tree is somebody
   // else's work in progress, and pinning against it records a vocabulary that
   // was never published -- which is how this repository nearly gated the
-  // Castilla portal against a superseded commit.
+  // citizen portal against a superseded commit.
   const admin = adminNames(git(ADMIN_REPO, ['show', `${adminCommit}:${ADMIN_FILE}`]));
   const portal = portalNames(git(PORTAL_REPO, ['show', `${portalCommit}:${PORTAL_FILE}`]));
 

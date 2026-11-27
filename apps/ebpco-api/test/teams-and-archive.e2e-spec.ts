@@ -13,6 +13,7 @@ import { TokenService } from '../src/modules/identity/application/token.service'
 import { scopesFor, StaffRole } from '../src/modules/identity/domain/account';
 import { LifecycleStatus } from '../src/modules/applications/domain/lifecycle';
 import { ErasureService } from '../src/modules/compliance/application/erasure.service';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * A lead and members for every office, and archive -- never delete -- for
@@ -106,6 +107,8 @@ let superAdmin: Officer;
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', () => undefined), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

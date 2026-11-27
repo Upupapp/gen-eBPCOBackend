@@ -48,8 +48,12 @@ export interface RequirementDocument {
   readonly hardCopyNote?: string | null | undefined;
 }
 
-/** The BFP's note, which migration 071 set on every document checked at the Fire Safety stage. */
-const BFP_HARD_COPY_NOTE = 'The BFP requires a hard copy. Submit it at the Castilla Fire Station.';
+/**
+ * The BFP's note, which migration 071 set on every document checked at the
+ * Fire Safety stage, as migration 079 reworded it for any LGU. The LGU edits
+ * the stored note in its checklist; this is only for a snapshot older than 071.
+ */
+const BFP_HARD_COPY_NOTE = 'The BFP requires a hard copy. Submit it at the local BFP fire station.';
 
 /**
  * The hard copies a checklist entry asks for (migration 071). A snapshot taken

@@ -10,6 +10,7 @@ import { PgliteClient } from '../src/persistence/pglite-client';
 import { TokenService } from '../src/modules/identity/application/token.service';
 import { scopesFor } from '../src/modules/identity/domain/account';
 import { makePng } from '../src/modules/documents/domain/__fixtures__';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * The path a real applicant takes: register, sign in, file.
@@ -52,6 +53,8 @@ const PASSWORD = 'A-long-enough-passphrase-2741';
 beforeAll(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', () => undefined), db);
   // Both, and in this order: `init()` builds the container and `ready()` waits
   // for Fastify to finish registering routes. Without them every route 404s,

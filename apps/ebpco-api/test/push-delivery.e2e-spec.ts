@@ -10,6 +10,7 @@ import {
   MAX_PUSH_ATTEMPTS, PushDeliveryService,
 } from '../src/modules/notifications/application/push-delivery.service';
 import { FcmSender, PushMessage, PushOutcome } from '../src/modules/notifications/infrastructure/fcm-sender';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * Push over FCM, against a real database with a stand-in for Firebase.
@@ -66,6 +67,8 @@ const pushRow = async () => (await db.query<{ status: string; attempts: number; 
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(MIGRATIONS_DIR));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   // 13:00 in Manila — outside the default 21:00–07:00 quiet hours.
   now = new Date('2026-09-26T05:00:00Z');
   await db.query(

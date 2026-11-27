@@ -18,8 +18,12 @@ export interface ChangeCheck {
   readonly t: Readonly<Record<string, string>>;
 }
 
-/** The Admin Portal's topics. `notifications` is the asking officer's own inbox. */
-const STAFF_TOPICS = ['applications', 'payments', 'notifications', 'citizens', 'records', 'businesses'] as const;
+/**
+ * The Admin Portal's topics. `notifications` is the asking officer's own
+ * inbox; `settings` is the LGU's settings and files (docs/LGU-SETTINGS.md), so
+ * an open portal picks up a new seal, name or colour.
+ */
+const STAFF_TOPICS = ['applications', 'payments', 'notifications', 'citizens', 'records', 'businesses', 'settings'] as const;
 
 /** A citizen's topics, every one of them about their own records only. */
 const CITIZEN_TOPICS = ['applications', 'payments', 'notifications', 'account'] as const;
@@ -92,7 +96,8 @@ const STAFF_SHARED = `
     tally('applicants', 'record_holder'), tally('applications', 'import_id is not null'),
     tally('businesses', 'import_id is not null'),
   )} as records,
-  ${topic(tally('businesses'))} as businesses`;
+  ${topic(tally('businesses'))} as businesses,
+  ${topic(tally('lgu_settings'), tally('lgu_files'))} as settings`;
 
 /** The asking officer's own notices: how many, how many unread, and the newest. */
 const STAFF_INBOX = `(select concat_ws('.', count(*), count(*) filter (where read_at is null), ${NEWEST})

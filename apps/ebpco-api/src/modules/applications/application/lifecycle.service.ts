@@ -10,7 +10,9 @@ import { loadTransitions } from '../domain/transition-repository';
 import { StaffNotificationService } from '../../notifications/application/staff-notification.service';
 import { evaluationStagesOf, holdsStage, nextStageOf } from '../domain/evaluation-stages';
 import { scopesForPermit, stagesForPermit } from '../domain/issuing-office';
-import { DRAFT_REFERENCE_PREFIX, manilaReferenceInstant } from '../domain/references';
+import { isDraftReference } from '../domain/references';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { nextApplicationReference } from '../../lgu-settings/application/numbers';
 
 /**
  * Moves an application, and records everything that follows, atomically.
@@ -364,21 +366,16 @@ export class LifecycleService {
       // "to <> 'Draft'"/"from = 'Draft'" so this is a no-op for every OTHER
       // transition, where it is already set and must stay the original
       // filing date, not move.
-      // A draft takes its official number as it is filed (TC-37,
-      // references.ts), in this same statement, so the number is issued only
-      // by a move that actually happens: a refused or stale move issues none.
-      const updated = await tx.query(
+      const filedAt = this.clock();
+      const updated = await tx.query<{ reference_number: string }>(
         `update applications
             set lifecycle_status = $1,
                 updated_by = $2,
                 pledge_suspended_since = case when $3 then now() else null end,
-                submitted_at = case when submitted_at is null then $6 else submitted_at end,
-                reference_number = case
-                  when $1 = 'Submitted' and reference_number like '${DRAFT_REFERENCE_PREFIX}%'
-                    then next_application_reference(${manilaReferenceInstant('$6')})
-                  else reference_number end
-          where id = $4 and version = $5`,
-        [to, caller.accountId, decision.outcome.pledgeSuspended, applicationId, snapshot.version, this.clock()],
+                submitted_at = case when submitted_at is null then $6 else submitted_at end
+          where id = $4 and version = $5
+          returning reference_number`,
+        [to, caller.accountId, decision.outcome.pledgeSuspended, applicationId, snapshot.version, filedAt],
       );
 
       if (updated.rowCount === 0) {
@@ -386,6 +383,16 @@ export class LifecycleService {
           ok: false,
           refusal: { kind: 'stale-version', expected: snapshot.version, actual: -1 },
         };
+      }
+
+      // A draft takes its official number as it is filed (TC-37,
+      // references.ts), only once the move above has actually happened, so a
+      // refused or stale move issues none. The number is the LGU's application
+      // format (lgu-settings/application/numbers.ts).
+      if (to === 'Submitted' && isDraftReference(updated.rows[0]?.reference_number)) {
+        const settings = await new LguSettingsService(this.db).current(tx);
+        await tx.query('update applications set reference_number = $2 where id = $1',
+          [applicationId, await nextApplicationReference(tx, settings, filedAt)]);
       }
 
       if (answering && snapshot.status === 'Revision Required') {
@@ -473,8 +480,9 @@ export class LifecycleService {
        values ($1, $2, $3) returning id`,
       [applicationId, now, officerId],
     );
+    const obo = (await new LguSettingsService(this.db).current(tx)).offices.obo.name;
     const remark = (remarks ?? '').trim()
-      || 'The office returned this application for revision. Contact the Office of the Municipal Engineer for what to change.';
+      || `The office returned this application for revision. Contact the ${obo} for what to change.`;
     await tx.query(
       `insert into instruction_items (letter_id, subject, remark) values ($1, $2, $3)`,
       [letter.rows[0]!.id, 'What the office needs', remark],

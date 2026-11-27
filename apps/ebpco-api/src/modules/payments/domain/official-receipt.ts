@@ -5,7 +5,7 @@ import { SqlClient } from '../../../persistence/sql-client';
  * findings TC-03 and TC-08, 2026-10-03: "abc" was accepted and printed on the
  * record, and an empty one was answered "Please give a reason").
  *
- * The check is deliberately loose about format: the Municipality's receipts
+ * The check is deliberately loose about format: the LGU's receipts
  * are pre-printed accountable forms whose series this service does not know,
  * so it does not invent one. It refuses what cannot be a receipt number: too
  * long, characters no receipt carries, or fewer than four digits.

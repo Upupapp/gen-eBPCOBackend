@@ -37,6 +37,8 @@ import { normaliseEmail } from '../src/modules/identity/application/account.repo
 import { TotpService } from '../src/modules/identity/application/totp.service';
 import { SecretBox } from '../src/modules/identity/domain/secret-box';
 import { codeFor, stepAt } from '../src/modules/identity/domain/totp';
+import { LguSettingsService } from '../src/modules/lgu-settings/application/lgu-settings.service';
+import { CASTILLA_PRESET, applyPreset } from './lgu-preset';
 
 /** Local QA account, added alongside the existing dev roster below it. */
 const QA_EMAIL = 'QA@lguids.com.ph';
@@ -319,10 +321,14 @@ async function main(): Promise<void> {
   }
 
   const app = await createApp(config, logger, db);
+  // The LGU, from the Castilla preset (settings, seal, photo and forms), so
+  // local development works out of the box (docs/LGU-SETTINGS.md).
+  const lgu = await applyPreset(app.get(LguSettingsService), CASTILLA_PRESET, { replace: false });
   await app.listen({ port: config.PORT, host: '127.0.0.1' });
 
   say('');
   say(`  eBPCO API (development) — http://127.0.0.1:${config.PORT}`);
+  say(`  LGU: ${lgu.applied ? 'Castilla preset loaded (lgu-presets/castilla)' : lgu.reason ?? 'unchanged'}`);
   say('  PGlite, in this process. The database dies when this does.');
   say('');
   say(`  password for every account below: ${PASSWORD}`);

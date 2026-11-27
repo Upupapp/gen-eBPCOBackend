@@ -44,6 +44,86 @@ paths:
           description: The limits in force on this deployment.
           content: { application/json: { schema: { $ref: '#/components/schemas/Limits' } } }
 
+  /lgu:
+    get:
+      operationId: getLgu
+      summary: The LGU this deployment serves — name, seal, colours, offices, forms
+      description: |
+        PUBLIC, and cached for 60 seconds. Every client shows these before
+        anyone signs in. See docs/LGU-SETTINGS.md.
+
+        `configured: false` on a deployment no administrator has set up yet:
+        `lgu` is null and every other group is at its default. A write that
+        carries an address is then refused with 409 `/problems/lgu-not-configured`.
+
+        `seal`, `photo` and each `forms` entry are null or absent when not set.
+        Their URLs carry `v`, which changes whenever the file changes, so a
+        client may cache a URL forever.
+      responses:
+        '200':
+          description: The settings in force.
+          content: { application/json: { schema: { $ref: '#/components/schemas/LguSettings' } } }
+
+  /lgu/barangays:
+    get:
+      operationId: getLguBarangays
+      summary: The configured LGU's barangays, sorted by name
+      description: |
+        PUBLIC, cached for 60 seconds. Empty before an LGU is set up. An
+        address's barangay must be one of these (compared without regard to
+        case or spacing; stored as spelled here), and its city and province
+        must be the LGU's `lgu.name` and `lgu.province.name`.
+      responses:
+        '200':
+          description: Every barangay, by its PSGC code.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [code, name]
+                  properties:
+                    code: { type: string, pattern: '^\d{9}$' }
+                    name: { type: string }
+
+  /lgu/seal:
+    get:
+      operationId: getLguSeal
+      summary: The LGU's seal (PNG or JPEG)
+      description: PUBLIC. Kept for good when `v` is the current one; otherwise for 60 seconds.
+      parameters:
+        - { name: v, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The image., content: { image/png: {}, image/jpeg: {} } }
+        '404': { description: No seal has been set. }
+
+  /lgu/photo:
+    get:
+      operationId: getLguPhoto
+      summary: The LGU's photo (PNG or JPEG), for the sign-in panel and banners
+      description: PUBLIC. Kept for good when `v` is the current one; otherwise for 60 seconds.
+      parameters:
+        - { name: v, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The image., content: { image/png: {}, image/jpeg: {} } }
+        '404': { description: No photo has been set. }
+
+  /lgu/forms/{key}:
+    get:
+      operationId: getLguForm
+      summary: A blank form, by permit type name or `checklist`
+      description: |
+        PUBLIC. `key` is URL-encoded (`Civil%20%2F%20Structural%20Permit`).
+        Kept for good when `v` is the current one; otherwise for 60 seconds.
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: v, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The PDF., content: { application/pdf: {} } }
+        '404': { description: No such form, or none uploaded for it. }
+
   /auth/register:
     post:
       operationId: register
@@ -58,7 +138,10 @@ paths:
       responses:
         '202': { description: Accepted. Empty body. }
         '400':
-          description: The password was rejected, or a field failed validation.
+          description: The password was rejected, or a field failed validation (an address not in the configured LGU among them).
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+        '409':
+          description: 'An address was given and no LGU is set up yet: `/problems/lgu-not-configured`.'
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
       requestBody:
         required: true
@@ -800,7 +883,7 @@ components:
         amountCentavos: { type: integer }
         status: { type: string, enum: [Pending, Paid, Failed, Cancelled, Expired] }
         mode: { type: string, enum: [test] }
-        merchant: { type: string, description: Municipality of Castilla — eBPCO }
+        merchant: { type: string, description: 'The LGU''s official name and the system name, e.g. Municipality of Castilla — eBPCO' }
         applicationId: { type: string, format: uuid, description: For the "Back to my application" link. }
         applicationReference: { type: string }
         permitType: { type: string }
@@ -1185,7 +1268,7 @@ components:
                 description: Paper copies the office wants (migration 071); 0 is online only, no hard copy.
               hardCopyNote:
                 type: [string, 'null']
-                description: Where or why the copies go, e.g. the BFP's "Submit it at the Castilla Fire Station."
+                description: Where or why the copies go, e.g. the BFP's "Submit it at the local BFP fire station."
               documentIds:
                 type: array
                 items: { type: string, format: uuid }
@@ -1227,6 +1310,62 @@ components:
             silently dropped: a photograph of a site carries its coordinates, and
             an applicant is entitled to know the LGU removed them.
 
+    LguSettings:
+      type: object
+      additionalProperties: false
+      required: [configured, systemName, tagline, shortCode, lgu, colours, seal, photo, contact, offices, signatories, numberFormats, forms]
+      properties:
+        configured: { type: boolean }
+        systemName: { type: string, examples: [eBPCO] }
+        tagline: { type: string }
+        shortCode: { type: string, description: 2 to 6 capitals; empty before an LGU is set up. }
+        lgu:
+          type: [object, 'null']
+          required: [psgcCode, name, kind, officialName, province, region]
+          properties:
+            psgcCode: { type: string, pattern: '^\d{9}$' }
+            name: { type: string, examples: [Castilla] }
+            kind: { type: string, enum: [city, municipality] }
+            officialName: { type: string, examples: [Municipality of Castilla] }
+            province:
+              type: object
+              description: For a Metro Manila LGU, its district.
+              properties: { code: { type: string }, name: { type: string } }
+            region:
+              type: object
+              properties: { code: { type: string }, name: { type: string }, short: { type: string, examples: [Region V] } }
+        colours:
+          type: object
+          properties:
+            primary: { type: string, description: '#rrggbb; at least 4.5:1 against white.' }
+            deep: { type: string }
+            accent: { type: string }
+        seal: { type: [object, 'null'], properties: { url: { type: string } } }
+        photo: { type: [object, 'null'], properties: { url: { type: string } } }
+        contact:
+          type: object
+          properties:
+            address: { type: string }
+            phone: { type: string }
+            email: { type: string }
+            website: { type: string }
+            zipCode: { type: string }
+            landlineExample: { type: string }
+        offices:
+          type: object
+          description: 'Keyed obo, zoning, fire, health, treasury, mayor; each { name, shortName, email, phone, hours, address }.'
+        signatories:
+          type: object
+          description: 'Keyed as offices; each { name, title }.'
+        numberFormats:
+          type: object
+          properties:
+            permit: { type: string, examples: ['{PREFIX}-{YYYY}-{SEQ:6}'] }
+            application: { type: string, examples: ['E-BPCO-{YYYY}-{SEQ:6}'] }
+            orderOfPayment: { type: string, examples: ['OP-{YYYY}-{SEQ:6}'] }
+        forms:
+          type: object
+          description: Keyed by permit type name or `checklist`; each { url }. A form not uploaded is absent.
     Problem:
       type: object
       description: RFC 9457. `detail` is the human-readable half.

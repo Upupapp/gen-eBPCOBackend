@@ -20,7 +20,7 @@ import { RegistrationVerificationService } from '../application/registration-ver
 import { ContactVerificationMailer } from '../application/contact-verification-mailer';
 import { StructuredLogger } from '../../../common/logging/logger';
 import { UploadRoute } from '../../../common/http/upload-route';
-import { CASTILLA_BARANGAYS, CASTILLA_CITY, CASTILLA_PROVINCE } from '../../businesses/castilla-barangays';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 import { EVALUATION_STAGES } from '../../applications/domain/evaluation-stages';
 import { teamsOf } from '../../applications/domain/teams';
 
@@ -75,9 +75,11 @@ const registration = z.object({
   // still sends none of this and must keep registering cleanly.
   middleName: z.string().min(1).max(100).optional(),
   street: z.string().min(1).max(200).optional(),
-  barangay: z.enum(CASTILLA_BARANGAYS).optional(),
-  city: z.literal(CASTILLA_CITY).optional(),
-  province: z.literal(CASTILLA_PROVINCE).optional(),
+  // Checked against the configured LGU after parsing (`LguSettingsService
+  // .checkAddress`): a barangay of it, and its own city and province.
+  barangay: z.string().trim().min(1).max(120).optional(),
+  city: z.string().trim().min(1).max(120).optional(),
+  province: z.string().trim().min(1).max(120).optional(),
   postalCode: z.string().regex(/^[0-9]{4}$/, 'a Philippine postal code is four digits').optional(),
   // Migration 067: what the citizen will mainly apply for -- their home or
   // private property, a business, or both. Optional (older clients do not ask)
@@ -116,9 +118,10 @@ const rectification = z.object({
   // `businesses` already calls this street, and a second spelling of one idea
   // inside one service is the defect D-10 spent a migration undoing.
   street: z.string().min(1).max(200).nullable().optional(),
-  barangay: z.enum(CASTILLA_BARANGAYS).nullable().optional(),
-  city: z.literal(CASTILLA_CITY).nullable().optional(),
-  province: z.literal(CASTILLA_PROVINCE).nullable().optional(),
+  // Checked against the configured LGU after parsing, as on registration.
+  barangay: z.string().trim().min(1).max(120).nullable().optional(),
+  city: z.string().trim().min(1).max(120).nullable().optional(),
+  province: z.string().trim().min(1).max(120).nullable().optional(),
   postalCode: z.string().regex(/^[0-9]{4}$/, 'a Philippine ZIP is four digits')
     .nullable().optional(),
 }).strict().refine(
@@ -186,6 +189,7 @@ export class AuthController {
     private readonly registrationMailer: ContactVerificationMailer,
     private readonly recoveryMailer: AccountRecoveryMailer,
     private readonly logger: StructuredLogger,
+    private readonly lgu: LguSettingsService,
   ) {}
 
   @Public()
@@ -347,7 +351,7 @@ export class AuthController {
   @Post('register')
   @HttpCode(HttpStatus.ACCEPTED)
   async register(@Body() body: unknown): Promise<void> {
-    const input = parse(registration, body);
+    const input = await this.lgu.checkAddress(parse(registration, body));
     // The confirmed email proof is spent by register() itself, once, only on
     // the branch that actually creates the account and only after the
     // password policy passed (see `spendEmailProof`). Spending it here, first,
@@ -476,6 +480,7 @@ export class MeController {
     private readonly rectification: RectificationService,
     private readonly photos: ProfilePhotoService,
     private readonly verification: CitizenVerificationService,
+    private readonly lgu: LguSettingsService,
   ) {}
 
   /**
@@ -559,7 +564,7 @@ export class MeController {
     if (caller === undefined) {
       throw new ProblemException(ProblemType.unauthorized, 'Authentication is required', 401);
     }
-    const input = parse(rectification, body ?? {});
+    const input = await this.lgu.checkAddress(parse(rectification, body ?? {}));
 
     const outcome = await this.rectification.rectify({ accountId: caller.sub, ...input });
     if (!outcome.ok) {

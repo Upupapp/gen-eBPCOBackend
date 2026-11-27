@@ -11,6 +11,7 @@ import { loadConfig } from '../src/config/app-config';
 import { StructuredLogger } from '../src/common/logging/logger';
 import { TokenService } from '../src/modules/identity/application/token.service';
 import { APPLICANT_SCOPES, StaffRole, scopesFor } from '../src/modules/identity/domain/account';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * TAB 09 — the checklist a permit type asks for.
@@ -77,6 +78,8 @@ const CHECKLIST = {
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', (l) => logLines.push(l)), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
@@ -275,7 +278,8 @@ describe('what a filed application was judged against', () => {
 
 describe('if-applicable documents and hard copies (migration 071)', () => {
   type Row = { code: string; required: boolean; description: string; hardCopies: number; hardCopyNote: string | null };
-  const BFP_NOTE = 'The BFP requires a hard copy. Submit it at the Castilla Fire Station.';
+  // As migration 079 reworded it for any LGU.
+  const BFP_NOTE = 'The BFP requires a hard copy. Submit it at the local BFP fire station.';
   const documentsOf = async (url: string, bearer = applicant): Promise<Row[]> =>
     (await send('GET', url, bearer)).json<{ documents: Row[] }>().documents;
 

@@ -118,7 +118,7 @@ export const ERASE_IN_ORDER: ReadonlyArray<{ table: string; column: string }> = 
   { table: 'staff_evaluation_stages', column: 'account_id' },
   { table: 'staff_access', column: 'account_id' },
   // Migration 069: what the citizen typed to claim an earlier record. The
-  // record itself, if one was linked, is the Municipality's and stays.
+  // record itself, if one was linked, is the LGU's and stays.
   { table: 'record_claims', column: 'account_id' },
 ];
 

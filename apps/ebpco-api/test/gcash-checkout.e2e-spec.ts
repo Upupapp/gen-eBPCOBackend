@@ -12,6 +12,7 @@ import { StructuredLogger } from '../src/common/logging/logger';
 import { TokenService } from '../src/modules/identity/application/token.service';
 import { APPLICANT_SCOPES, scopesFor } from '../src/modules/identity/domain/account';
 import { GcashService } from '../src/modules/payments/application/gcash.service';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * GCash, test mode (migration 071; LGU: "they use GCash in eBPLS; make GCash
@@ -98,6 +99,8 @@ const simulate = (checkout: { checkoutId: string; token: string }, outcome: stri
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', (l) => logLines.push(l)), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

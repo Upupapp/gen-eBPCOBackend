@@ -9,7 +9,7 @@ import { Public } from '../../identity/transport/guards/public.decorator';
  * Where the QR code on every generated permit points.
  *
  * Public, because the person scanning is a buyer, an inspector or a bank --
- * never the holder. It answers exactly one question -- "did the Municipality
+ * never the holder. It answers exactly one question -- "did the LGU
  * issue this permit number?" -- with what is printed on the permit's face
  * anyway: type, number, the business or project, the issue date, and whether
  * it has been released. Never the owner's name, address or contact details.
@@ -62,7 +62,7 @@ export class PublicPermitsController {
       permitType: row.permit_type,
       businessName: row.business_name ?? row.imported_business,
       issuedDate: row.issued_date.toISOString(),
-      // Issued on paper before eBPCO and carried in from the Municipality's
+      // Issued on paper before eBPCO and carried in from the LGU's
       // register: a real permit, but not one eBPCO printed.
       issuedBeforeEbpco: row.imported,
       released: row.imported || row.release_status === 'Released',

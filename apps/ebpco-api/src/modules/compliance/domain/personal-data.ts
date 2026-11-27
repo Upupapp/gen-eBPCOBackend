@@ -104,8 +104,10 @@ const ACCOUNT_VERIFICATION = 'performance of a public task: confirming who holds
 const ACCOUNTABILITY = 'accountability under NPC Circular 16-01 — who did what to whose record';
 const ACCESS_ADMINISTRATION = 'administering staff access to a public service: knowing who '
   + 'asked for authority over permit records, who granted it, and over which forms';
-const RECORDS_BEFORE_EBPCO = 'PD 1096 and the LGU records schedule: the Municipality’s own register of '
+const RECORDS_BEFORE_EBPCO = 'PD 1096 and the LGU records schedule: the LGU’s own register of '
   + 'permits and businesses from before eBPCO, carried into it (RA 10173 s.12(e), a public task)';
+const LGU_SIGNATORY = 'performance of a public task: the official who signs a permit for the issuing office, '
+  + 'named on the permit as a public act of that office (PD 1096; RA 7160)';
 const ABUSE_PREVENTION = 'refusing abuse of the one unauthenticated write in the admin '
   + 'surface (RA 10173 s.12(f), legitimate interest in the security of the service)';
 
@@ -128,7 +130,7 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     email_normalised: direct('operational', 'derived from email, same basis'),
     mobile: direct('operational', ACCESS_ADMINISTRATION),
     // Where they work. Identifies a person when combined with a small office,
-    // which every office in a municipality of 60,635 people is.
+    // which every office in a city or municipality is.
     office_position: direct('operational', ACCESS_ADMINISTRATION),
     requested_level: none('operational'),
     // Free text the requester wrote. May contain anything, including more
@@ -958,7 +960,7 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
   // ---- Reference data. About the LGU's process, not about any person. -------
 
   // `retired_at` records that the LGU stopped issuing a permit type. About the
-  // municipality's services, not about any person.
+  // LGU's services, not about any person.
   permit_types: {
     permit_type: none(), service_domain: none(), retired_at: none(), applicant_kinds: none(), validity_months: none(),
     // Who retired it (062), for the Archive list.
@@ -1041,6 +1043,28 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     last_detail: none(), consecutive_failures: none(),
     // A replica identifier, not a person.
     locked_by: none(), locked_until: none(),
+  },
+  // ── Migration 078: the LGU as settings ─────────────────────────────────
+  // About the LGU, not about a person: its PSGC code, names, colours, the
+  // public contact details of the LGU and its offices (an office email or
+  // trunk line is not a person's), and its number formats. The one exception
+  // is the signatories: the name of the official who signs for each office,
+  // printed on permits as a public act of that office.
+  lgu_settings: {
+    id: structural,
+    psgc_code: none('statutory'), system_name: none('statutory'), tagline: none('statutory'),
+    short_code: none('statutory'), colours: none('statutory'), contact: none('statutory'),
+    offices: none('statutory'), number_formats: none('statutory'),
+    signatories: direct('statutory', LGU_SIGNATORY),
+    updated_at: none('audit'),
+    updated_by: linkable('audit', ACCOUNTABILITY),
+  },
+  // The seal, the photo and the blank forms: object-store keys and checksums.
+  lgu_files: {
+    slot: none('statutory'), object_key: none('statutory'), content_type: none('statutory'),
+    byte_size: none('statutory'), sha256: none('statutory'),
+    updated_at: none('audit'),
+    updated_by: linkable('audit', ACCOUNTABILITY),
   },
   schema_migrations: { version: none(), name: none(), checksum: none(), applied_at: none() },
 

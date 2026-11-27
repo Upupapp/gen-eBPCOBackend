@@ -1,4 +1,6 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { wordingOf } from '../../lgu-settings/domain/lgu';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../domain/application';
 import { MatchStrength, PersonFacts, compare, surnameKey } from '../domain/name-key';
@@ -163,7 +165,10 @@ export class RecordHolderService {
     audit?: AuditService,
   ) {
     this.audit = audit ?? new AuditService(db, clock);
+    this.lgu = new LguSettingsService(db, { audit: this.audit, clock });
   }
+
+  private readonly lgu: LguSettingsService;
 
   private async citizen(tx: SqlClient, where: 'applicant' | 'account', id: string): Promise<CitizenRow | null> {
     const { rows } = await tx.query<CitizenRow>(
@@ -349,7 +354,7 @@ export class RecordHolderService {
       await tx.query(
         `insert into notifications (account_id, type, title, body, deep_link) values ($1, 'account-update', $2, $3, '/applications')`,
         [citizen.account_id, 'Your earlier records are on your account',
-         `The Municipality matched ${what} from before eBPCO to your account. `
+         `${wordingOf(await this.lgu.current(tx)).TheLgu} matched ${what} from before eBPCO to your account. `
            + 'You can see them under "Issued before eBPCO".'],
       );
       return { ok: true, permits: permits.rowCount, businesses: businesses.rowCount };
@@ -441,7 +446,7 @@ export class RecordHolderService {
        where ap.account_id = $1 and a.import_id is not null and a.archived_at is null
        order by g.issued_date desc`,
       [accountId]);
-    // The holder is the Municipality's bookkeeping, not the citizen's business.
+    // The holder is the LGU's bookkeeping, not the citizen's business.
     return rows.map((row) => {
       const { holderId: _holder, ...permit } = toPermit(row);
       return permit;
@@ -464,7 +469,7 @@ export class RecordHolderService {
   /**
    * A citizen says a permit from before eBPCO is theirs. Answered the same
    * whether or not the number is on file -- the reply must not tell anyone
-   * which permits the Municipality holds -- and decided by an officer.
+   * which permits the LGU holds -- and decided by an officer.
    */
   async claim(options: {
     accountId: string; permitNumber: string; dateIssued: string | null; orNumber: string | null;
@@ -478,13 +483,15 @@ export class RecordHolderService {
     const pending = await this.db.query<{ n: number }>(
       `select count(*)::int as n from record_claims where account_id = $1 and status = 'pending'`, [options.accountId]);
     if (Number(pending.rows[0]?.n ?? 0) >= 10) {
-      return { ok: false, reason: 'too-many', detail: 'You have 10 claims waiting. The Municipality will answer those first.' };
+      const lgu = wordingOf(await this.lgu.current());
+      return { ok: false, reason: 'too-many', detail: `You have 10 claims waiting. ${lgu.TheLgu} will answer those first.` };
     }
     const already = await this.db.query(
       `select 1 from record_claims where account_id = $1 and status = 'pending' and lower(permit_number) = lower($2)`,
       [options.accountId, permitNumber]);
     if (already.rows.length > 0) {
-      return { ok: false, reason: 'decided', detail: 'You already claimed this permit; the Municipality will answer it.' };
+      const lgu = wordingOf(await this.lgu.current());
+      return { ok: false, reason: 'decided', detail: `You already claimed this permit; ${lgu.theLgu} will answer it.` };
     }
     const record = await this.db.query<{ id: string }>(
       `select a.id from generated_permits g join applications a on a.id = g.application_id
@@ -611,7 +618,8 @@ export class RecordHolderService {
       await tx.query(
         `insert into notifications (account_id, type, title, body, deep_link) values ($1, 'account-update', $2, $3, '/applications')`,
         [view.citizen.accountId, 'About your earlier permit',
-         `The Municipality could not confirm permit ${view.permitNumber} as yours: ${options.note.trim()}`]);
+         `${wordingOf(await this.lgu.current(tx)).TheLgu} could not confirm permit ${view.permitNumber} as yours: `
+           + options.note.trim()]);
       await this.audit.append({
         action: 'records.claim-declined', subjectType: 'account', subjectId: view.citizen.accountId,
         outcome: 'allowed', actorAccountId: options.officer.accountId, actorRole: 'staff',

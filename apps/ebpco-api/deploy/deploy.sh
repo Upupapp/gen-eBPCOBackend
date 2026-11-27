@@ -1,67 +1,80 @@
 #!/usr/bin/env sh
-# Build, migrate, roll out, verify — docs/DEPLOYMENT.md §Deploy as one command.
-# Runs ON THE HOST, in /opt/ebpco, after push-source.sh has put the source and
-# this directory's files there. Normally invoked BY push-source.sh, not by hand.
+# Build, migrate, roll out, verify the generic eBPCO API. Runs ON THE HOST, in
+# /opt/gen-ebpco, after push-source.sh has put the source and this directory's
+# files there. Normally invoked BY push-source.sh, not by hand.
 #
 #   ./deploy.sh <build-label>      e.g. ./deploy.sh 6199992-dirty
 #
-# The label is what /version will report as `commit`; push-source.sh derives
-# it from the developer's checkout because the source on the host is a copy,
-# not a clone. It stops at the first failure: a failed migration leaves the
-# old container serving; a /ready that never says `ready` leaves the new one
-# running for inspection and exits 1. No automatic rollback.
+# Touches only /opt/gen-ebpco and this stack's containers, with one exception:
+# when sites/gen-ebpco.caddy changed, it installs that file into eBPCO's Caddy
+# the way every other project on this machine does (/opt/ebpco/README: "Other
+# projects on this host") and reloads Caddy. It never edits /opt/ebpco's own
+# files, never restarts eBPCO's containers.
+#
+# Stops at the first failure: a failed migration leaves the old container
+# serving; a /ready that never says `ready` leaves the new one running for
+# inspection and exits 1. No automatic rollback.
 set -eu
 
 cd "$(dirname "$0")"
 
-for f in server.env infra.env Caddyfile.ebpco caddy-assemble.sh docker-compose.yml backend/apps/ebpco-api/Dockerfile; do
+EBPCO_DIR=/opt/ebpco
+SITE=sites/gen-ebpco.caddy
+
+case "$(pwd)" in
+  "$EBPCO_DIR"|"$EBPCO_DIR"/*)
+    echo "refusing to run inside $EBPCO_DIR: this is the generic stack, it lives in /opt/gen-ebpco" >&2
+    exit 78 ;;
+esac
+
+for f in server.env infra.env "$SITE" docker-compose.yml backend/apps/ebpco-api/Dockerfile; do
   if [ ! -e "$f" ]; then
     echo "missing $f — see deploy/README.md" >&2
-    exit 78 # EX_CONFIG, the same code the service uses for a bad environment
+    exit 78
   fi
 done
+
+if ! docker network inspect ebpco_default >/dev/null 2>&1; then
+  echo "eBPCO's network ebpco_default does not exist: its Caddy is what serves HTTPS on this machine" >&2
+  exit 78
+fi
 
 BUILD_COMMIT="${1:-unknown}"
 BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export BUILD_COMMIT BUILD_TIME
 
-# The public name Caddy serves and the checks below hit: the second site
-# block in eBPCO's Caddyfile (the first is the real domain, not yet resolving).
-API_HOST="$(grep -oE '^[0-9]+-[0-9]+-[0-9]+-[0-9]+\.sslip\.io' Caddyfile.ebpco | head -n1)"
-: "${API_HOST:?no sslip.io site block found in Caddyfile.ebpco}"
+API_HOST="$(grep -oE '^[a-z0-9.-]+\.sslip\.io' "$SITE" | head -n1)"
+: "${API_HOST:?no site address found in $SITE}"
 
 echo "==> building ${BUILD_COMMIT} (${BUILD_TIME})"
-docker compose build ebpco-api migrate
+docker compose build gen-ebpco-api migrate
 
 echo "==> migrating"
 docker compose run --rm migrate
 
-# eBPCO's site blocks + the other projects' sites/*.caddy (Esperanza, Milagros
-# share this Caddy); stops here, live file untouched, if the result is invalid.
-echo "==> assembling the Caddyfile"
-./caddy-assemble.sh
-
-echo "==> reloading caddy config (no-op if unchanged)"
-docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
-
 echo "==> rolling out"
 docker compose up -d --remove-orphans
+
+if ! cmp -s "$SITE" "$EBPCO_DIR/$SITE"; then
+  echo "==> installing $SITE into eBPCO's Caddy"
+  mkdir -p "$EBPCO_DIR/sites"
+  cp "$SITE" "$EBPCO_DIR/$SITE"
+  (cd "$EBPCO_DIR" && ./caddy-assemble.sh && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile)
+fi
 
 echo "==> waiting for https://${API_HOST}/ready"
 i=0
 until READY_JSON="$(curl -fsS "https://${API_HOST}/ready" 2>/dev/null)"; do
   i=$((i + 1))
-  if [ "$i" -ge 30 ]; then
-    echo "!! /ready did not answer 200 in 60 s. Inspect with:" >&2
-    echo "     docker compose logs --tail=100 ebpco-api caddy" >&2
+  if [ "$i" -ge 45 ]; then
+    echo "!! /ready did not answer 200 in 90 s (a first deploy also waits for the certificate). Inspect with:" >&2
+    echo "     docker compose logs --tail=100 gen-ebpco-api" >&2
+    echo "     (cd $EBPCO_DIR && docker compose logs --tail=50 caddy)" >&2
     exit 1
   fi
   sleep 2
 done
 
-# 200 is also what `degraded` answers (health.controller.ts): a non-critical
-# dependency is down. docs/DEPLOYMENT.md step 3 says that stops the rollout
-# for a human decision, so it stops here too.
 case "$READY_JSON" in
   *'"status":"ready"'*) ;;
   *)
@@ -78,7 +91,6 @@ case "$VERSION_JSON" in
   *)
     echo "!! /version does not mention ${BUILD_COMMIT}:" >&2
     echo "   $VERSION_JSON" >&2
-    echo "   A green check on the previous build is the classic false pass." >&2
     exit 1
     ;;
 esac

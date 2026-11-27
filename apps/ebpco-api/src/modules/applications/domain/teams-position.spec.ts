@@ -37,7 +37,7 @@ describe('checklistOf', () => {
       { code: 'plans', label: 'Plans', required: true, stage: 'OBO', hardCopies: 3, hardCopyNote: 'Signed sets.' },
     ])).toEqual([
       { code: 'fsec', label: 'FSEC', required: true, stage: 'Fire Safety', hardCopies: 1,
-        hardCopyNote: 'The BFP requires a hard copy. Submit it at the Castilla Fire Station.' },
+        hardCopyNote: 'The BFP requires a hard copy. Submit it at the local BFP fire station.' },
       { code: 'plans', label: 'Plans', required: true, stage: 'OBO', hardCopies: 3, hardCopyNote: 'Signed sets.' },
     ]);
   });

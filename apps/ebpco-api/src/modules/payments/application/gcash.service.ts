@@ -5,6 +5,8 @@ import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
 import { parseCentavos } from '../domain/money';
 import { GcashProvider } from './gcash-provider';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { LguSettings, wordingOf } from '../../lgu-settings/domain/lgu';
 import { PaymentProof, SubmitResult } from './payment.service';
 
 /**
@@ -23,7 +25,10 @@ import { PaymentProof, SubmitResult } from './payment.service';
  * kept, so the table cannot be read back into working links.
  */
 
-const GCASH_MERCHANT = 'Municipality of Castilla — eBPCO';
+/** The payee the checkout page shows: "Municipality of Castilla — eBPCO", from the LGU's settings. */
+function merchantOf(settings: LguSettings): string {
+  return `${wordingOf(settings).officialName} — ${settings.systemName}`;
+}
 
 /** How long a checkout stays open. */
 const CHECKOUT_MINUTES = 30;
@@ -94,7 +99,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const digestOf = (token: string): string => createHash('sha256').update(token, 'utf8').digest('hex');
 
-/** The date in Castilla, which is when the applicant paid. */
+/** The date in the Philippines, which is when the applicant paid. */
 const manilaDate = (at: Date): string => new Date(at.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 
 const pesos = (amountCentavos: number): number => amountCentavos / 100;
@@ -114,6 +119,14 @@ export class GcashService {
     audit?: AuditService,
   ) {
     this.audit = audit ?? new AuditService(db, clock);
+    this.lgu = new LguSettingsService(db, { audit: this.audit, clock });
+  }
+
+  private readonly lgu: LguSettingsService;
+
+  /** Read before any transaction opens (PGlite is one connection). */
+  private async merchant(): Promise<string> {
+    return merchantOf(await this.lgu.current());
   }
 
   /**
@@ -218,7 +231,7 @@ export class GcashService {
   /** The checkout page's view, for whoever holds the link; null for a wrong id or token. */
   async view(checkoutId: string, token: string | undefined): Promise<CheckoutView | null> {
     const row = await this.find(checkoutId, token);
-    return row === null ? null : viewOf(row);
+    return row === null ? null : viewOf(row, await this.merchant());
   }
 
   /**
@@ -234,6 +247,7 @@ export class GcashService {
     lodge: (paid: PaidCheckout) => Promise<SubmitResult>;
   }): Promise<SettleResult> {
     const { checkoutId, token, outcome } = options;
+    const merchant = await this.merchant();
     const row = await this.find(checkoutId, token);
     if (row === null) return { ok: false, reason: 'not-found', detail: 'No such checkout.' };
     if (this.provider?.mode !== 'test' || row.mode !== 'test') {
@@ -242,7 +256,7 @@ export class GcashService {
 
     const target = TARGET[outcome];
     if (row.status === target) {
-      return { ok: true, checkout: viewOf(row), paymentId: row.payment_id, replayed: true };
+      return { ok: true, checkout: viewOf(row, merchant), paymentId: row.payment_id, replayed: true };
     }
     if (row.status === 'Expired') {
       return {
@@ -265,7 +279,9 @@ export class GcashService {
       );
       if (moved.rows.length === 0) return this.settle(options);
       await this.auditOutcome(row, outcome, null);
-      return { ok: true, checkout: viewOf({ ...row, status: target, completed_at: now }), paymentId: null, replayed: false };
+      return {
+        ok: true, checkout: viewOf({ ...row, status: target, completed_at: now }, merchant), paymentId: null, replayed: false,
+      };
     }
 
     // The amount the applicant agreed to pay is the Order's at the start. A
@@ -318,7 +334,7 @@ export class GcashService {
     if (!replayed) await this.auditOutcome(row, outcome, paymentId);
     const settled = await this.db.query<CheckoutRow>(CHECKOUT, [row.id]);
     const final = settled.rows[0] ?? { ...row, status: 'Paid' as const, completed_at: now, payment_id: paymentId };
-    return { ok: true, checkout: viewOf(final), paymentId: final.payment_id ?? paymentId, replayed };
+    return { ok: true, checkout: viewOf(final, merchant), paymentId: final.payment_id ?? paymentId, replayed };
   }
 
   /** The checkout, if the token opens it, with an overdue one marked Expired. */
@@ -367,7 +383,7 @@ export class GcashService {
   }
 }
 
-function viewOf(row: CheckoutRow): CheckoutView {
+function viewOf(row: CheckoutRow, merchant: string): CheckoutView {
   const amountCentavos = parseCentavos(row.amount_centavos);
   return {
     checkoutId: row.id,
@@ -376,7 +392,7 @@ function viewOf(row: CheckoutRow): CheckoutView {
     amountCentavos,
     status: row.status,
     mode: row.mode,
-    merchant: GCASH_MERCHANT,
+    merchant,
     applicationId: row.application_id,
     applicationReference: row.application_reference,
     permitType: row.permit_type,

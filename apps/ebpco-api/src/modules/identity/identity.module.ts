@@ -50,6 +50,7 @@ import { OBJECT_STORE, MALWARE_SCANNER } from '../documents/documents.module';
 import { ObjectStore } from '../documents/domain/object-store';
 import { MalwareScanner } from '../documents/domain/malware-scanner';
 import { ErasureService } from '../compliance/application/erasure.service';
+import { LguSettingsService } from '../lgu-settings/application/lgu-settings.service';
 
 /**
  * Identity, wired.
@@ -151,16 +152,17 @@ import { ErasureService } from '../compliance/application/erasure.service';
       inject: [CONFIG, StructuredLogger],
       useFactory: (config: AppConfig, logger: StructuredLogger) => mailerFor(config, logger),
     },
+    // Both in the LGU's colours, with its name in the footer (LguSettingsModule, global).
     {
       provide: AccountRecoveryMailer,
-      inject: [MAILER, CONFIG],
-      useFactory: (mailer: Mailer, config: AppConfig) =>
-        new AccountRecoveryMailer(mailer, config.PORTAL_BASE_URL, config.USER_PORTAL_BASE_URL),
+      inject: [MAILER, CONFIG, LguSettingsService],
+      useFactory: (mailer: Mailer, config: AppConfig, lgu: LguSettingsService) =>
+        new AccountRecoveryMailer(mailer, config.PORTAL_BASE_URL, config.USER_PORTAL_BASE_URL, () => lgu.emailBrand()),
     },
     {
       provide: ContactVerificationMailer,
-      inject: [MAILER],
-      useFactory: (mailer: Mailer) => new ContactVerificationMailer(mailer),
+      inject: [MAILER, LguSettingsService],
+      useFactory: (mailer: Mailer, lgu: LguSettingsService) => new ContactVerificationMailer(mailer, () => lgu.emailBrand()),
     },
 
     // Bound here and nowhere else. The in-memory implementations still exist,

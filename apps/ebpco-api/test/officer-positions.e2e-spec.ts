@@ -13,6 +13,7 @@ import { TokenService } from '../src/modules/identity/application/token.service'
 import { StaffRole, scopesFor } from '../src/modules/identity/domain/account';
 import { EvaluationStage } from '../src/modules/applications/domain/evaluation-stages';
 import { LifecycleStatus } from '../src/modules/applications/domain/lifecycle';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * Officer positions (migration 057), over HTTP: each evaluation stage is one
@@ -108,6 +109,8 @@ const send = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, token: str
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', () => undefined), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

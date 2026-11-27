@@ -2,6 +2,8 @@ import { SqlClient } from '../../../persistence/sql-client';
 import { StructuredLogger } from '../../../common/logging/logger';
 import { Mailer } from '../../identity/infrastructure/mailer';
 import { entryFor } from '../domain/catalog';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { emailBrandOf } from '../../lgu-settings/domain/lgu';
 import {
   MAX_EMAIL_ATTEMPTS, citizenPortalLink, decideNoticeEmail, describeSendFailure, noticeEmail,
   retryDelayMinutes,
@@ -121,6 +123,8 @@ export class EmailDeliveryService {
       [now, limit],
     );
 
+    // The LGU's name and colours, once per run.
+    const brand = due.rows.length === 0 ? null : emailBrandOf(await new LguSettingsService(this.db).current(), now);
     for (const row of due.rows) {
       const entry = entryFor(row.type);
       const decision = decideNoticeEmail({
@@ -159,7 +163,7 @@ export class EmailDeliveryService {
         referenceNumber: row.reference_number,
         link: citizenPortalLink(this.options.portalBaseUrl, entry, row.application_id),
         aboutApplication: row.application_id !== null,
-      });
+      }, brand ?? undefined);
 
       try {
         await this.mailer.send(message);

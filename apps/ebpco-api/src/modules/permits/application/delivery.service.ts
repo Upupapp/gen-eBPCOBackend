@@ -82,7 +82,7 @@ const SELECT = `
          returned_at, return_reason
     from permit_deliveries`;
 
-/** Castilla's date (UTC+8), as YYYY-MM-DD. */
+/** The Philippine date (UTC+8), as YYYY-MM-DD. */
 const manilaDate = (at: Date): string => new Date(at.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 
 const addDays = (date: string, days: number): string => {

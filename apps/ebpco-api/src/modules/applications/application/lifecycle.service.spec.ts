@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { seedLguSettings } from '../../../../test/support/lgu-settings';
 
 import { PgliteClient } from '../../../persistence/pglite-client';
 import { SqlClient } from '../../../persistence/sql-client';
@@ -471,6 +472,22 @@ describe('leaving Draft', () => {
     expect((await service.transition({ applicationId: DRAFT_APPLICATION, caller: applicant, to: 'Submitted' })).ok)
       .toBe(true);
     expect(await referenceOf(DRAFT_APPLICATION)).toMatch(/^E-BPCO-\d{4}-000001$/);
+  });
+
+  it('numbers a filed draft in the LGU\'s own application format (docs/LGU-SETTINGS.md)', async () => {
+    await seedLguSettings(db, { shortCode: 'SOR', numberFormats: {
+        permit: '{LGU}-{PREFIX}/{YY}/{SEQ:5}',
+        application: 'APP/{LGU}/{YYYY}/{SEQ:7}',
+        orderOfPayment: '{LGU}-OP-{YYYY}-{SEQ:4}',
+      } });
+    await db.query(`update applications set reference_number = 'DRAFT-0123456789' where id = $1`, [DRAFT_APPLICATION]);
+    await markIdentityVerified(DRAFT_APPLICATION);
+
+    expect((await service.transition({ applicationId: DRAFT_APPLICATION, caller: applicant, to: 'Submitted' })).ok)
+      .toBe(true);
+    const row = await db.query<{ reference_number: string }>(
+      'select reference_number from applications where id = $1', [DRAFT_APPLICATION]);
+    expect(row.rows[0]?.reference_number).toMatch(/^APP\/SOR\/\d{4}\/0000001$/);
   });
 
   it('lets an officer finalize a Draft too, not only the applicant who owns it', async () => {

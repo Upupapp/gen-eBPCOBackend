@@ -1,4 +1,6 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { wordingOf } from '../../lgu-settings/domain/lgu';
 import { AuditService } from '../../compliance/application/audit.service';
 import { holdsSuperAdmin } from '../../identity/application/super-admin-guard';
 import { IN_PROGRESS_STATUSES } from '../../businesses/in-progress-statuses';
@@ -91,6 +93,7 @@ export class ArchiveService {
   }
 
   async list(caller: Caller): Promise<readonly ArchivedItem[]> {
+    const lgu = wordingOf(await new LguSettingsService(this.db).current());
     const may = new Map<ArchiveKind, boolean>();
     for (const kind of ARCHIVE_KINDS) may.set(kind, await this.mayHandle(caller, kind));
     const items: ArchivedItem[] = [];
@@ -243,7 +246,7 @@ export class ArchiveService {
         subtitle: 'Permit type — no longer offered for filing',
         archivedAt: when(row.retired_at), archivedBy: row.by_name,
         reason: row.permit_type.includes('(BFP)')
-          ? 'Issued by the Bureau of Fire Protection through BFP-FSIS, not by the Municipality.'
+          ? `Issued by the Bureau of Fire Protection through BFP-FSIS, not by ${lgu.theLgu}.`
           : null,
         canRestore: may.get('permit-type')!,
       });

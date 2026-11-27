@@ -1,6 +1,7 @@
 import { OutboundEmail } from '../../identity/infrastructure/mailer';
 import { isReservedTestAddress } from '../../identity/domain/test-accounts';
 import { CatalogEntry } from './catalog';
+import { EmailBrand, UNCONFIGURED, emailBrandOf } from '../../lgu-settings/domain/lgu';
 
 /**
  * A citizen notice, as an email: who gets one, what it says, where its link
@@ -205,10 +206,13 @@ const FOOTNOTE =
 
 /**
  * The email. The same shape and voice as the account emails
- * (`account-recovery-mailer.ts`): plain text always present, one red header,
- * one button, the raw link under it for clients that block buttons.
+ * (`account-recovery-mailer.ts`): plain text always present, one header in
+ * the LGU's colours, one button, the raw link under it for clients that block
+ * buttons. `brand` is the LGU's (settings: system name, colours, footer).
  */
-export function noticeEmail(content: NoticeEmailContent): OutboundEmail {
+export function noticeEmail(
+  content: NoticeEmailContent, brand: EmailBrand = emailBrandOf(UNCONFIGURED),
+): OutboundEmail {
   // A header line, so no line break may reach it.
   const subject = content.title.replace(/\s+/g, ' ').trim();
   const firstName = content.firstName?.trim() ?? '';
@@ -220,7 +224,7 @@ export function noticeEmail(content: NoticeEmailContent): OutboundEmail {
     `${greeting}\n\n`
     + `${content.body}\n\n`
     + (reference === null ? '' : `${reference}\n\n`)
-    + `Open it on the E-BPCO Citizen Portal:\n${content.link}\n\n`
+    + `Open it on the ${brand.systemName} Citizen Portal:\n${content.link}\n\n`
     + FOOTNOTE;
 
   const safeLink = escapeHtml(content.link);
@@ -229,8 +233,8 @@ export function noticeEmail(content: NoticeEmailContent): OutboundEmail {
   <body style="margin:0;padding:24px;background:#f4f4f7;font-family:Arial,Helvetica,sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e5ea;">
       <tr>
-        <td style="background:linear-gradient(180deg,#e21414,#d50000 55%,#b30000);padding:28px 24px;text-align:center;">
-          <div style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:0.02em;">E-BPCO Citizen Portal</div>
+        <td style="background:${escapeHtml(brand.primary)};background:linear-gradient(180deg,${escapeHtml(brand.primary)},${escapeHtml(brand.deep)});padding:28px 24px;text-align:center;">
+          <div style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:0.02em;">${escapeHtml(brand.systemName)} Citizen Portal</div>
           <div style="color:rgba(255,255,255,0.85);font-size:12px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;margin-top:6px;">
             ${escapeHtml(subject)}
           </div>
@@ -242,7 +246,7 @@ export function noticeEmail(content: NoticeEmailContent): OutboundEmail {
           <p style="margin:0 0 ${reference === null ? '24px' : '12px'};color:#4a4a52;font-size:14px;line-height:1.6;">${escapeHtml(content.body)}</p>
 ${reference === null ? '' : `          <p style="margin:0 0 24px;color:#26262b;font-size:13px;font-weight:700;">${escapeHtml(reference)}</p>\n`}          <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 28px;">
             <tr>
-              <td style="border-radius:6px;background:#d50000;">
+              <td style="border-radius:6px;background:${escapeHtml(brand.primary)};">
                 <a href="${safeLink}" style="display:inline-block;padding:13px 30px;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;border-radius:6px;">
                   ${button}
                 </a>
@@ -260,7 +264,7 @@ ${reference === null ? '' : `          <p style="margin:0 0 24px;color:#26262b;f
       </tr>
       <tr>
         <td style="padding:16px 28px;background:#fafafa;border-top:1px solid #eeeeee;text-align:center;">
-          <p style="margin:0;color:#a3a3ad;font-size:11px;">© 2026 Municipality of Castilla, Sorsogon.</p>
+          <p style="margin:0;color:#a3a3ad;font-size:11px;">${escapeHtml(brand.footer)}</p>
         </td>
       </tr>
     </table>

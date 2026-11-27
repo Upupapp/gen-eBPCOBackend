@@ -61,6 +61,7 @@ describe('the citizen contract fragment matches the recorded responses', () => {
     ['TokenPair', 'auth.token'],
     ['Limits', 'limits'],
     ['CorrectedProfile', 'me.rectify'],
+    ['LguSettings', 'lgu'],
   ])('%s declares exactly the keys %s returns', (schema, sample) => {
     expect([...requiredOf(schema)].sort()).toEqual(Object.keys(bodyOf(sample)).sort());
   });

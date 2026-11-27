@@ -12,7 +12,7 @@ type Asked = 'staff+inbox' | 'staff' | 'inbox' | 'citizen';
 
 class CountingDb implements SqlClient {
   readonly asked: Asked[] = [];
-  staff: Record<string, string> = { applications: 'a1', payments: 'p1', citizens: 'c1', records: 'r1', businesses: 'b1' };
+  staff: Record<string, string> = { applications: 'a1', payments: 'p1', citizens: 'c1', records: 'r1', businesses: 'b1', settings: 's1' };
   readonly inboxes = new Map<string, string>();
   citizen: Record<string, string> = { applications: 'a1', payments: 'p1', notifications: 'n1', account: 'x1' };
   failNext = false;
@@ -69,11 +69,11 @@ beforeEach(() => {
 });
 
 describe('the staff answer', () => {
-  it('names the six topics, and answers both halves in one round trip', async () => {
+  it('names the seven topics, and answers both halves in one round trip', async () => {
     const answer = await service.forStaff(OFFICER);
 
     expect(Object.keys(answer.t)).toEqual(
-      ['applications', 'payments', 'notifications', 'citizens', 'records', 'businesses']);
+      ['applications', 'payments', 'notifications', 'citizens', 'records', 'businesses', 'settings']);
     expect(answer.v).toMatch(/^[A-Za-z0-9_-]{16}$/);
     expect(Object.values(answer.t).every((value) => /^[A-Za-z0-9_-]{16}$/.test(value))).toBe(true);
     expect(db.asked).toEqual(['staff+inbox']);

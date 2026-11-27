@@ -13,6 +13,7 @@ import { AssessmentService } from './assessment.service';
 import { PaymentService } from './payment.service';
 import { reconcile } from './reconciliation';
 import { AssessmentWorkflowService } from './assessment-workflow.service';
+import { seedLguSettings } from '../../../../test/support/lgu-settings';
 
 const MIGRATIONS_DIR = join(__dirname, '../../../../db/migrations');
 const NOW = new Date('2026-08-19T12:00:00Z');
@@ -239,6 +240,26 @@ describe('issuing an Order of Payment', () => {
     // than one of thirty-six is the difference between a transcription and a
     // dispute, with B/8, 0/O and 1/I all in play at a counter.
     expect(result.number).toMatch(/^OP-2026-\d{6}$/);
+  });
+
+  it('is numbered in the LGU\'s own format when it has one (docs/LGU-SETTINGS.md), from the same counter', async () => {
+    await seedLguSettings(db, { shortCode: 'SOR', numberFormats: {
+      permit: '{LGU}-{PREFIX}/{YY}/{SEQ:5}',
+      application: 'APP/{LGU}/{YYYY}/{SEQ:7}',
+      orderOfPayment: '{LGU}-OP-{YYYY}-{SEQ:4}',
+    } });
+    await approvedAssessment();
+    const original = await assessment.issue({ applicationId: APPLICATION, officer: assessor });
+    if (!original.ok) throw new Error(original.detail);
+    expect(original.number).toBe('SOR-OP-2026-0001');
+
+    // A correction is numbered inside its transaction, in the same format.
+    await approvedRevision();
+    const corrected = await assessment.supersede({
+      orderId: original.orderId, reason: 'Structural fee recomputed after the revised plan.', officer: assessor,
+    });
+    if (!corrected.ok) throw new Error(corrected.detail);
+    expect(corrected.number).toBe('SOR-OP-2026-0002');
   });
 
   it('records which schedule version it was computed under', async () => {

@@ -2,21 +2,26 @@ import { EvaluationStage } from './evaluation-stages';
 import { ZONING_CLEARANCE, issuingTeamFor } from './teams';
 
 /**
- * The issuing offices by name, as a permit prints them. The public website's
- * own (eBPCO-Website, permits.data.ts: OBO_OFFICE_NAME, ZONING_OFFICE_NAME),
- * so the permit and the page that describes it name the office alike.
- * Migration 072 wrote the same two into the permits generated without one.
+ * The two offices that issue permits, by the key the LGU's settings name them
+ * under (docs/LGU-SETTINGS.md, "Offices"): the Office of the Building
+ * Official, and for a zoning clearance the zoning office.
  */
-export const BUILDING_OFFICIAL_OFFICE = 'Office of the Building Official (Municipal Engineering Office)';
-export const ZONING_OFFICE = 'Municipal Planning and Development Office (Zoning Administrator)';
+export type IssuingOfficeKey = 'obo' | 'zoning';
+
+export function issuingOfficeKeyFor(permitType: string | null | undefined): IssuingOfficeKey {
+  return issuingTeamFor(permitType) === 'zoning' ? 'zoning' : 'obo';
+}
 
 /**
  * The office a permit of `permitType` names as its issuer when the officer
  * generating it names none (finding of 4 Nov 2026): the office that issues
- * the type (`issuingTeamFor`).
+ * the type (`issuingTeamFor`), by the name the LGU's settings give it.
  */
-export function issuingOfficeFor(permitType: string | null | undefined): string {
-  return issuingTeamFor(permitType) === 'zoning' ? ZONING_OFFICE : BUILDING_OFFICIAL_OFFICE;
+export function issuingOfficeFor(
+  permitType: string | null | undefined,
+  offices: Readonly<Record<IssuingOfficeKey, { readonly name: string }>>,
+): string {
+  return offices[issuingOfficeKeyFor(permitType)].name;
 }
 
 /**

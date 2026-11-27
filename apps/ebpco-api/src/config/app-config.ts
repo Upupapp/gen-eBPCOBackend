@@ -91,7 +91,7 @@ const schema = z
      */
     PUSH_TOKEN_ENCRYPTION_KEY: z.string().optional().transform((v) => v ?? ''),
 
-    // The Firebase service-account JSON (castilla-ebpco project), base64 on one
+    // The Firebase service-account JSON (the deployment's own project), base64 on one
     // line so it survives an env file. Unset means push is not sent and the
     // dispatch job says so on every run — the queue keeps filling regardless,
     // so setting it later delivers what is still due rather than losing it.
@@ -350,8 +350,8 @@ const schema = z
     // Password-reset links continue to use USER_PORTAL_BASE_URL.
     USER_PORTAL_ALIAS_URL: exactHttpsOrigin(),
 
-    // The same, for the admin portal (https://admin.castilla-ebpco.online,
-    // 1 Oct 2026). Without it the browser refused every sign-in from the new
+    // The same, for the admin portal (first needed when a deployment moved its
+    // admin portal to a new domain, 1 Oct 2026). Without it the browser refused every sign-in from the new
     // domain: the API answered the preflight without allowing the origin, so
     // officers saw the request fail although their passwords were right.
     // Links the API builds for officers continue to use PORTAL_BASE_URL.

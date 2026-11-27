@@ -1,97 +1,114 @@
-# The API on LGUIDS-SHARED-LINODE
+# The generic API on LGUIDS-SHARED-LINODE
 
-The eBPCO API runs on one Linode — **LGUIDS-SHARED-LINODE**, `139.162.51.165`, Linode 2 GB,
-Singapore — as a Docker Compose stack in `/opt/ebpco`. This directory is that stack, versioned:
-the compose file, the Caddyfile, templates for the two env files, and the two scripts that
-deploy to it. Stood up by hand on 2026-09-17; brought under version control on 2026-09-19.
+The generic eBPCO API, the one any LGU is set up in through Settings, runs on
+**LGUIDS-SHARED-LINODE** (`139.162.51.165`, Linode 2 GB, Singapore), the same
+machine as eBPCO for Castilla, Esperanza and Milagros. It has its **own folder,
+`/opt/gen-ebpco`**, and its own containers, database, object store, secrets and
+data. Nothing in it is eBPCO's.
 
 | | |
 |---|---|
-| API (HTTPS) | `https://139-162-51-165.sslip.io` — `/health`, `/ready`, `/version` |
-| API (plain HTTP) | closed to the internet since 2026-09-30 — see [Port 3000](#port-3000) |
-| Admin portal | `https://ebpcowebadmin.netlify.app` |
-| Citizen portal | `https://fastidious-chimera-7a7a18.netlify.app` |
-| Real domain | `api.castilla-ebpco.online` — registered, **not yet pointed here** |
+| API (HTTPS) | `https://gen-ebpco.139-162-51-165.sslip.io` — `/health`, `/ready`, `/version` |
+| Folder on the host | `/opt/gen-ebpco` |
+| Compose project | `gen-ebpco` |
+| Database | `gen_ebpco` in this stack's own Postgres, `127.0.0.1:5441` |
+| Object store | this stack's own MinIO, bucket `gen-ebpco-documents`, `127.0.0.1:9020` (console `:9021`) |
+| API on the host | `127.0.0.1:3110` |
 | Environment | `staging` (MinIO for documents, local signature scanner) |
 
 ```
-public ── :443 ──► caddy ──► ebpco-api:3000 ──► postgres:5432   (./data/postgres)
-                                     └────────► minio:9000      (./data/minio, S3 driver)
+public ── :443 ──► Caddy (eBPCO's) ──► gen-ebpco-api:3000 ──► postgres:5432   (./data/postgres)
+                                               └────────────► minio:9000      (./data/minio)
 ```
 
-Files here and where they live on the host (`/opt/ebpco`):
+## The one thing it shares
 
-| here | on the host | |
+Only one program on the machine can answer HTTPS on ports 80 and 443, and that
+is the Caddy in eBPCO's stack. Every other project on this machine reaches the
+internet the same way, and so does this one:
+
+- its site block, [`sites/gen-ebpco.caddy`](sites/gen-ebpco.caddy), is copied to
+  `/opt/ebpco/sites/gen-ebpco.caddy`, where eBPCO's `caddy-assemble.sh` adds
+  it to the live Caddyfile. `deploy.sh` does this only when the file changed,
+  and never edits any other file in `/opt/ebpco`;
+- its API container, and nothing else of this stack, also joins eBPCO's
+  network `ebpco_default` under the name `gen-ebpco-api`, so Caddy can reach it.
+  The database and object store stay on this stack's own network.
+
+## Files
+
+| here | on the host (`/opt/gen-ebpco`) | |
 |---|---|---|
 | `docker-compose.yml` | `docker-compose.yml` | the stack |
-| `Caddyfile` | `Caddyfile.ebpco` | TLS + reverse proxy; eBPCO's two site blocks + Esperanza staging's |
-| — | `sites/*.caddy` | other projects' site blocks (Milagros); host-only, see below |
-| `caddy-assemble.sh` | `caddy-assemble.sh` | builds the live `Caddyfile` from `Caddyfile.ebpco` + `sites/*.caddy` |
+| `sites/gen-ebpco.caddy` | `sites/gen-ebpco.caddy` | the site block, installed into eBPCO's Caddy |
 | `server.env.example` | `server.env` (600, real values) | the API's environment |
 | `infra.env.example` | `infra.env` (600, real values) | Postgres / MinIO secrets |
 | `deploy.sh` | `deploy.sh` | build → migrate → up → verify, run on the host |
-| `push-source.sh` | — | run from a dev machine: sync source + run deploy.sh |
+| `push-source.sh` | — | run from a dev machine: sync source + run `deploy.sh` |
 | — | `backend/apps/ebpco-api/` | copy of this app's source (not a git clone) |
+
+## First deploy
+
+Once, on the host (`ssh lguids-linode`, see Access):
+
+```sh
+mkdir -p /opt/gen-ebpco/sites && cd /opt/gen-ebpco
+ss -ltnp | grep -E ':(3110|5441|9020|9021) '   # must print nothing; pick other ports if it does
+```
+
+Then from a developer machine, `apps/ebpco-api/deploy/push-source.sh`. It will
+stop at "missing server.env". On the host:
+
+```sh
+cd /opt/gen-ebpco
+cp infra.env.example infra.env && cp server.env.example server.env && chmod 600 *.env
+# fill in every blank with NEW secrets (openssl rand -base64 48), never eBPCO's,
+# and set PORTAL_BASE_URL / USER_PORTAL_BASE_URL to this deployment's portals
+./deploy.sh first
+docker compose run --rm -e EBPCO_SUPERADMIN_PASSWORD='≥ 12 characters' \
+  migrate npm run seed:super-admin       # prints the TOTP secret ONCE
+```
+
+Then set up the LGU. Either sign in to the Admin Portal as the super admin and
+fill in **Settings** (the portal sends an administrator there while no LGU is
+set), or load a prepared preset:
+
+```sh
+docker compose run --rm migrate npm run seed:lgu -- lgu-presets/castilla
+```
+
+See [`../docs/LGU-SETTINGS.md`](../docs/LGU-SETTINGS.md) for what the
+settings hold and how to write a preset for another LGU.
 
 ## Deploying a change
 
-There is no CI. From a developer machine with SSH access (below):
+From a developer machine with SSH access:
 
 ```sh
 apps/ebpco-api/deploy/push-source.sh
 ```
 
-That tars `Dockerfile`, `package*.json`, `tsconfig*.json`, `src/`, `scripts/`, `db/migrations/`
-and this directory to the host, refreshes the stack files at `/opt/ebpco` from it, then runs
-`deploy.sh <label>` there, which:
+It tars `Dockerfile`, `package*.json`, `tsconfig*.json`, `src/`, `scripts/`,
+`db/migrations/`, `lgu-presets/` and this directory to `/opt/gen-ebpco`, then
+runs `deploy.sh <label>` there, which:
 
-1. `docker compose build ebpco-api migrate` — with `BUILD_COMMIT=<label>` baked in;
-2. `docker compose run --rm migrate` — applies pending migrations, prints "already current"
-   otherwise; a failure here leaves the old container serving;
-3. assembles the live `Caddyfile` (`caddy-assemble.sh`, below), reloads Caddy, then
-   `docker compose up -d`;
-4. polls `https://139-162-51-165.sslip.io/ready` and insists on `"status":"ready"`
-   (`degraded` is a 200 too and means a human decides);
-5. fetches `/version` and checks it names `<label>` — a green check on the previous build is
-   the classic false pass.
+1. refuses to run from inside `/opt/ebpco`, and checks that eBPCO's network exists;
+2. `docker compose build gen-ebpco-api migrate`, with `BUILD_COMMIT=<label>`;
+3. `docker compose run --rm migrate`; a failure leaves the old container serving;
+4. `docker compose up -d`;
+5. installs `sites/gen-ebpco.caddy` into eBPCO's Caddy and reloads it, only if it changed;
+6. polls `/ready` until `"status":"ready"`, then checks `/version` names `<label>`.
 
-`<label>` is the short commit, with `-dirty` appended when the working tree differs from
-HEAD. It is what `/version` reports, so a `-dirty` deployment is visible for what it is.
-
-Roll back by checking out the previous commit and running `push-source.sh` again; migrations
-are additive, so the previous build runs against the newer schema.
-
-## Other projects on this host
-
-Esperanza staging and Milagros use this Caddy too. `push-source.sh` sends `deploy/Caddyfile`
-as `Caddyfile.ebpco`; `caddy-assemble.sh` writes the live `Caddyfile` from it plus every
-`/opt/ebpco/sites/*.caddy`, validates the result with the running Caddy, and only then installs
-it. (Copying the repo's file over the live one dropped the other projects' sites on every
-deploy: on 2026-11-03 Esperanza was unreachable for about five hours.)
-
-- Another project adds or changes its site in `sites/<project>.caddy`, then runs
-  `./caddy-assemble.sh && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile`.
-- Never edit `/opt/ebpco/Caddyfile` by hand. If it happens anyway, the next deploy keeps the
-  old file as `Caddyfile.bak-<time>` and moves any site added there into
-  `sites/rescued-<site>.caddy`, so nothing is lost.
-- Attach the project's own containers to `ebpco_default` (as Esperanza's are). A network
-  attached to the `caddy` container by hand is lost whenever compose recreates it.
+`<label>` is the short commit, with `-dirty` appended when the working tree
+differs from HEAD.
 
 ## Access
 
-SSH as `root`. Keys in `/root/.ssh/authorized_keys`; the Linode dashboard's LISH console
-(Linodes → LGUIDS-SHARED-LINODE → Launch LISH Console) is the way in when no key works,
-and where a new key gets added:
-
-```sh
-echo '<public key>' >> ~/.ssh/authorized_keys
-```
-
-A convenient `~/.ssh/config` entry on the developer machine, which is what `push-source.sh`
-defaults to:
+SSH as `root`, the same machine and keys as eBPCO. An `~/.ssh/config` entry,
+which `push-source.sh` defaults to:
 
 ```
-Host ebpco-linode
+Host lguids-linode
   HostName 139.162.51.165
   User root
   IdentityFile ~/.ssh/ebpco-linode
@@ -101,87 +118,39 @@ Host ebpco-linode
 ## Looking around
 
 ```sh
-ssh ebpco-linode
-cd /opt/ebpco
+ssh lguids-linode
+cd /opt/gen-ebpco
 docker compose ps
-docker compose logs -f ebpco-api          # structured JSON, one line per event
-docker compose logs -f caddy              # certificate issuance lives here
-curl -s https://139-162-51-165.sslip.io/ready | jq
-docker compose exec postgres psql -U ebpco -d ebpco
+docker compose logs -f gen-ebpco-api
+curl -s https://gen-ebpco.139-162-51-165.sslip.io/ready | jq
+docker compose exec postgres psql -U gen_ebpco -d gen_ebpco
 ```
 
-`MAIL_DRIVER` is unset, so it is `console`: password-reset mail is printed to
-`docker compose logs ebpco-api`, not sent.
-
-### Accounts
-
-`paul@lguids.com.ph` is the seeded `super-admin` (2026-09-17). Sign-in for that role needs a
-TOTP code as well as the password. If the account is ever lost, re-seed against the stack:
-
-```sh
-docker compose run --rm -e EBPCO_SUPERADMIN_PASSWORD='≥ 12 characters' \
-  migrate npm run seed:super-admin       # prints the TOTP secret ONCE
-```
-
-## Port 3000
-
-`ebpco-api` publishes `127.0.0.1:3000` — the server itself only, for `curl` from the host.
-Everything else reaches the API through Caddy's HTTPS at `https://139-162-51-165.sslip.io`.
-Until 2026-09-30 it was `0.0.0.0:3000`, plain HTTP open to the internet, a fallback from
-before HTTPS; both portals' local dev proxies (`proxy.conf.json`, `proxy.conf.js`) have used
-the HTTPS name since 2026-09-19.
-
-## The real domain
-
-`castilla-ebpco.online` is registered but its DNS points at a parking address
-(`198.54.117.242`, Namecheap). The Caddyfile already has the `api.castilla-ebpco.online` site
-block; Caddy retries certificate issuance for it in the background and will start serving the
-moment the A record points at `139.162.51.165` — nothing to deploy. Then, in this order:
-
-1. change `EBPCO_API_BASE_URL` in both portals' `netlify.toml` to `https://api.castilla-ebpco.online`
-   and let Netlify rebuild;
-2. if the portals themselves move to `admin.`/`citizen.castilla-ebpco.online`, change
-   `PORTAL_BASE_URL`/`USER_PORTAL_BASE_URL` in `server.env` (they are the CORS allowlist) and
-   `docker compose up -d ebpco-api`;
-3. optionally drop the sslip.io block.
+`docker compose` here only ever sees this stack. Run it from `/opt/ebpco` to
+see eBPCO's.
 
 ## Backups
 
-One host, one disk, no point-in-time recovery. Until there is a managed database:
-
 ```sh
-docker compose exec -T postgres pg_dump -U ebpco -Fc ebpco > "ebpco-$(date -u +%F).dump"
-tar czf "minio-$(date -u +%F).tgz" -C data minio
+cd /opt/gen-ebpco
+docker compose exec -T postgres pg_dump -U gen_ebpco -Fc gen_ebpco > "gen-ebpco-$(date -u +%F).dump"
+tar czf "gen-ebpco-minio-$(date -u +%F).tgz" -C data minio
 ```
 
-Copy both off the host. Restore with `pg_restore -U ebpco -d ebpco --clean` into a fresh
-database. Rehearse it once before you need it.
+Copy both off the host. Restore with `pg_restore -U gen_ebpco -d gen_ebpco --clean`
+into a fresh database.
 
-## Upgrading to production
+## Memory
 
-`EBPCO_ENVIRONMENT=production` refuses to boot (exit 78, naming the variable) until
-`MALWARE_SCANNER_DRIVER=clamav`. The S3 requirement is already met by MinIO. So:
+The machine has 2 GB, shared by four stacks. This one adds a Postgres, a
+MinIO and the API. Check `free -m` before the first deploy, and again after.
 
-1. add a `clamav` service (`clamav/clamav:stable`, volume for `/var/lib/clamav`) to the compose
-   file and set `MALWARE_SCANNER_URL=tcp://clamav:3310`. It needs about 1 GB of RAM for its
-   signature database — this is a 2 GB Linode *shared with other services*; measure with
-   `free -m` first, and expect to resize the Linode;
-2. `MAIL_DRIVER=smtp` plus `SMTP_HOST/USER/PASS` and `MAIL_FROM`, or password resets go to
-   the logs where no officer sees them;
-3. `DOCS_ENABLED` stays `false`;
-4. the recorded, revocable approval `docs/DEPLOYMENT.md` §Production requires.
+## Removing it
 
-## What this is not
+```sh
+cd /opt/gen-ebpco && docker compose down
+rm /opt/ebpco/sites/gen-ebpco.caddy
+cd /opt/ebpco && ./caddy-assemble.sh && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+```
 
-Against `docs/ENVIRONMENTS.md`'s requirements on a provider:
-
-| Requirement | Here |
-|---|---|
-| Private networking for DB and store | ✅ loopback-only ports; only Caddy's 80/443 and the API's legacy :3000 are public |
-| Encryption at rest | ⚠️ only if the Linode's disk is |
-| Point-in-time recovery | ❌ `pg_dump` above |
-| Secret manager | ❌ `/opt/ebpco/*.env` on disk, mode 600 |
-| Two availability zones | ❌ one host, shared with unrelated services |
-| Data residency in the Philippines | ❌ Singapore — the nearest region; a fact for the NPC filing |
-
-Each ❌ is a reason this runs `staging` and a line item for E-1's hosting half.
+`data/` holds the database and documents; delete it only on purpose.

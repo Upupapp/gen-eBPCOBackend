@@ -8,7 +8,7 @@
     "node": ">=22 <25"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/modules/places/data', 'dist/modules/places/data', { recursive: true })\"",
     "migrate": "ts-node --transpile-only scripts/migrate.ts",
     "verify:migrate": "ts-node --transpile-only scripts/verify-migrate.ts",
     "start": "node dist/main.js",
@@ -25,7 +25,9 @@
     "audit:samples": "ts-node --transpile-only scripts/sample-coverage.ts",
     "dev:server": "ts-node --transpile-only scripts/dev-server.ts",
     "dev:server:persistent": "ts-node --transpile-only scripts/dev-server-persistent.ts",
-    "seed:super-admin": "ts-node --transpile-only scripts/seed-super-admin.ts"
+    "seed:super-admin": "ts-node --transpile-only scripts/seed-super-admin.ts",
+    "seed:lgu": "ts-node --transpile-only scripts/seed-lgu.ts",
+    "sync:psgc": "ts-node --transpile-only scripts/sync-psgc.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1121.0",

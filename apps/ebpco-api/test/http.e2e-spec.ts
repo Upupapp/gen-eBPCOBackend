@@ -8,6 +8,7 @@ import { SqlClient } from '../src/persistence/sql-client';
 import { loadMigrations, migrate } from '../src/persistence/migrator';
 import { AppConfig, loadConfig } from '../src/config/app-config';
 import { StructuredLogger } from '../src/common/logging/logger';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * Exercises the application exactly as `main.ts` builds it -- the same filters,
@@ -44,6 +45,8 @@ async function build(env: NodeJS.ProcessEnv = baseEnv()): Promise<{
   // and the actual constraints rather than a stand-in written to agree.
   const db = await PgliteClient.create();
   await migrate(db, loadMigrations(MIGRATIONS_DIR));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   const app = await createApp(config, new StructuredLogger('info', (line) => lines.push(line)), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

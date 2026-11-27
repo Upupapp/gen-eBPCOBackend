@@ -1,6 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { ProblemException } from '../../../common/problem/problem';
-import { PRECONDITION_MESSAGE, PROBLEM_TYPE, Refusal } from '../domain/lifecycle-errors';
+import { PROBLEM_TYPE, Refusal, preconditionMessage } from '../domain/lifecycle-errors';
 
 /**
  * A refusal, translated without losing which kind it was.
@@ -17,8 +17,11 @@ import { PRECONDITION_MESSAGE, PROBLEM_TYPE, Refusal } from '../domain/lifecycle
  * tables rather than from strings written here. A second wording of "you
  * have not paid yet" is a second thing to keep in step with the first, and
  * the one that drifts is always the one the applicant reads.
+ *
+ * `treasuryOffice`: the LGU's treasury office as its settings name it, for
+ * "not verified by …"; left out, the table's own wording.
  */
-export function refusalToProblem(refusal: Refusal): ProblemException {
+export function refusalToProblem(refusal: Refusal, treasuryOffice?: string): ProblemException {
   switch (refusal.kind) {
     case 'not-permitted':
       return new ProblemException(
@@ -56,7 +59,7 @@ export function refusalToProblem(refusal: Refusal): ProblemException {
         : refusal.unmet;
       return new ProblemException(
         PROBLEM_TYPE['precondition-unmet'], 'A precondition is unmet', HttpStatus.UNPROCESSABLE_ENTITY,
-        reportable.map((precondition) => PRECONDITION_MESSAGE[precondition]).join(' '),
+        reportable.map((precondition) => preconditionMessage(precondition, treasuryOffice)).join(' '),
       );
     }
 

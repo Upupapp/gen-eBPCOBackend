@@ -12,6 +12,7 @@ import { StructuredLogger } from '../src/common/logging/logger';
 import { TokenService } from '../src/modules/identity/application/token.service';
 import { APPLICANT_SCOPES, scopesFor } from '../src/modules/identity/domain/account';
 import { makePng } from '../src/modules/documents/domain/__fixtures__';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * Citizen accounts are verified by the Municipality before they can file, and
@@ -95,6 +96,8 @@ const fileResidential = (token: string, form: Record<string, unknown> = {}) => s
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', () => undefined), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

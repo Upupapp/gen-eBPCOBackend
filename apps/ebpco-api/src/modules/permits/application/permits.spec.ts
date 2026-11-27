@@ -8,8 +8,15 @@ import { ROLE_SCOPES } from '../../identity/domain/account';
 import { Caller } from '../../applications/domain/application';
 import { LifecycleStatus } from '../../applications/domain/lifecycle';
 import { ZONING_CLEARANCE } from '../../applications/domain/teams';
-import { BUILDING_OFFICIAL_OFFICE, ZONING_OFFICE, issuingOfficeFor } from '../../applications/domain/issuing-office';
 import { FALLBACK_PREFIX, PERMIT_NUMBER_PREFIXES, PermitService } from './permit.service';
+import { seedLguSettings } from '../../../../test/support/lgu-settings';
+
+/**
+ * The two issuing offices as the Castilla preset names them, which are also
+ * the names migration 072 wrote into permits generated without one.
+ */
+const BUILDING_OFFICIAL_OFFICE = 'Office of the Building Official (Municipal Engineering Office)';
+const ZONING_OFFICE = 'Municipal Planning and Development Office (Zoning Administrator)';
 
 const MIGRATIONS_DIR = join(__dirname, '../../../../db/migrations');
 const NOW = new Date('2026-08-20T02:00:00Z');
@@ -80,6 +87,7 @@ const SCOPE = 'Perimeter fence, 42 linear metres, hollow block on reinforced con
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(MIGRATIONS_DIR));
+  await seedLguSettings(db);
   permits = new PermitService(db, () => NOW);
 
   await db.query(
@@ -160,9 +168,49 @@ describe('a permit is generated only for an approved application', () => {
   });
 });
 
-describe('the year in a permit number is the year in Castilla', () => {
+describe('the LGU\'s own permit number format (docs/LGU-SETTINGS.md)', () => {
+  it('numbers each prefix\'s series in it, and defaults the signatory to the one the settings name', async () => {
+    await seedLguSettings(db, {
+      shortCode: 'SOR',
+      numberFormats: {
+        permit: '{LGU}-{PREFIX}/{YY}/{SEQ:5}',
+        application: 'APP/{LGU}/{YYYY}/{SEQ:7}',
+        orderOfPayment: '{LGU}-OP-{YYYY}-{SEQ:4}',
+      },
+      signatories: {
+        obo: { name: 'Engr. Ana Cruz', title: 'Building Official' },
+        zoning: { name: '', title: 'Zoning Administrator' },
+        fire: { name: '', title: 'Fire Marshal' },
+        health: { name: '', title: 'Health Officer' },
+        treasury: { name: '', title: 'Treasurer' },
+        mayor: { name: '', title: 'Mayor' },
+      },
+    });
+    const fence = await file('FP-F1', 'Approved', 'Fencing Permit');
+    const fence2 = await file('FP-F2', 'Approved', 'Fencing Permit');
+    const building = await file('BP-F1', 'Approved', 'Building Permit');
+    const zoning = await file('ZLC-F1', 'Approved', ZONING_CLEARANCE);
+
+    const numbers: string[] = [];
+    for (const id of [fence, fence2, building, zoning]) {
+      const result = await permits.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] });
+      if (!result.ok) throw new Error(result.detail);
+      numbers.push(result.permitNumber);
+    }
+    expect(numbers).toEqual(['SOR-FP/26/00001', 'SOR-FP/26/00002', 'SOR-BP/26/00001', 'SOR-ZLC/26/00001']);
+
+    const official_ = async (id: string) => (await db.query<{ approving_official: string | null }>(
+      'select approving_official from generated_permits where application_id = $1', [id])).rows[0]?.approving_official;
+    // The OBO's signatory for an OBO permit; the zoning office names none, so
+    // the officer who generated it, as before (the fixture's officer has no name).
+    expect(await official_(fence)).toBe('Engr. Ana Cruz');
+    expect(await official_(zoning)).toBeNull();
+  });
+});
+
+describe('the year in a permit number is the year in the Philippines', () => {
   it('numbers a permit issued early on 1 January (Manila) in the new year, not the old one', async () => {
-    // 31 December 2026, 16:30 UTC is 00:30 on 1 January 2027 in Castilla.
+    // 31 December 2026, 16:30 UTC is 00:30 on 1 January 2027 in Manila.
     const newYear = new PermitService(db, () => new Date('2026-12-31T16:30:00Z'));
     const id = await file('FP-NY', 'Approved', 'Fencing Permit');
 
@@ -191,8 +239,6 @@ describe('what a permit generated without its validity or office says (finding o
     expect(await printed(fence)).toEqual({ expires_on: '2027-02-20', approving_office: BUILDING_OFFICIAL_OFFICE });
     expect(await printed(building)).toEqual({ expires_on: '2027-08-20', approving_office: BUILDING_OFFICIAL_OFFICE });
     expect(await printed(zoning)).toEqual({ expires_on: '2027-08-20', approving_office: ZONING_OFFICE });
-    expect(BUILDING_OFFICIAL_OFFICE).toBe('Office of the Building Official (Municipal Engineering Office)');
-    expect(ZONING_OFFICE).toBe('Municipal Planning and Development Office (Zoning Administrator)');
   });
 
   it('gives no expiry to a type that has none, a Certificate of Occupancy', async () => {
@@ -204,7 +250,7 @@ describe('what a permit generated without its validity or office says (finding o
   });
 
   it('counts from the day of issue in Manila, not in UTC', async () => {
-    // 31 August, 17:00 UTC is already 1 September in Castilla.
+    // 31 August, 17:00 UTC is already 1 September in Manila.
     const late = new PermitService(db, () => new Date('2026-08-31T17:00:00Z'));
     const id = await file('FP-2', 'Approved', 'Fencing Permit');
 
@@ -305,8 +351,8 @@ describe('migration 072: the permits generated without a validity or office', ()
         expires_on: '2027-04-20', approving_office: BUILDING_OFFICIAL_OFFICE, approving_official: 'Engr. Antonio Salvador',
       });
       expect((await read(lateFence))?.expires_on).toBe('2027-03-01');
-      expect(await read(zoning)).toMatchObject({ expires_on: '2027-10-01', approving_office: issuingOfficeFor(ZONING_CLEARANCE) });
-      expect(await read(occupancy)).toMatchObject({ expires_on: null, approving_office: issuingOfficeFor('Certificate of Occupancy') });
+      expect(await read(zoning)).toMatchObject({ expires_on: '2027-10-01', approving_office: ZONING_OFFICE });
+      expect(await read(occupancy)).toMatchObject({ expires_on: null, approving_office: BUILDING_OFFICIAL_OFFICE });
       expect(await read(set)).toMatchObject({ expires_on: '2027-01-31', approving_office: 'OBO Castilla' });
       expect(await read(imported)).toMatchObject({ expires_on: null, approving_office: null });
       // The audit chain is not touched.

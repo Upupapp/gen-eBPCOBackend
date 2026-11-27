@@ -4,10 +4,16 @@
  * reason in words a records officer can act on. The database checks
  * (duplicates, the holder, the permit type) are the import service's.
  */
-import { CASTILLA_BARANGAYS } from '../../businesses/castilla-barangays';
 import { BUSINESS_CATEGORIES } from '../../businesses/business-categories';
+import { canonicalName } from '../../lgu-settings/domain/address';
 
 export type ImportKind = 'permits' | 'businesses';
+
+/** The LGU a register belongs to: its name, and its barangays as the PSGC spells them. */
+export interface RegisterPlace {
+  readonly name: string;
+  readonly barangays: readonly string[];
+}
 
 /** One permit, clearance or certificate as the register lists it. */
 export interface PermitRow {
@@ -118,28 +124,22 @@ export function isoDate(value: string | null): string | null {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
 }
 
-/** Castilla's own spelling of a barangay the register wrote in any case or spacing, or null. */
-export function castillaBarangay(value: string | null): string | null {
-  if (value === null) return null;
-  const fold = (s: string): string => s.toLowerCase().replace(/[^a-z0-9ñ]+/g, '');
-  const wanted = fold(value);
-  return CASTILLA_BARANGAYS.find((name) => fold(name) === wanted) ?? null;
-}
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function person(raw: {
   surname: unknown; given: unknown; middle: unknown; suffix: unknown; barangay: unknown;
   birthDate: unknown; mobile: unknown; email: unknown;
-}, today: string, problems: string[]): RowPerson | null {
+}, today: string, place: RegisterPlace, problems: string[]): RowPerson | null {
   const surname = text(raw.surname, 100);
   const given = text(raw.given, 100);
   if (surname === null) problems.push('the surname is blank');
   if (given === null) problems.push('the given name is blank');
   const barangayAsWritten = text(raw.barangay, 120);
-  const barangay = castillaBarangay(barangayAsWritten);
+  // The LGU's own spelling of a barangay the register wrote in any case or spacing.
+  const barangay = barangayAsWritten === null ? null : canonicalName(place.barangays, barangayAsWritten);
   if (barangayAsWritten === null) problems.push('the barangay is blank');
-  else if (barangay === null) problems.push(`"${barangayAsWritten}" is not a barangay of Castilla`);
+  else if (barangay === null) problems.push(`"${barangayAsWritten}" is not a barangay of ${place.name}`);
   const birthAsWritten = text(raw.birthDate, 20);
   const birthDate = isoDate(birthAsWritten);
   if (birthAsWritten !== null && (birthDate === null || birthDate > today)) {
@@ -168,7 +168,9 @@ function sentence(problems: readonly string[]): string {
  * issues (the officer maps the register's own labels to them before the
  * check); a name is matched in any case.
  */
-export function checkPermitRow(row: PermitRow, permitTypes: readonly string[], today: string): Checked<CheckedPermit> {
+export function checkPermitRow(
+  row: PermitRow, permitTypes: readonly string[], today: string, place: RegisterPlace,
+): Checked<CheckedPermit> {
   const problems: string[] = [];
   const typeAsWritten = text(row.permitType, 120);
   const permitType = typeAsWritten === null
@@ -202,7 +204,7 @@ export function checkPermitRow(row: PermitRow, permitTypes: readonly string[], t
   const holder = person({
     surname: row.surname, given: row.givenName, middle: row.middleName, suffix: row.suffix,
     barangay: row.barangay, birthDate: row.birthDate, mobile: row.mobile, email: row.email,
-  }, today, problems);
+  }, today, place, problems);
 
   if (problems.length > 0 || holder === null || permitType === null || permitNumber === null || dateIssued === null) {
     return { ok: false, message: sentence(problems) };
@@ -221,7 +223,7 @@ export function checkPermitRow(row: PermitRow, permitTypes: readonly string[], t
 }
 
 /** A business row, or why it cannot be taken. */
-export function checkBusinessRow(row: BusinessRow, today: string): Checked<CheckedBusiness> {
+export function checkBusinessRow(row: BusinessRow, today: string, place: RegisterPlace): Checked<CheckedBusiness> {
   const problems: string[] = [];
   const businessName = text(row.businessName, 200);
   if (businessName === null) problems.push('the business name is blank');
@@ -246,7 +248,7 @@ export function checkBusinessRow(row: BusinessRow, today: string): Checked<Check
   const owner = person({
     surname: row.ownerSurname, given: row.ownerGivenName, middle: row.ownerMiddleName, suffix: row.suffix,
     barangay: row.barangay, birthDate: row.birthDate, mobile: row.mobile, email: row.email,
-  }, today, problems);
+  }, today, place, problems);
 
   if (problems.length > 0 || owner === null || businessName === null || registrationNumber === null
     || dateRegistered === null || status === null) {

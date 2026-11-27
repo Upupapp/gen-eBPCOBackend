@@ -4,6 +4,8 @@ import { scrub } from '../../documents/domain/metadata-scrubber';
 import { MalwareScanner } from '../../documents/domain/malware-scanner';
 import { ObjectStore, newObjectKey } from '../../documents/domain/object-store';
 import { AuditService } from '../../compliance/application/audit.service';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { LguWording, UNCONFIGURED_WORDING, wordingOf } from '../../lgu-settings/domain/lgu';
 
 /**
  * Verifying a citizen's account (migration 067, owner request 2026-10-21:
@@ -90,19 +92,22 @@ const toVerification = (row: Row): Verification => ({
   decidedBy: row.decided_by,
 });
 
-/** Why an applicant cannot file yet, in their words -- or null when they can. */
-export function filingBlockedBy(verification: Verification | null): string | null {
+/**
+ * Why an applicant cannot file yet, in their words -- or null when they can.
+ * `lgu`: how the configured LGU is named ("the Municipality", "the City").
+ */
+export function filingBlockedBy(verification: Verification | null, lgu: LguWording = UNCONFIGURED_WORDING): string | null {
   switch (verification?.status ?? 'verified') {
     case 'verified': return null;
     case 'pending':
-      return 'Your account is still being verified by the Municipality. You can submit once it is verified; '
+      return `Your account is still being verified by ${lgu.theLgu}. You can submit once it is verified; `
         + 'you will be notified. Your application is saved as a draft until then.';
     case 'rejected':
       return `Your ID was not accepted${verification?.note ? `: ${verification.note}` : ''}. `
         + 'Upload a valid ID again under Profile > Account verification, then submit once it is verified.';
     default:
       return 'Verify your account before submitting: upload a valid government ID under Profile > Account '
-        + 'verification. The Municipality checks it, then you can submit.';
+        + `verification. ${lgu.TheLgu} checks it, then you can submit.`;
   }
 }
 
@@ -219,8 +224,9 @@ export class CitizenVerificationService {
       return { ok: false, reason: 'already-verified', detail: 'This account is already verified.' };
     }
     await this.decide(officerId, citizenAccountId, 'verified', note?.trim() || null);
+    const lgu = wordingOf(await new LguSettingsService(this.db).current());
     await this.notify(citizenAccountId, 'Your account is verified',
-      'The Municipality verified your account. You can now submit permit applications.');
+      `${lgu.TheLgu} verified your account. You can now submit permit applications.`);
     return { ok: true, verification: (await this.of(citizenAccountId))! };
   }
 

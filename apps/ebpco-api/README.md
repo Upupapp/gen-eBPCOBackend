@@ -4,6 +4,17 @@ The backend of record for the Electronic Building Permit and Certificate of Occu
 system. One authoritative service behind two clients: the applicant mobile app (Flutter)
 and the LGU web admin (Angular).
 
+It serves any Philippine city or municipality. Which one — its name, seal, colours,
+offices, barangays, blank forms and number formats — is a setting, not code: see
+[docs/LGU-SETTINGS.md](docs/LGU-SETTINGS.md). A new database serves no LGU until an
+administrator sets one on the Admin Portal's Settings page, or a preset is loaded:
+
+```sh
+npm run seed:lgu -- lgu-presets/castilla     # settings, seal, photo and forms
+```
+
+The dev servers (`npm run dev:server`) load the Castilla preset by themselves.
+
 > **TAB 02 of the Production Launch Master Command.** This repository is a service
 > skeleton: it can be configured, run, observed and verified, and it deliberately
 > contains **no domain logic**. Identity arrives in TAB 03, the data model in TAB 04, the

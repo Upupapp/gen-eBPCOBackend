@@ -14,6 +14,7 @@ import { StaffRole, scopesFor } from '../src/modules/identity/domain/account';
 import { LifecycleStatus } from '../src/modules/applications/domain/lifecycle';
 import { APPLICANT_SCOPES } from '../src/modules/identity/domain/account';
 import { makePng } from '../src/modules/documents/domain/__fixtures__';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * One application walked from filing to release, over HTTP, by five different
@@ -200,6 +201,8 @@ beforeEach(async () => {
   approverToken = null;
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', () => undefined), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

@@ -13,6 +13,7 @@ import { EmailDeliveryService } from '../src/modules/notifications/application/e
 import { SecretBox } from '../src/modules/identity/domain/secret-box';
 import { Mailer, OutboundEmail } from '../src/modules/identity/infrastructure/mailer';
 import { TestInboxMailer } from '../src/modules/identity/infrastructure/test-inbox-mailer';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * Citizen notices by email, end to end through the dispatch job: a notice is
@@ -74,6 +75,8 @@ async function notice(account: string, application: string, type: string, title:
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(MIGRATIONS_DIR));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   lines = [];
   // 10:00 in Manila.
   now = new Date('2026-11-18T02:00:00Z');

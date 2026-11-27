@@ -80,8 +80,8 @@ export const ZONING_CLEARANCE = 'Zoning / Locational Clearance';
 /**
  * Who issues a permit type (owner ruling, 2026-10-19): the Building Official
  * issues every permit this office handles except the Zoning / Locational
- * Clearance, which the zoning office issues (JMC 2018-01 Sec. 6.1.7; Castilla's
- * MPDO form FM-MPD-12 is addressed to the Zoning Administrator). So for a
+ * Clearance, which the zoning office issues (JMC 2018-01 Sec. 6.1.7; the
+ * locational clearance form is addressed to the Zoning Administrator). So for a
  * zoning clearance the issuing steps -- the Final Approval stage, approving,
  * returning or rejecting it, generating the clearance, restoring a rejected
  * one -- are the Zoning team's. See issuing-office.ts for the authority.

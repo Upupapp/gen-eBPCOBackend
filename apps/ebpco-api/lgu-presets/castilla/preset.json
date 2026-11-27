@@ -1,0 +1,104 @@
+{
+  "settings": {
+    "psgcCode": "056206000",
+    "systemName": "eBPCO",
+    "tagline": "Electronic Building Permit and Certificate of Occupancy",
+    "shortCode": "CAS",
+    "colours": { "primary": "#c81e2c", "deep": "#5c0b12", "accent": "#ffe096" },
+    "contact": {
+      "address": "",
+      "phone": "",
+      "email": "",
+      "website": "https://www.castillasorsogon.gov.ph",
+      "zipCode": "4713",
+      "landlineExample": "(056) 123 4567"
+    },
+    "offices": {
+      "obo": {
+        "name": "Office of the Building Official (Municipal Engineering Office)",
+        "shortName": "OBO",
+        "email": "obo@castilla.gov.ph",
+        "phone": "(056) 000-0002",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      },
+      "zoning": {
+        "name": "Municipal Planning and Development Office (Zoning Administrator)",
+        "shortName": "MPDO",
+        "email": "mpdo@castilla.gov.ph",
+        "phone": "(056) 000-0003",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      },
+      "fire": {
+        "name": "Bureau of Fire Protection – Castilla Fire Station",
+        "shortName": "BFP Castilla",
+        "email": "bfp.castilla@bfp.gov.ph",
+        "phone": "(056) 000-0004",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM (inspections by schedule)",
+        "address": ""
+      },
+      "health": {
+        "name": "Municipal Health Office (Sanitary Permit Unit)",
+        "shortName": "MHO",
+        "email": "mho@castilla.gov.ph",
+        "phone": "(056) 000-0005",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      },
+      "treasury": {
+        "name": "Municipal Treasurer's Office",
+        "shortName": "MTO",
+        "email": "treasury@castilla.gov.ph",
+        "phone": "(056) 000-0006",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      },
+      "mayor": {
+        "name": "Office of the Municipal Mayor (Releasing Unit)",
+        "shortName": "Mayor’s Office",
+        "email": "mayors.office@castilla.gov.ph",
+        "phone": "(056) 000-0007",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      }
+    },
+    "signatories": {
+      "obo": { "name": "", "title": "Building Official" },
+      "zoning": { "name": "", "title": "Zoning Administrator" },
+      "fire": { "name": "", "title": "Fire Marshal" },
+      "health": { "name": "", "title": "Municipal Health Officer" },
+      "treasury": { "name": "", "title": "Municipal Treasurer" },
+      "mayor": { "name": "", "title": "Municipal Mayor" }
+    },
+    "numberFormats": {
+      "permit": "{PREFIX}-{YYYY}-{SEQ:6}",
+      "application": "E-BPCO-{YYYY}-{SEQ:6}",
+      "orderOfPayment": "OP-{YYYY}-{SEQ:6}"
+    }
+  },
+  "files": {
+    "seal": "seal.png",
+    "photo": "photo.jpg",
+    "forms": {
+      "Building Permit": "forms/Building Permit.pdf",
+      "Architectural Permit": "forms/Architectural Permit.pdf",
+      "Civil / Structural Permit": "forms/Civil - Structural Permit.pdf",
+      "Demolition Permit": "forms/Demolition Permit.pdf",
+      "Zoning / Locational Clearance": "forms/Zoning - Locational Clearance.pdf",
+      "Electrical Permit": "forms/Electrical Permit.pdf",
+      "Electronics Permit": "forms/Electronics Permit.pdf",
+      "Mechanical Permit": "forms/Mechanical Permit.pdf",
+      "Plumbing Permit": "forms/Plumbing Permit.pdf",
+      "Sanitary Permit": "forms/Sanitary Permit.pdf",
+      "Interior Design Permit": "forms/Interior Design Permit.pdf",
+      "Fencing Permit": "forms/Fencing Permit.pdf",
+      "Sign Permit": "forms/Sign Permit.pdf",
+      "Excavation Permit": "forms/Excavation Permit.pdf",
+      "FSEC for Building Permit (BFP)": "forms/FSEC for Building Permit (BFP).pdf",
+      "Certificate of Occupancy": "forms/Certificate of Occupancy.pdf",
+      "FSIC for Occupancy Permit (BFP)": "forms/FSIC for Occupancy Permit (BFP).pdf",
+      "checklist": "forms/checklist.pdf"
+    }
+  }
+}

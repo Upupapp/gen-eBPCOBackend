@@ -58,7 +58,11 @@ export const PROBLEM_TYPE: Readonly<Record<RefusalKind, string>> = {
   'stale-version': '/problems/precondition-failed',
 };
 
-/** Plain language for each precondition, shown to whoever hit it. */
+/**
+ * Plain language for each precondition, shown to whoever hit it. The office
+ * that verifies a payment is named as the LGU's settings name it
+ * (`preconditionMessage`); this table holds the wording before an LGU is set.
+ */
 export const PRECONDITION_MESSAGE: Readonly<Record<Precondition, string>> = {
   'identity-document-verified':
     'The identity document on this application has not been verified yet.',
@@ -88,3 +92,12 @@ export const PRECONDITION_MESSAGE: Readonly<Record<Precondition, string>> = {
     'A payment on this application is still Paid, so the fee is settled. Reverse or refund that payment '
     + 'first; the application goes back to awaiting payment only when nothing on it is Paid.',
 };
+
+/** The message for `precondition`, naming the LGU's own treasury office when the settings give one. */
+export function preconditionMessage(precondition: Precondition, treasuryOffice?: string): string {
+  if (precondition === 'payment-verified' && treasuryOffice !== undefined && treasuryOffice.trim() !== '') {
+    const office = /^the\s/i.test(treasuryOffice) ? treasuryOffice : `the ${treasuryOffice}`;
+    return `The payment on this application has not been verified by ${office}.`;
+  }
+  return PRECONDITION_MESSAGE[precondition];
+}

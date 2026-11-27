@@ -5,6 +5,8 @@ import { LifecycleStatus, isTerminal } from '../domain/lifecycle';
 import { RequirementsService } from './requirements.service';
 import { resolveRenewal } from './resolve-renewal';
 import { retiredPermitDetail } from './submission.service';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { wordingOf } from '../../lgu-settings/domain/lgu';
 import { occupancyValueProblem } from '../domain/occupancy';
 
 /**
@@ -219,7 +221,10 @@ export class RecordsService {
         // Moving an application ONTO a retired type is refused; one already on
         // it (filed before it was retired) keeps it through an edit.
         if (known.rows[0]!.retired_at !== null && patch.permitType !== before.permit_type) {
-          return { ok: false, reason: 'unknown-permit-type', detail: retiredPermitDetail(patch.permitType) };
+          return {
+            ok: false, reason: 'unknown-permit-type',
+            detail: retiredPermitDetail(patch.permitType, wordingOf(await new LguSettingsService(this.db).current(tx))),
+          };
         }
       }
 

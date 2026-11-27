@@ -3,7 +3,7 @@ import { AppConfig, gcashProviderOf } from '../../../config/app-config';
 /**
  * Who runs the GCash checkout (migration 071).
  *
- * The Municipality's eBPLS already takes GCash, and the LGU asked for it here.
+ * The LGU's eBPLS already takes GCash, and the LGU asked for it here.
  * A live provider (PayMongo, or GCash's own merchant API) needs the LGU's
  * merchant account, so only the TEST provider is built: its checkout is a
  * page on the citizen portal that simulates the GCash step, and no money

@@ -12,6 +12,7 @@ import { StructuredLogger } from '../src/common/logging/logger';
 import { TokenService } from '../src/modules/identity/application/token.service';
 import { APPLICANT_SCOPES, StaffRole, scopesFor } from '../src/modules/identity/domain/account';
 import { LifecycleStatus } from '../src/modules/applications/domain/lifecycle';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * Permit delivery (migration 070, owner request 2026-11-03): the citizen
@@ -100,6 +101,8 @@ const statusOf = async (id: string): Promise<string> =>
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', () => undefined), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

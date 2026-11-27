@@ -1,8 +1,11 @@
 # eBPCO — backend
 
-One backend estate for the Municipality of Castilla's electronic Building Permit
-and Certificate of Occupancy systems, and for the LGU's public information
-portal.
+One backend estate for an LGU's electronic Building Permit and Certificate of
+Occupancy systems, and for its public information portal. It is not written
+for one LGU: the city or municipality it serves, with its name, seal, colours,
+offices, barangays, forms and number formats, is a setting an administrator
+makes (see `apps/ebpco-api/docs/LGU-SETTINGS.md`). Castilla, Sorsogon is the
+first deployment, and ships as a ready preset (`apps/ebpco-api/lgu-presets/castilla`).
 
 ## What this backend serves
 

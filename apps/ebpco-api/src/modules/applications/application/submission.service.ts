@@ -9,7 +9,10 @@ import { unusablePasswordHash } from '../../identity/application/staff-directory
 import { RequirementDocument, RequirementsService } from './requirements.service';
 import { RegistrationVerificationService } from '../../identity/application/registration-verification.service';
 import { RenewalRefusal, resolveRenewal } from './resolve-renewal';
-import { draftReference, manilaReferenceInstant } from '../domain/references';
+import { draftReference } from '../domain/references';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { nextApplicationReference } from '../../lgu-settings/application/numbers';
+import { LguWording, UNCONFIGURED_WORDING, theOffice, wordingOf } from '../../lgu-settings/domain/lgu';
 import { ApplyingAs, BOTH, applicantKindProblem, applyingAsOf, applyingAsProblem } from '../domain/applying-as';
 import { VerificationStatus, filingBlockedBy } from '../../identity/application/citizen-verification.service';
 import { OccupancyProblem, occupancyFilingProblem, occupancyValueProblem } from '../domain/occupancy';
@@ -74,7 +77,7 @@ async function filingProblem(
   const blocked = filingBlockedBy(rows[0] === undefined ? null : {
     status: rows[0].verification_status, note: rows[0].verification_note,
     submittedAt: null, decidedAt: null, idType: null, idNumber: null, hasFront: false, hasBack: false, decidedBy: null,
-  });
+  }, wordingOf(await new LguSettingsService(db).current(db)));
   if (blocked !== null) return { reason: 'account-not-verified', detail: blocked };
   const problem = applyingAsProblem(form, businessId, permitType, await applicantKindsOf(db, permitType));
   if (problem !== null) return { reason: 'applying-as', detail: problem };
@@ -208,24 +211,27 @@ function sameName(a: { firstName: string; lastName: string }, b: { firstName: st
 /**
  * Why a retired permit type is refused, in the applicant's terms. The FSEC and
  * FSIC are the BFP's (migration 060): the applicant is told where to get them.
+ * `lgu`: how the configured LGU is named (a city is not "the Municipality").
  */
-export function retiredPermitDetail(permitType: string): string {
+export function retiredPermitDetail(permitType: string, lgu: LguWording = UNCONFIGURED_WORDING): string {
   if (permitType === 'Business Permit') {
     // Retired by 065: eBPCO never issued business permits.
     return 'Business permits (Mayor\'s permits) are not issued through eBPCO, which handles building permits and '
-      + 'certificates of occupancy. Apply at the Municipal Hall\'s business permits office.';
+      + `certificates of occupancy. Apply at ${lgu.hall}'s business permits office.`;
   }
   return permitType.includes('(BFP)')
-    ? `The ${permitType} is issued by the Bureau of Fire Protection, not the Municipality. Apply online at `
-      + 'BFP-FSIS (fsis.e-bfp.com) or at the Castilla Fire Station, then upload it with your Building Permit or '
+    ? `The ${permitType} is issued by the Bureau of Fire Protection, not ${lgu.theLgu}. Apply online at `
+      + `BFP-FSIS (fsis.e-bfp.com) or at ${theOffice(lgu.office.fire)}, then upload it with your Building Permit or `
       + 'Certificate of Occupancy application.'
-    : `The Municipality no longer issues a "${permitType}" permit through eBPCO.`;
+    : `${lgu.TheLgu} no longer issues a "${permitType}" permit through eBPCO.`;
 }
 
 export class SubmissionService {
   private readonly audit: AuditService;
 
   private readonly requirements: RequirementsService;
+
+  private readonly lgu: LguSettingsService;
 
   constructor(
     private readonly db: SqlClient,
@@ -241,6 +247,7 @@ export class SubmissionService {
   ) {
     this.audit = audit ?? new AuditService(db, clock);
     this.requirements = requirements ?? new RequirementsService(db, clock, this.audit);
+    this.lgu = new LguSettingsService(db, { audit: this.audit });
   }
 
   async submit(options: {
@@ -309,7 +316,10 @@ export class SubmissionService {
         };
       }
       if (permitType.rows[0]!.retired_at !== null) {
-        return { ok: false, reason: 'unknown-permit-type', detail: retiredPermitDetail(submission.permitType) };
+        return {
+          ok: false, reason: 'unknown-permit-type',
+          detail: retiredPermitDetail(submission.permitType, wordingOf(await this.lgu.current(tx))),
+        };
       }
 
       if (submission.businessId !== null) {
@@ -555,7 +565,10 @@ export class SubmissionService {
           };
         }
         if (known.rows[0]!.retired_at !== null) {
-          return { ok: false, reason: 'unknown-permit-type', detail: retiredPermitDetail(patch.permitType) };
+          return {
+            ok: false, reason: 'unknown-permit-type',
+            detail: retiredPermitDetail(patch.permitType, wordingOf(await this.lgu.current(tx))),
+          };
         }
       }
 
@@ -751,6 +764,11 @@ export class SubmissionService {
       : occupancyFilingProblem(submission.permitType, submission.form);
     if (occupancy !== null) return { ok: false, reason: 'occupancy', detail: occupancy.detail };
 
+    // The applicant's own address is in the configured LGU (the transport
+    // checked the barangay against it); its city and province are the LGU's.
+    // Read before the transaction opens, as every outer-client read must be.
+    const place = (await this.lgu.current()).lgu;
+
     // Every refusal from the email proof onward is THROWN (RefusedAfterWriting)
     // so it rolls back: the proof, the account, the applicant and a new
     // business are written before the business, permit type and renewal can
@@ -845,8 +863,8 @@ export class SubmissionService {
            values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
           [applicantId, accountId, applicant.firstName.trim(), applicant.middleName?.trim() || null,
            applicant.lastName.trim(), applicant.street ?? null, applicant.barangay ?? null,
-           applicant.street || applicant.barangay ? 'Castilla' : null,
-           applicant.street || applicant.barangay ? 'Sorsogon' : null],
+           applicant.street || applicant.barangay ? place?.name ?? null : null,
+           applicant.street || applicant.barangay ? place?.province.name ?? null : null],
         );
       }
 
@@ -889,7 +907,8 @@ export class SubmissionService {
       }
       if (permitType.rows[0]!.retired_at !== null) {
         throw new RefusedAfterWriting<OnBehalfResult>({
-          ok: false, reason: 'unknown-permit-type', detail: retiredPermitDetail(submission.permitType),
+          ok: false, reason: 'unknown-permit-type',
+          detail: retiredPermitDetail(submission.permitType, wordingOf(await this.lgu.current(tx))),
         });
       }
 
@@ -1028,13 +1047,10 @@ export class SubmissionService {
   }
 
   /**
-   * The next official number, from the one function every filing shares
-   * (migration 064), in the Manila year (see manilaReferenceInstant).
+   * The next official number: the 'APP' counter every filing shares
+   * (migration 079), in the Philippine year, in the LGU's application format.
    */
   private async nextReference(tx: SqlClient, now: Date): Promise<string> {
-    const issued = await tx.query<{ reference: string }>(
-      `select next_application_reference(${manilaReferenceInstant('$1')}) as reference`, [now],
-    );
-    return issued.rows[0]?.reference ?? '';
+    return nextApplicationReference(tx, await this.lgu.current(tx), now);
   }
 }

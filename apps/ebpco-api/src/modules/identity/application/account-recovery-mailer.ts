@@ -1,5 +1,6 @@
 import { Mailer } from '../infrastructure/mailer';
 import { PasswordResetTicket } from './identity.service';
+import { EmailBrandSource, unconfiguredBrand } from '../../lgu-settings/domain/lgu';
 
 /**
  * The one email this service sends today: "set your password".
@@ -39,6 +40,8 @@ export class AccountRecoveryMailer {
     private readonly mailer: Mailer,
     private readonly adminPortalBaseUrl: string,
     private readonly userPortalBaseUrl: string,
+    /** The LGU's system name, colours and footer, read when each email is sent. */
+    private readonly brandOf: EmailBrandSource = unconfiguredBrand,
   ) {}
 
   /**
@@ -53,9 +56,10 @@ export class AccountRecoveryMailer {
   }
 
   async sendPasswordSetupLink(to: string, ticket: PasswordResetTicket): Promise<void> {
+    const brand = await this.brandOf();
     const branding: Branding = ticket.kind === 'staff'
-      ? { portalName: 'E-BPCO Admin Portal', baseUrl: this.adminPortalBaseUrl }
-      : { portalName: 'E-BPCO Citizen Portal', baseUrl: this.userPortalBaseUrl };
+      ? { portalName: `${brand.systemName} Admin Portal`, baseUrl: this.adminPortalBaseUrl }
+      : { portalName: `${brand.systemName} Citizen Portal`, baseUrl: this.userPortalBaseUrl };
 
     const link = `${branding.baseUrl}/reset-password?token=${encodeURIComponent(ticket.token)}`;
     const expiresInMinutes = Math.max(
@@ -85,7 +89,7 @@ export class AccountRecoveryMailer {
   <body style="margin:0;padding:24px;background:#f4f4f7;font-family:Arial,Helvetica,sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e5ea;">
       <tr>
-        <td style="background:linear-gradient(180deg,#e21414,#d50000 55%,#b30000);padding:32px 24px;text-align:center;">
+        <td style="background:${escapeHtml(brand.primary)};background:linear-gradient(180deg,${escapeHtml(brand.primary)},${escapeHtml(brand.deep)});padding:32px 24px;text-align:center;">
           <div style="color:#ffffff;font-size:22px;font-weight:700;letter-spacing:0.02em;">${safePortalName}</div>
           <div style="color:rgba(255,255,255,0.85);font-size:12px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;margin-top:6px;">
             Password Reset Request
@@ -102,7 +106,7 @@ export class AccountRecoveryMailer {
           </p>
           <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 28px;">
             <tr>
-              <td style="border-radius:6px;background:#d50000;">
+              <td style="border-radius:6px;background:${escapeHtml(brand.primary)};">
                 <a href="${safeLink}" style="display:inline-block;padding:13px 30px;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;border-radius:6px;">
                   Set my password
                 </a>
@@ -123,7 +127,7 @@ export class AccountRecoveryMailer {
       </tr>
       <tr>
         <td style="padding:16px 28px;background:#fafafa;border-top:1px solid #eeeeee;text-align:center;">
-          <p style="margin:0;color:#a3a3ad;font-size:11px;">© 2026 Municipality of Castilla, Sorsogon.</p>
+          <p style="margin:0;color:#a3a3ad;font-size:11px;">${escapeHtml(brand.footer)}</p>
         </td>
       </tr>
     </table>

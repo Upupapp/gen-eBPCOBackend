@@ -12,7 +12,7 @@ import { RequireScopes } from '../identity/transport/guards/public.decorator';
 import { AuditService } from '../compliance/application/audit.service';
 import { StaffBusinessRegistrationService } from './staff-business-registration.service';
 import { IN_PROGRESS_STATUSES } from './in-progress-statuses';
-import { CASTILLA_BARANGAYS } from './castilla-barangays';
+import { LguSettingsService } from '../lgu-settings/application/lgu-settings.service';
 import { BUSINESS_CATEGORIES } from './business-categories';
 import { registrationDateField, registrationNumberField } from './registration-number';
 
@@ -166,7 +166,9 @@ const businessUpdateShape = z.object({
   name: z.string().min(1).max(200),
   category: z.enum(BUSINESS_CATEGORIES),
   street: z.string().min(1).max(200),
-  barangay: z.enum(CASTILLA_BARANGAYS),
+  // One of the configured LGU's barangays, checked after parsing
+  // (LguSettingsService.withBarangay) and stored as the PSGC spells it.
+  barangay: z.string().trim().min(1).max(120),
   city: z.string().min(1).max(120),
   province: z.string().min(1).max(120),
   // The office may correct the registration facts at any time (TC-24): it
@@ -203,7 +205,9 @@ const registrationShape = z.object({
     name: z.string().min(1).max(200),
     category: z.enum(BUSINESS_CATEGORIES),
     street: z.string().min(1).max(200),
-    barangay: z.enum(CASTILLA_BARANGAYS),
+    // One of the configured LGU's barangays, checked after parsing
+    // (LguSettingsService.withBarangay) and stored as the PSGC spells it.
+    barangay: z.string().trim().min(1).max(120),
     city: z.string().min(1).max(120),
     province: z.string().min(1).max(120),
     registrationNumber: registrationNumberField,
@@ -217,6 +221,7 @@ export class StaffBusinessesController {
     @Inject(SQL_CLIENT) private readonly db: SqlClient,
     private readonly registration: StaffBusinessRegistrationService,
     private readonly audit: AuditService,
+    private readonly lgu: LguSettingsService,
   ) {}
 
   /**
@@ -323,7 +328,7 @@ export class StaffBusinessesController {
         email: input.owner.email,
         mobileNumber: input.owner.mobileNumber ?? null,
       },
-      business: input.business,
+      business: await this.lgu.withBarangay(input.business, '/business'),
       idempotencyKey: key.data,
     });
 
@@ -480,7 +485,7 @@ export class StaffBusinessesController {
         result.error.issues.map((issue) => ({ pointer: `/${issue.path.join('/')}`, message: issue.message })),
       );
     }
-    const input = result.data;
+    const input = await this.lgu.withBarangay(result.data);
 
     const existing = await this.db.query<{ id: string; registration_number: string; date_registered: string }>(
       `select id, registration_number, to_char(date_registered, 'YYYY-MM-DD') as date_registered

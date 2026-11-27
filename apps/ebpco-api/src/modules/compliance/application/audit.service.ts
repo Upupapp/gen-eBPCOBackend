@@ -74,8 +74,11 @@ export interface AuditInput {
     // Not `'account'`: the subject is the business, and its owner's account is
     // a side effect of creating it, not what the event is about.
     | 'business'
-    // An import of the Municipality's records from before eBPCO (RecordImportService).
-    | 'record-import';
+    // An import of the LGU's records from before eBPCO (RecordImportService).
+    | 'record-import'
+    // The LGU's settings, seal, photo and forms (LguSettingsService). There is
+    // one LGU, so its entries carry no subject id.
+    | 'lgu-settings';
   readonly subjectId: string | null;
   readonly outcome: AuditOutcome;
   readonly actorAccountId?: string | null;

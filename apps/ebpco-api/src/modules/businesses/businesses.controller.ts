@@ -7,7 +7,8 @@ import { SqlClient } from '../../persistence/sql-client';
 import { RequireScopes } from '../identity/transport/guards/public.decorator';
 import type { AuthenticatedRequest } from '../identity/transport/guards/authentication.guard';
 import { IN_PROGRESS_STATUSES } from './in-progress-statuses';
-import { CASTILLA_BARANGAYS } from './castilla-barangays';
+import { LguSettingsService } from '../lgu-settings/application/lgu-settings.service';
+import { wordingOf } from '../lgu-settings/domain/lgu';
 import { BUSINESS_CATEGORIES } from './business-categories';
 import { filedUnder, registrationDateField, registrationNumberField } from './registration-number';
 
@@ -34,7 +35,9 @@ const businessShape = z.object({
   name: z.string().min(1).max(200),
   category: z.enum(BUSINESS_CATEGORIES),
   street: z.string().min(1).max(200),
-  barangay: z.enum(CASTILLA_BARANGAYS),
+  // One of the configured LGU's barangays, checked after parsing
+  // (LguSettingsService.withBarangay) and stored as the PSGC spells it.
+  barangay: z.string().trim().min(1).max(120),
   city: z.string().min(1).max(120),
   province: z.string().min(1).max(120),
   registrationNumber: registrationNumberField,
@@ -59,7 +62,9 @@ const businessUpdateShape = z.object({
   name: z.string().min(1).max(200),
   category: z.enum(BUSINESS_CATEGORIES),
   street: z.string().min(1).max(200),
-  barangay: z.enum(CASTILLA_BARANGAYS),
+  // One of the configured LGU's barangays, checked after parsing
+  // (LguSettingsService.withBarangay) and stored as the PSGC spells it.
+  barangay: z.string().trim().min(1).max(120),
   city: z.string().min(1).max(120),
   province: z.string().min(1).max(120),
   registrationNumber: registrationNumberField.optional(),
@@ -96,7 +101,7 @@ function onTheWire(row: Record<string, unknown>): Record<string, unknown> {
     registrationNumber: row.registration_number,
     dateRegistered: row.date_registered,
     status: row.status,
-    // Migration 069: from the Municipality's registry before eBPCO, matched to
+    // Migration 069: from the LGU's registry before eBPCO, matched to
     // this citizen by an officer -- shown with an "Issued before eBPCO" mark.
     importedBeforeEbpco: row.imported === true,
   };
@@ -104,7 +109,10 @@ function onTheWire(row: Record<string, unknown>): Record<string, unknown> {
 
 @Controller('businesses')
 export class BusinessesController {
-  constructor(@Inject(SQL_CLIENT) private readonly db: SqlClient) {}
+  constructor(
+    @Inject(SQL_CLIENT) private readonly db: SqlClient,
+    private readonly lgu: LguSettingsService,
+  ) {}
 
   @Get()
   @RequireScopes('profile:read')
@@ -125,7 +133,7 @@ export class BusinessesController {
     @Body() body: unknown,
   ): Promise<Record<string, unknown>> {
     const accountId = accountOf(request);
-    const input = parse(businessShape, body);
+    const input = await this.lgu.withBarangay(parse(businessShape, body));
 
     const applicant = await this.db.query<{ id: string }>(
       'select id from applicants where account_id = $1', [accountId],
@@ -171,7 +179,7 @@ export class BusinessesController {
     @Body() body: unknown,
   ): Promise<Record<string, unknown>> {
     const accountId = accountOf(request);
-    const input = parse(businessUpdateShape, body);
+    const input = await this.lgu.withBarangay(parse(businessUpdateShape, body));
 
     const owned = await this.db.query<{ id: string }>(
       `select b.id from businesses b
@@ -191,10 +199,11 @@ export class BusinessesController {
           && input.registrationNumber !== current.rows[0]?.registration_number)
         || (input.dateRegistered !== undefined && input.dateRegistered !== current.rows[0]?.date_registered);
       if (changes && await filedUnder(this.db, businessId)) {
+        const lgu = wordingOf(await this.lgu.current());
         throw new ProblemException(
           ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT,
-          'An application under this business has already been filed, so the Municipality now relies on its '
-            + 'registration number and date. Ask the Office of the Building Official to correct them.',
+          `An application under this business has already been filed, so ${lgu.theLgu} now relies on its `
+            + `registration number and date. Ask the ${lgu.office.obo} to correct them.`,
         );
       }
     }

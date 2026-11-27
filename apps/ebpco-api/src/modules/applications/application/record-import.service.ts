@@ -4,16 +4,18 @@ import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { unusablePasswordHash } from '../../identity/application/staff-directory.service';
 import { PERMIT_NUMBER_PREFIXES, permitOwnerOf } from '../../permits/application/permit.service';
-import { CASTILLA_CITY, CASTILLA_PROVINCE } from '../../businesses/castilla-barangays';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { ConfiguredLgu } from '../../lgu-settings/domain/lgu';
+import { numberReader } from '../../lgu-settings/domain/number-format';
 import { Caller } from '../domain/application';
 import { middleCompatible, nameKey } from '../domain/name-key';
 import {
-  BusinessRow, CheckedBusiness, CheckedPermit, ImportKind, PermitRow, RowPerson,
+  BusinessRow, CheckedBusiness, CheckedPermit, ImportKind, PermitRow, RegisterPlace, RowPerson,
   checkBusinessRow, checkPermitRow, nameAsWritten,
 } from '../domain/record-rows';
 
 /**
- * Records before eBPCO (migration 069): the permits the Municipality issued
+ * Records before eBPCO (migration 069): the permits the LGU issued
  * and the businesses it registered before eBPCO, imported from its registers.
  *
  * The officer's browser reads the file and sends its rows; this service checks
@@ -50,13 +52,20 @@ export const CHECK_BATCH_LIMIT = 500;
 const HOLDER_EMAIL_DOMAIN = 'records.ebpco.invalid';
 const HOLDER_DISABLED_REASON = 'Named in a register imported from before eBPCO; this record has no sign-in.';
 
-/** Midnight in Castilla on a register's date, so a permit issued on the 3rd reads the 3rd everywhere. */
+/** Midnight in the Philippines on a register's date, so a permit issued on the 3rd reads the 3rd everywhere. */
 const manilaMidnight = (date: string): string => `${date}T00:00:00+08:00`;
 
 interface HolderMatch { readonly holderId: string; readonly ownerId: string; readonly kind: 'existing' | 'linked' }
 
+/**
+ * The register's LGU: every record is in the configured city or municipality,
+ * so an import waits (409) until an administrator has set one.
+ */
+const placeOf = (lgu: ConfiguredLgu): RegisterPlace => ({ name: lgu.lgu.name, barangays: lgu.barangays });
+
 export class RecordImportService {
   private readonly audit: AuditService;
+  private readonly lgu: LguSettingsService;
 
   constructor(
     private readonly db: SqlClient,
@@ -64,10 +73,11 @@ export class RecordImportService {
     audit?: AuditService,
   ) {
     this.audit = audit ?? new AuditService(db, clock);
+    this.lgu = new LguSettingsService(db, { audit: this.audit, clock });
   }
 
   private today(): string {
-    // Castilla's date, not UTC's: a permit issued this morning is not "in the future".
+    // The Philippine date, not UTC's: a permit issued this morning is not "in the future".
     return new Date(this.clock().getTime() + 8 * 3600_000).toISOString().slice(0, 10);
   }
 
@@ -84,14 +94,15 @@ export class RecordImportService {
   async check(kind: 'permits', rows: readonly PermitRow[]): Promise<RowAnswer[]>;
   async check(kind: 'businesses', rows: readonly BusinessRow[]): Promise<RowAnswer[]>;
   async check(kind: ImportKind, rows: readonly (PermitRow | BusinessRow)[]): Promise<RowAnswer[]> {
+    const place = placeOf(await this.lgu.configured());
     const today = this.today();
     const types = kind === 'permits' ? await this.activePermitTypes(this.db) : [];
     const seen = new Map<string, number>();
     const answers: RowAnswer[] = [];
     for (const row of rows) {
       const checked = kind === 'permits'
-        ? checkPermitRow(row as PermitRow, types, today)
-        : checkBusinessRow(row as BusinessRow, today);
+        ? checkPermitRow(row as PermitRow, types, today, place)
+        : checkBusinessRow(row as BusinessRow, today, place);
       if (!checked.ok) {
         answers.push({ rowNumber: row.rowNumber, outcome: 'error', message: checked.message });
         continue;
@@ -131,6 +142,7 @@ export class RecordImportService {
     officer: Caller; kind: ImportKind; fileName: string; fileSha256: string | null;
     columns: Record<string, unknown>; rowCount: number;
   }): Promise<{ id: string; ref: string }> {
+    await this.lgu.configured();
     return this.db.transaction(async (tx) => {
       const year = this.today().slice(0, 4);
       const { rows } = await tx.query<{ id: string; ref: string }>(
@@ -158,6 +170,8 @@ export class RecordImportService {
   async importRows(options: {
     importId: string; officer: Caller; rows: readonly (PermitRow | BusinessRow)[];
   }): Promise<{ ok: true; answers: RowAnswer[] } | RecordImportRefusal> {
+    // Read before the transaction opens (PGlite is one connection).
+    const lgu = await this.lgu.configured();
     return this.db.transaction(async (tx) => {
       const found = await tx.query<{ kind: ImportKind; finished_at: Date | null; undone_at: Date | null; ref: string }>(
         'select kind, finished_at, undone_at, ref from record_imports where id = $1 for update', [options.importId],
@@ -193,8 +207,8 @@ export class RecordImportService {
         let answer: RowAnswer;
         try {
           answer = record.kind === 'permits'
-            ? await this.importPermit(tx, options.importId, options.officer, row as PermitRow, types, today)
-            : await this.importBusiness(tx, options.importId, options.officer, row as BusinessRow, today);
+            ? await this.importPermit(tx, options.importId, options.officer, row as PermitRow, types, today, lgu)
+            : await this.importBusiness(tx, options.importId, options.officer, row as BusinessRow, today, lgu);
           await tx.query('release savepoint import_row');
         } catch (error) {
           await tx.query('rollback to savepoint import_row');
@@ -218,14 +232,15 @@ export class RecordImportService {
 
   private async importPermit(
     tx: SqlClient, importId: string, officer: Caller, row: PermitRow, types: readonly string[], today: string,
+    lgu: ConfiguredLgu,
   ): Promise<RowAnswer> {
-    const checked = checkPermitRow(row, types, today);
+    const checked = checkPermitRow(row, types, today, placeOf(lgu));
     if (!checked.ok) return { rowNumber: row.rowNumber, outcome: 'error', message: checked.message };
     const permit = checked.value;
     const already = await this.permitOnFile(tx, permit.permitNumber, importId);
     if (already !== null) return { rowNumber: row.rowNumber, outcome: already.outcome, message: already.message };
 
-    const { holderId, ownerId, kind } = await this.holderFor(tx, permit.person, importId, officer);
+    const { holderId, ownerId, kind } = await this.holderFor(tx, permit.person, importId, officer, lgu);
     const business = permit.businessRegNo === null ? null : await tx.query<{ id: string }>(
       `select id from businesses where lower(registration_number) = lower($1) and owner_applicant_id = $2
         order by created_at limit 1`,
@@ -249,7 +264,7 @@ export class RecordImportService {
                $2, $3, $4, 'New', $5, 'Completed', $6, $7, $8, $9, $10, $11)
        returning id, reference_number`,
       [year, ownerId, businessId, permit.permitType,
-       permit.location ?? `${permit.person.barangay}, ${CASTILLA_CITY}, ${CASTILLA_PROVINCE}`,
+       permit.location ?? `${permit.person.barangay}, ${lgu.lgu.name}, ${lgu.lgu.province.name}`,
        manilaMidnight(permit.dateIssued), officer.accountId, JSON.stringify({ imported }),
        importId, permit.registerRef, holderId],
     );
@@ -263,7 +278,7 @@ export class RecordImportService {
       [applicationId, permit.permitNumber, manilaMidnight(permit.dateIssued), permit.scopeOfWork,
        officer.accountId, permit.validUntil, permit.issuedBy, owner.ownerName, owner.ownerAddress, owner.ownerContact],
     );
-    await this.keepSeriesAhead(tx, permit.permitNumber);
+    await this.keepSeriesAhead(tx, permit.permitNumber, lgu);
     return {
       rowNumber: row.rowNumber, outcome: 'imported', message: null, applicationId,
       holder: { kind: kind ?? 'new', name: nameAsWritten(permit.person) },
@@ -271,22 +286,22 @@ export class RecordImportService {
   }
 
   private async importBusiness(
-    tx: SqlClient, importId: string, officer: Caller, row: BusinessRow, today: string,
+    tx: SqlClient, importId: string, officer: Caller, row: BusinessRow, today: string, lgu: ConfiguredLgu,
   ): Promise<RowAnswer> {
-    const checked = checkBusinessRow(row, today);
+    const checked = checkBusinessRow(row, today, placeOf(lgu));
     if (!checked.ok) return { rowNumber: row.rowNumber, outcome: 'error', message: checked.message };
     const business = checked.value;
     const already = await this.businessOnFile(tx, business.registrationNumber, importId);
     if (already !== null) return { rowNumber: row.rowNumber, outcome: already.outcome, message: already.message };
 
-    const { holderId, ownerId, kind } = await this.holderFor(tx, business.person, importId, officer);
+    const { holderId, ownerId, kind } = await this.holderFor(tx, business.person, importId, officer, lgu);
     const businessId = randomUUID();
     await tx.query(
       `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city, province,
                                registration_number, date_registered, status, import_id, source_ref, record_holder_id)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [businessId, ownerId, business.businessName, business.category, business.street ?? 'Not in the register',
-       business.person.barangay, CASTILLA_CITY, CASTILLA_PROVINCE, business.registrationNumber,
+       business.person.barangay, lgu.lgu.name, lgu.lgu.province.name, business.registrationNumber,
        business.dateRegistered, business.status, importId, business.registerRef, holderId],
     );
     return {
@@ -371,7 +386,7 @@ export class RecordImportService {
   }
 
   private async holderFor(
-    tx: SqlClient, person: RowPerson, importId: string, officer: Caller,
+    tx: SqlClient, person: RowPerson, importId: string, officer: Caller, lgu: ConfiguredLgu,
   ): Promise<HolderMatch | { holderId: string; ownerId: string; kind: null }> {
     const found = await this.findHolder(tx, person);
     if (found !== null) return found;
@@ -389,7 +404,7 @@ export class RecordImportService {
                                date_of_birth, verification_status, record_holder, name_key, holder_facts, created_by_import)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'unsubmitted',true,$10,$11,$12)`,
       [applicantId, accountId, person.given, person.middle, person.surname, person.barangay,
-       CASTILLA_CITY, CASTILLA_PROVINCE, person.birthDate,
+       lgu.lgu.name, lgu.lgu.province.name, person.birthDate,
        nameKey({ surname: person.surname, given: person.given }),
        JSON.stringify({ suffix: person.suffix, mobile: person.mobile, email: person.email }), importId],
     );
@@ -397,19 +412,20 @@ export class RecordImportService {
   }
 
   /**
-   * A register number written in eBPCO's own pattern (BP-2024-000123) moves
-   * that series' counter past it, so eBPCO never issues the same number again.
+   * A register number written in eBPCO's own pattern -- the LGU's permit
+   * number format, BP-2024-000123 by default -- moves that series' counter
+   * past it, so eBPCO never issues the same number again.
    */
-  private async keepSeriesAhead(tx: SqlClient, permitNumber: string): Promise<void> {
-    const match = /^([A-Z]+)-(\d{4})-(\d{6})$/.exec(permitNumber.trim().toUpperCase());
-    if (match === null) return;
-    const [, series, year, serial] = match;
-    if (!Object.values(PERMIT_NUMBER_PREFIXES).includes(series!) || Number(year) < 2020 || Number(year) > 2100) return;
+  private async keepSeriesAhead(tx: SqlClient, permitNumber: string, lgu: ConfiguredLgu): Promise<void> {
+    const read = numberReader(lgu.numberFormats.permit, lgu.shortCode)(permitNumber);
+    if (read === null || read.prefix === null) return;
+    const { prefix: series, year, seq: serial } = read;
+    if (!Object.values(PERMIT_NUMBER_PREFIXES).includes(series) || year < 2020 || year > 2100) return;
     await tx.query(
       `insert into document_number_sequences (series, year, last_issued) values ($1, $2, $3)
        on conflict (series, year)
          do update set last_issued = greatest(document_number_sequences.last_issued, excluded.last_issued)`,
-      [series, Number(year), Number(serial)],
+      [series, year, serial],
     );
   }
 

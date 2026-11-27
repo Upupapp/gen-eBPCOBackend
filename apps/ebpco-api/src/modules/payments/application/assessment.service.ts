@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
-import { manilaYearOf } from '../../applications/domain/references';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { nextOrderOfPaymentNumber } from '../../lgu-settings/application/numbers';
 import { Centavos, centavos, parseCentavos } from '../domain/money';
 import {
   AssessmentError,
@@ -306,17 +307,12 @@ export class AssessmentService {
     // of ten, and B/8, 0/O and 1/I are all in play at a counter. The randomness
     // also bought nothing: 32 bits is small enough to collide, and the number
     // is not a secret.
-    // The year in Castilla, whatever time zone the server runs in.
-    const year = manilaYearOf(this.clock());
-    const sequence = await this.db.query<{ last_issued: number }>(
-      `insert into document_number_sequences (series, year, last_issued)
-       values ('OP', $1, 1)
-       on conflict (series, year)
-         do update set last_issued = document_number_sequences.last_issued + 1
-       returning last_issued`,
-      [year],
-    );
-    const number = `OP-${year}-${String(Number(sequence.rows[0]?.last_issued ?? 1)).padStart(6, '0')}`;
+    // The year in the Philippines, whatever time zone the server runs in, and
+    // the LGU's Order of Payment format (lgu-settings/application/numbers.ts).
+    // `this.db` is the open transaction when a correction calls this, so the
+    // settings are read through it.
+    const settings = await new LguSettingsService(this.db).current(this.db);
+    const number = await nextOrderOfPaymentNumber(this.db, settings, this.clock());
     const by = (line: FeeLine): number => items.find((item) => item.line === line)?.amount ?? 0;
 
     const inserted = await this.db.query<{ id: string }>(

@@ -18,6 +18,133 @@
         }
       }
     },
+    "lgu": {
+      "request": {
+        "method": "GET",
+        "path": "/lgu",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "configured": true,
+        "systemName": "eBPCO",
+        "tagline": "Electronic Building Permit and Certificate of Occupancy",
+        "shortCode": "CAS",
+        "lgu": {
+          "psgcCode": "056206000",
+          "name": "Castilla",
+          "kind": "municipality",
+          "officialName": "Municipality of Castilla",
+          "province": {
+            "code": "056200000",
+            "name": "Sorsogon"
+          },
+          "region": {
+            "code": "050000000",
+            "name": "Bicol Region",
+            "short": "Region V"
+          }
+        },
+        "colours": {
+          "deep": "#5c0b12",
+          "accent": "#ffe096",
+          "primary": "#c81e2c"
+        },
+        "seal": null,
+        "photo": null,
+        "contact": {
+          "email": "",
+          "phone": "",
+          "address": "",
+          "website": "https://www.castillasorsogon.gov.ph",
+          "zipCode": "4713",
+          "landlineExample": "(056) 123 4567"
+        },
+        "offices": {
+          "obo": {
+            "name": "Office of the Building Official (Municipal Engineering Office)",
+            "email": "obo@castilla.gov.ph",
+            "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+            "phone": "(056) 000-0002",
+            "address": "",
+            "shortName": "OBO"
+          },
+          "fire": {
+            "name": "Bureau of Fire Protection – Castilla Fire Station",
+            "email": "bfp.castilla@bfp.gov.ph",
+            "hours": "Monday–Friday, 8:00 AM–5:00 PM (inspections by schedule)",
+            "phone": "(056) 000-0004",
+            "address": "",
+            "shortName": "BFP Castilla"
+          },
+          "mayor": {
+            "name": "Office of the Municipal Mayor (Releasing Unit)",
+            "email": "mayors.office@castilla.gov.ph",
+            "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+            "phone": "(056) 000-0007",
+            "address": "",
+            "shortName": "Mayor’s Office"
+          },
+          "health": {
+            "name": "Municipal Health Office (Sanitary Permit Unit)",
+            "email": "mho@castilla.gov.ph",
+            "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+            "phone": "(056) 000-0005",
+            "address": "",
+            "shortName": "MHO"
+          },
+          "zoning": {
+            "name": "Municipal Planning and Development Office (Zoning Administrator)",
+            "email": "mpdo@castilla.gov.ph",
+            "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+            "phone": "(056) 000-0003",
+            "address": "",
+            "shortName": "MPDO"
+          },
+          "treasury": {
+            "name": "Municipal Treasurer's Office",
+            "email": "treasury@castilla.gov.ph",
+            "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+            "phone": "(056) 000-0006",
+            "address": "",
+            "shortName": "MTO"
+          }
+        },
+        "signatories": {
+          "obo": {
+            "name": "",
+            "title": "Building Official"
+          },
+          "fire": {
+            "name": "",
+            "title": "Fire Marshal"
+          },
+          "mayor": {
+            "name": "",
+            "title": "Municipal Mayor"
+          },
+          "health": {
+            "name": "",
+            "title": "Municipal Health Officer"
+          },
+          "zoning": {
+            "name": "",
+            "title": "Zoning Administrator"
+          },
+          "treasury": {
+            "name": "",
+            "title": "Municipal Treasurer"
+          }
+        },
+        "numberFormats": {
+          "permit": "{PREFIX}-{YYYY}-{SEQ:6}",
+          "application": "E-BPCO-{YYYY}-{SEQ:6}",
+          "orderOfPayment": "OP-{YYYY}-{SEQ:6}"
+        },
+        "forms": {}
+      }
+    },
     "auth.register": {
       "request": {
         "method": "POST",

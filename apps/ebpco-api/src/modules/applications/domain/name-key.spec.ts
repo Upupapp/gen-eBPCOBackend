@@ -1,5 +1,11 @@
 import { compare, middleCompatible, nameKey, oneSlipApart } from './name-key';
-import { checkBusinessRow, checkPermitRow } from './record-rows';
+import { RegisterPlace, checkBusinessRow, checkPermitRow } from './record-rows';
+import { nationalList } from '../../places/national-list';
+
+/** Castilla, Sorsogon (PSGC 056206000), as the configured LGU would give it. */
+const CASTILLA: RegisterPlace = {
+  name: 'Castilla', barangays: nationalList().barangays('056206000').map((barangay) => barangay.name),
+};
 
 describe('names for matching records before eBPCO', () => {
   it('folds how a register writes the same name', () => {
@@ -42,12 +48,12 @@ describe('a register row', () => {
   };
 
   it('takes a good row, in eBPCO\'s own spelling', () => {
-    const checked = checkPermitRow(base, TYPES, '2026-10-23');
+    const checked = checkPermitRow(base, TYPES, '2026-10-23', CASTILLA);
     expect(checked).toMatchObject({ ok: true, value: { permitType: 'Building Permit', permitNumber: 'BP-2019-0412', person: { barangay: 'Poblacion' } } });
   });
 
   it('says every problem with a row at once', () => {
-    const checked = checkPermitRow({ ...base, dateIssued: '14/03/2019', barangay: 'Makati', amountPaid: 'free' }, TYPES, '2026-10-23');
+    const checked = checkPermitRow({ ...base, dateIssued: '14/03/2019', barangay: 'Makati', amountPaid: 'free' }, TYPES, '2026-10-23', CASTILLA);
     expect(checked.ok).toBe(false);
     const message = (checked as { message: string }).message;
     expect(message).toContain('"14/03/2019" is not a date written YYYY-MM-DD');
@@ -56,15 +62,15 @@ describe('a register row', () => {
   });
 
   it('refuses a date in the future and a validity that ends before the issue', () => {
-    expect(checkPermitRow({ ...base, dateIssued: '2027-01-01' }, TYPES, '2026-10-23')).toMatchObject({ ok: false });
-    expect(checkPermitRow({ ...base, validUntil: '2018-01-01' }, TYPES, '2026-10-23')).toMatchObject({ ok: false });
+    expect(checkPermitRow({ ...base, dateIssued: '2027-01-01' }, TYPES, '2026-10-23', CASTILLA)).toMatchObject({ ok: false });
+    expect(checkPermitRow({ ...base, validUntil: '2018-01-01' }, TYPES, '2026-10-23', CASTILLA)).toMatchObject({ ok: false });
   });
 
   it('files a business under Other when the register\'s category is not eBPCO\'s', () => {
     const checked = checkBusinessRow({
       rowNumber: 2, businessName: 'Store', registrationNumber: 'DTI-1', dateRegistered: '2015-06-01',
       ownerSurname: 'Cruz', ownerGivenName: 'Ana', barangay: 'Cogon', category: 'Sari-sari',
-    }, '2026-10-23');
+    }, '2026-10-23', CASTILLA);
     expect(checked).toMatchObject({ ok: true, value: { category: 'Other', categoryAsWritten: 'Sari-sari', status: 'Active' } });
   });
 });

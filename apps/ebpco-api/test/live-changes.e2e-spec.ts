@@ -174,7 +174,7 @@ describe('the answer', () => {
     const staffBody = staff.json<ChangeCheck>();
     expect(Object.keys(staffBody).sort()).toEqual(['t', 'v']);
     expect(Object.keys(staffBody.t).sort())
-      .toEqual(['applications', 'businesses', 'citizens', 'notifications', 'payments', 'records']);
+      .toEqual(['applications', 'businesses', 'citizens', 'notifications', 'payments', 'records', 'settings']);
 
     const mine = await send('GET', '/me/changes', maria.token);
     expect(mine.statusCode).toBe(200);
@@ -216,7 +216,7 @@ describe('who sees a change', () => {
 
     expect(after.desk.t.applications).not.toBe(before.desk.t.applications);
     expect(after.desk.v).not.toBe(before.desk.v);
-    for (const untouched of ['payments', 'citizens', 'records', 'businesses']) {
+    for (const untouched of ['payments', 'citizens', 'records', 'businesses', 'settings']) {
       expect(`${untouched}: ${after.desk.t[untouched]}`).toBe(`${untouched}: ${before.desk.t[untouched]}`);
     }
     expect(after.intake.t.applications).toBe(after.desk.t.applications);

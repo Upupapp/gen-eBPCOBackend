@@ -14,6 +14,7 @@ import { IdentityService } from '../src/modules/identity/application/identity.se
 import { Scope, StaffRole, scopesFor } from '../src/modules/identity/domain/account';
 import { LifecycleStatus } from '../src/modules/applications/domain/lifecycle';
 import { visibleStatusesFor } from '../src/modules/applications/application/staff-queue.service';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * The staff surface over real HTTP.
@@ -122,6 +123,8 @@ async function file(reference: string, target: LifecycleStatus): Promise<string>
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(MIGRATIONS_DIR));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   const config = loadConfig(env);
   app = await createApp(config, new StructuredLogger('error', () => {}), db);
   await app.init();

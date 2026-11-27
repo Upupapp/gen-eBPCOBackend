@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { loadMigrations, migrate } from '../src/persistence/migrator';
 import { PgliteClient } from '../src/persistence/pglite-client';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * Migration 032 against real PostgreSQL semantics.
@@ -20,6 +21,8 @@ const query = async <T>(sql: string, params: unknown[] = []): Promise<T[]> =>
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
 });
 
 afterEach(async () => { await db.close(); });

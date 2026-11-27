@@ -1,22 +1,27 @@
-# The eBPCO API as it actually runs on LGUIDS-SHARED-LINODE (139.162.51.165),
-# in /opt/ebpco. This file IS that file — keep the two identical; push-source.sh
-# copies this one over.
+# The generic eBPCO API on LGUIDS-SHARED-LINODE (139.162.51.165), in its own
+# folder, /opt/gen-ebpco. This file IS that file; push-source.sh copies it over.
 #
-#   public ── :443 ──► caddy ──► ebpco-api:3000 ──► postgres:5432
-#                                        └────────► minio:9000  (S3 store)
+# It shares the machine with eBPCO (Castilla, /opt/ebpco), Esperanza and
+# Milagros, and shares NOTHING of eBPCO's stack except the one thing only one
+# program on the machine can hold: ports 80/443, which eBPCO's Caddy answers.
+# This stack reaches the internet by dropping one site file into that Caddy
+# (sites/gen-ebpco.caddy, see deploy.sh) and by attaching its API container,
+# and only that container, to eBPCO's network under the name `gen-ebpco-api`.
 #
-# First stood up on 2026-09-17 by hand and never versioned, which is how a
-# second, incompatible stack nearly got deployed beside it on 2026-09-19.
-# Now tracked here, with two additions: BUILD_COMMIT/BUILD_TIME build args so
-# /version can name the build, and the comments.
+#   public ── :443 ──► Caddy (eBPCO's) ──► gen-ebpco-api:3000 ──► postgres:5432
+#                                                  └────────────► minio:9000
 #
-# Layout on the host, relative to /opt/ebpco:
-#   backend/            the backend repository tree (apps/ebpco-api is built)
-#   Caddyfile           assembled by caddy-assemble.sh from Caddyfile.ebpco
-#                       (deploy/Caddyfile) + sites/*.caddy (other projects)
+# Its own: compose project, containers, database, object store, secrets and
+# data folder. Different host ports from every other stack on the machine.
+#
+# Layout on the host, relative to /opt/gen-ebpco:
+#   backend/            copy of apps/ebpco-api (built here)
 #   infra.env           from deploy/infra.env.example   — Postgres/MinIO secrets
 #   server.env          from deploy/server.env.example  — the API's environment
-#   data/{postgres,minio,caddy_data,caddy_config}       — bind-mounted state
+#   sites/gen-ebpco.caddy   the site block deploy.sh installs into eBPCO's Caddy
+#   data/{postgres,minio}   bind-mounted state
+
+name: gen-ebpco
 
 services:
   postgres:
@@ -24,35 +29,33 @@ services:
     restart: unless-stopped
     env_file: infra.env
     environment:
-      POSTGRES_USER: ebpco
-      POSTGRES_DB: ebpco
+      POSTGRES_USER: gen_ebpco
+      POSTGRES_DB: gen_ebpco
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
     ports:
-      # Loopback only: for `psql` and `pg_dump` from the host, never the internet.
-      - "127.0.0.1:5433:5432"
+      # Loopback only, for psql and pg_dump from the host. 5432/5433/5434 are
+      # other stacks' on this machine.
+      - "127.0.0.1:5441:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ebpco -d ebpco"]
+      test: ["CMD-SHELL", "pg_isready -U gen_ebpco -d gen_ebpco"]
       interval: 5s
       timeout: 5s
       retries: 20
 
-  # S3-compatible object store on the same host. What lets the API run its
-  # `s3` driver (the only one production accepts) without a cloud bucket yet.
-  # Documents live in ./data/minio — on this one disk, so back it up.
   minio:
     image: quay.io/minio/minio:latest
     restart: unless-stopped
     env_file: infra.env
     environment:
-      MINIO_ROOT_USER: ebpco-minio
+      MINIO_ROOT_USER: gen-ebpco-minio
     volumes:
       - ./data/minio:/data
     command: server /data --console-address ":9001"
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:9020:9000"
+      - "127.0.0.1:9021:9001"
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s
@@ -67,26 +70,22 @@ services:
         condition: service_healthy
     env_file: infra.env
     environment:
-      MINIO_ROOT_USER: ebpco-minio
+      MINIO_ROOT_USER: gen-ebpco-minio
     entrypoint: >
       /bin/sh -c "
-      mc alias set local http://minio:9000 ebpco-minio \"$$MINIO_ROOT_PASSWORD\" &&
-      (mc mb local/ebpco-documents || true) &&
+      mc alias set local http://minio:9000 gen-ebpco-minio \"$$MINIO_ROOT_PASSWORD\" &&
+      (mc mb local/gen-ebpco-documents || true) &&
       echo bucket-ready
       "
     restart: "no"
 
-  # One-off: `docker compose run --rm migrate`. Same Dockerfile, the `migrate`
-  # target — the only image allowed to keep ts-node and scripts/. Also the
-  # image for `run --rm migrate npm run seed:super-admin`.
+  # One-off: `docker compose run --rm migrate`, and the image for
+  # `run --rm migrate npm run seed:super-admin` / `npm run seed:lgu`.
   migrate:
     build:
       context: ./backend/apps/ebpco-api
       dockerfile: Dockerfile
       target: migrate
-    # A profile nothing enables, so `up -d` does not start it as a container;
-    # `run --rm migrate` still works because compose enables the profile of
-    # the service named on the command line.
     profiles: ["ops"]
     env_file: server.env
     depends_on:
@@ -94,40 +93,31 @@ services:
         condition: service_healthy
     restart: "no"
 
-  ebpco-api:
+  gen-ebpco-api:
     build:
       context: ./backend/apps/ebpco-api
       dockerfile: Dockerfile
       target: runtime
       args:
-        # Set by deploy.sh. Absent, the Dockerfile's own defaults report
-        # `unknown` — never an empty string, which fails config validation.
         BUILD_COMMIT: ${BUILD_COMMIT:-}
         BUILD_TIME: ${BUILD_TIME:-}
     restart: unless-stopped
     env_file: server.env
     ports:
-      # Loopback only, like postgres and minio: the internet reaches the API
-      # through Caddy's HTTPS (139-162-51-165.sslip.io). Plain HTTP on :3000
-      # was open until 2026-09-30, a fallback from before HTTPS; both portals'
-      # dev proxies moved to the HTTPS name on 2026-09-19, and a staff login
-      # over :3000 crossed the internet unencrypted.
-      - "127.0.0.1:3000:3000"
+      # Loopback only, for curl from the host. 3000 is eBPCO's.
+      - "127.0.0.1:3110:3000"
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      default: {}
+      # eBPCO's network, so its Caddy can reach this container by name.
+      # Nothing else of this stack joins it: the database and object store
+      # are reachable only from this stack's own network.
+      caddy:
+        aliases: [gen-ebpco-api]
 
+networks:
   caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports:
-      - "0.0.0.0:80:80"
-      - "0.0.0.0:443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # Certificates and ACME account. Losing this means re-issuing against
-      # Let's Encrypt's rate limits.
-      - ./data/caddy_data:/data
-      - ./data/caddy_config:/config
-    depends_on:
-      - ebpco-api
+    name: ebpco_default
+    external: true

@@ -29,6 +29,10 @@ RUN npm ci --ignore-scripts
 
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
+# `build` also copies src/modules/places/data (the national list of places,
+# psgc.json) into dist/: tsc emits no JSON it was not asked to import, and the
+# API reads the list from beside its compiled module at runtime. `runtime`
+# below takes it with dist.
 RUN npm run build
 
 # ─────────────────────────────────────────────────────────────── migrate ──
@@ -49,6 +53,11 @@ RUN npm run build
 FROM build AS migrate
 COPY scripts ./scripts
 COPY db/migrations ./db/migrations
+# The LGU presets, for setting up the LGU this deployment serves from the same
+# one-off image (docs/LGU-SETTINGS.md):
+#   docker compose run --rm migrate npm run seed:lgu -- lgu-presets/castilla
+# The national list it checks against is under src/, already in this stage.
+COPY lgu-presets ./lgu-presets
 CMD ["npm", "run", "migrate"]
 
 # ──────────────────────────────────────────────────────────────  pruned ──

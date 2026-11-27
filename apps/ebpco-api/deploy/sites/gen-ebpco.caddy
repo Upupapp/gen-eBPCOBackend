@@ -1,0 +1,10 @@
+# The generic eBPCO API (/opt/gen-ebpco). Installed by /opt/gen-ebpco/deploy.sh
+# as /opt/ebpco/sites/gen-ebpco.caddy; eBPCO's caddy-assemble.sh adds it to the
+# live Caddyfile. Edit it here, never in /opt/ebpco.
+#
+# sslip.io wildcard DNS: any name under the IP resolves to it, and Let's
+# Encrypt issues for it. Replace with the real hostname once one exists, and
+# change the Admin Portal's EBPCO_API_BASE_URL (netlify.toml) to match.
+gen-ebpco.139-162-51-165.sslip.io {
+	reverse_proxy gen-ebpco-api:3000
+}

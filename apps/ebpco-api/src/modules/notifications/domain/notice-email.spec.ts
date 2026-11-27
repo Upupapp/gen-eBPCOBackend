@@ -176,7 +176,7 @@ describe('the email itself', () => {
       'Hi Maria Clara,\n\n'
       + 'Fees have been assessed. Open the application to see the breakdown and how to pay.\n\n'
       + 'Application E-BPCO-2026-000031\n\n'
-      + `Open it on the E-BPCO Citizen Portal:\n${PORTAL}/payments/${APP}\n\n`
+      + `Open it on the eBPCO Citizen Portal:\n${PORTAL}/payments/${APP}\n\n`
       + 'We email only notices that need you to act, and always send them. '
       + 'Your other updates are under Notifications on the Citizen Portal.',
     );

@@ -98,6 +98,25 @@ describe('the container image carries what the service reads at runtime', () => 
   });
 });
 
+describe('the LGU settings have what they read (docs/LGU-SETTINGS.md)', () => {
+  const packageScripts = (): Record<string, string> => (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+  }).scripts;
+
+  it('builds the national list into dist, where the compiled module reads it', () => {
+    // tsc emits no JSON it was not asked to import, and national-list.ts reads
+    // data/psgc.json from beside itself: without the copy the image starts and
+    // every address and every GET /lgu fails.
+    expect(packageScripts()['build']).toContain("cpSync('src/modules/places/data', 'dist/modules/places/data'");
+  });
+
+  it('puts the presets in the migrate image, where seed:lgu runs', () => {
+    const migrate = dockerfile.slice(dockerfile.indexOf('AS migrate'), dockerfile.indexOf('AS pruned'));
+    expect(migrate).toMatch(/COPY lgu-presets/);
+    expect(Object.keys(packageScripts())).toEqual(expect.arrayContaining(['seed:lgu', 'sync:psgc']));
+  });
+});
+
 describe('there is something to run migrations with', () => {
   it('exposes a migrate command', () => {
     // The service deliberately does NOT migrate on boot -- N replicas racing to

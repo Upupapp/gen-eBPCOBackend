@@ -13,7 +13,7 @@ import { Caller } from '../domain/application';
 import { LifecycleService } from '../application/lifecycle.service';
 import { StaffQueueService } from '../application/staff-queue.service';
 import { SubmissionService } from '../application/submission.service';
-import { CASTILLA_BARANGAYS } from '../../businesses/castilla-barangays';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 import { BUSINESS_CATEGORIES } from '../../businesses/business-categories';
 import { EditableFields, RecordsService } from '../application/records.service';
 import { NotesService } from '../application/notes.service';
@@ -112,7 +112,8 @@ const onBehalfShape = z.object({
      * record. An existing applicant's address is theirs to change.
      */
     street: z.string().max(200).optional(),
-    barangay: z.enum(CASTILLA_BARANGAYS).optional(),
+    // One of the configured LGU's barangays, checked after parsing.
+    barangay: z.string().trim().min(1).max(120).optional(),
   }).strict(),
   // One or the other, never both: `business` registers a new one, `businessId`
   // names an existing one already owned by this applicant.
@@ -124,7 +125,8 @@ const onBehalfShape = z.object({
     // citizen who wanted exactly one of those three could never file it.
     category: z.enum(BUSINESS_CATEGORIES),
     street: z.string().min(1).max(200),
-    barangay: z.enum(CASTILLA_BARANGAYS),
+    // One of the configured LGU's barangays, checked after parsing.
+    barangay: z.string().trim().min(1).max(120),
     city: z.string().min(1).max(120),
     province: z.string().min(1).max(120),
     registrationNumber: registrationNumberField,
@@ -181,6 +183,7 @@ export class StaffApplicationsController {
     private readonly notes: NotesService,
     private readonly photos: ProfilePhotoService,
     private readonly steps: StepGuard,
+    private readonly lgu: LguSettingsService,
   ) {}
 
   @Get()
@@ -221,7 +224,12 @@ export class StaffApplicationsController {
     @Body() body: unknown,
     @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<Record<string, unknown>> {
-    const input = parse(onBehalfShape, body);
+    const parsed = parse(onBehalfShape, body);
+    const input = {
+      ...parsed,
+      applicant: await this.lgu.checkAddress(parsed.applicant, '/applicant'),
+      business: parsed.business === undefined ? undefined : await this.lgu.withBarangay(parsed.business, '/business'),
+    };
     // Required, as on the self-service path: an officer at a counter whose
     // response is lost retries, and a second permit application for the same
     // walk-in is a second reference number the LGU has to explain.
@@ -549,7 +557,7 @@ export class StaffApplicationsController {
         'This Idempotency-Key was already used for a different request. Use a new key.',
       );
     }
-    throw refusalToProblem(result.refusal);
+    throw refusalToProblem(result.refusal, (await this.lgu.current()).offices.treasury.name);
   }
 }
 

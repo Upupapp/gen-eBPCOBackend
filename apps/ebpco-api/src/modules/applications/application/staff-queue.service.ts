@@ -55,7 +55,7 @@ export interface QueueFilters {
 /** What marks a record imported from before eBPCO (migration 069), on every row that is one. */
 export interface ImportedMark {
   readonly importRef: string | null;
-  /** The permit number in the Municipality's register, as issued. */
+  /** The permit number in the LGU's register, as issued. */
   readonly permitNumber: string | null;
   readonly dateIssued: string | null;
   /** The person the register names, as it writes them. */

@@ -11,6 +11,7 @@ import { loadConfig } from '../src/config/app-config';
 import { StructuredLogger } from '../src/common/logging/logger';
 import { TokenService } from '../src/modules/identity/application/token.service';
 import { APPLICANT_SCOPES } from '../src/modules/identity/domain/account';
+import { seedLguSettings } from './support/lgu-settings';
 
 
 const ENV: NodeJS.ProcessEnv = {
@@ -60,6 +61,8 @@ const submission = (overrides: Record<string, unknown> = {}): Record<string, unk
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   app = await createApp(loadConfig(ENV), new StructuredLogger('error', () => undefined), db);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

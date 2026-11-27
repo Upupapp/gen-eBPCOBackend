@@ -9,6 +9,7 @@ import { SqlClient } from '../src/persistence/sql-client';
 import { loadMigrations, migrate } from '../src/persistence/migrator';
 import { loadConfig } from '../src/config/app-config';
 import { StructuredLogger } from '../src/common/logging/logger';
+import { seedLguSettings } from './support/lgu-settings';
 
 const env = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   EBPCO_ENVIRONMENT: 'staging',
@@ -39,6 +40,8 @@ async function build(
   // runs against the constraints in db/migrations rather than around them.
   const db = await PgliteClient.create();
   await migrate(db, loadMigrations(MIGRATIONS_DIR));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   const app = await createApp(loadConfig(env(overrides)), new StructuredLogger('info', (l) => lines.push(l)), db);
 
   // The real route table, collected as Fastify registers each route. Parsing
@@ -160,6 +163,18 @@ const PUBLIC_ROUTES = new Set([
   //
   // It reads configuration and touches no database and no account.
   'GET /limits',
+
+  // The LGU this deployment serves (docs/LGU-SETTINGS.md): its name, seal,
+  // colours, barangays and blank forms. Public BECAUSE every client shows them
+  // before anyone signs in -- the sign-in screen itself carries the seal and
+  // the name, and a sign-up form needs the barangays. Safe because they are the
+  // LGU's own public facts: an office address, a trunk line, a seal. Read-only;
+  // writing them is /staff/settings/lgu, staff:administer.
+  'GET /lgu',
+  'GET /lgu/barangays',
+  'GET /lgu/seal',
+  'GET /lgu/photo',
+  'GET /lgu/forms/:key',
 ]);
 
 describe('deny by default', () => {

@@ -1,8 +1,9 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
-import { issuingOfficeFor } from '../../applications/domain/issuing-office';
-import { manilaYearOf } from '../../applications/domain/references';
+import { issuingOfficeFor, issuingOfficeKeyFor } from '../../applications/domain/issuing-office';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { nextPermitNumber } from '../../lgu-settings/application/numbers';
 
 /**
  * The document at the end of the whole process.
@@ -54,13 +55,16 @@ export type ReleaseMethod = 'Physical Claim' | 'Authorized Representative';
 
 export class PermitService {
   private readonly audit: AuditService;
+  private readonly lgu: LguSettingsService;
 
   constructor(
     private readonly db: SqlClient,
     private readonly clock: () => Date = () => new Date(),
     audit?: AuditService,
+    lgu?: LguSettingsService,
   ) {
     this.audit = audit ?? new AuditService(db, clock);
+    this.lgu = lgu ?? new LguSettingsService(db, { audit: this.audit });
   }
 
   /**
@@ -85,15 +89,17 @@ export class PermitService {
      * 2026-10-03): until migration 064 there was nowhere to keep them, and
      * every permit read "Not recorded by the office" on all three. The
      * approving official defaults to the officer generating it -- the
-     * Building Official who approved it -- and is recorded by name.
+     * Building Official who approved it -- and is recorded by name, unless
+     * the LGU's settings name a signatory for the issuing office, who is then
+     * the default (the officer can still name someone else per permit).
      *
      * The other two default too (finding of 4 Nov 2026: six Fencing Permits
      * generated through the API without them printed "Not recorded" and "Not
      * on file"). The validity runs the type's `permit_types.validity_months`
      * from the day of issue, in Manila; a type with no fixed expiry (a
      * Certificate of Occupancy) keeps none. The office is the one that issues
-     * the type (`issuingOfficeFor`). Migration 072 applied the same rule to
-     * the permits already generated.
+     * the type (`issuingOfficeFor`), by the name the LGU's settings give it.
+     * Migration 072 applied the same rule to the permits already generated.
      */
     expiresOn?: string | null;
     approvingOfficial?: string | null;
@@ -108,6 +114,10 @@ export class PermitService {
         detail: 'The permit must state what it permits, specifically enough to be checked on site.',
       };
     }
+
+    // Read before the transaction opens: PGlite is one connection, and a read
+    // through the outer client inside a transaction waits forever.
+    const settings = await this.lgu.current();
 
     return this.db.transaction(async (tx) => {
       const application = await tx.query<{ lifecycle_status: string; permit_type: string; validity_months: number | null }>(
@@ -162,38 +172,26 @@ export class PermitService {
           detail: 'The permit must be valid until a date after today, the day it is issued.',
         };
       }
-      let approvingOfficial = options.approvingOfficial?.trim() || null;
+      const officeKey = issuingOfficeKeyFor(row.permit_type);
+      let approvingOfficial = options.approvingOfficial?.trim() || settings.signatories[officeKey].name.trim() || null;
       if (approvingOfficial === null) {
         const self = await tx.query<{ name: string | null }>(
           `select nullif(trim(full_name), '') as name from accounts where id = $1`, [officer.accountId],
         );
         approvingOfficial = self.rows[0]?.name ?? null;
       }
-      const approvingOffice = options.approvingOffice?.trim() || issuingOfficeFor(row.permit_type);
-      // The year in Castilla, not in UTC: a permit issued at 07:00 on
-      // 1 January in Manila belongs to the new year's series.
-      const year = manilaYearOf(issuedDate);
+      const approvingOffice = options.approvingOffice?.trim() || issuingOfficeFor(row.permit_type, settings.offices);
       const prefix = PERMIT_NUMBER_PREFIXES[row.permit_type] ?? FALLBACK_PREFIX;
 
-      // A single statement, so PostgreSQL serialises it on the primary key and
-      // there is no window between reading the counter and incrementing it.
+      // The counter per prefix and per year in the Philippines (a permit issued
+      // at 07:00 on 1 January in Manila belongs to the new year's series), one
+      // statement so two officers are never handed the same number; the text
+      // is the LGU's permit number format (lgu-settings/application/numbers.ts).
       //
-      // The first version of this counted existing permits and added one. That
-      // collides the moment a number in the table did not come from the counter
-      // -- a migrated record, a hand-corrected one -- and the sample emitter
-      // proved it by issuing FP-2026-000002 into a fixture that already held
-      // FP-2026-000212. It was also not concurrency-safe: the row lock held
-      // above is on `applications`, and two applications take two locks.
-      const sequence = await tx.query<{ last_issued: number }>(
-        `insert into document_number_sequences (series, year, last_issued)
-         values ($1, $2, 1)
-         on conflict (series, year)
-           do update set last_issued = document_number_sequences.last_issued + 1
-         returning last_issued`,
-        [prefix, year],
-      );
-      const next = Number(sequence.rows[0]?.last_issued ?? 1);
-      const permitNumber = `${prefix}-${year}-${String(next).padStart(6, '0')}`;
+      // From the counter, never "count the permits and add one": that collides
+      // the moment a number in the table did not come from the counter -- a
+      // migrated record, a hand-corrected one -- and was not concurrency-safe.
+      const permitNumber = await nextPermitNumber(tx, settings, prefix, issuedDate);
       const owner = await permitOwnerOf(tx, applicationId);
 
       await tx.query(

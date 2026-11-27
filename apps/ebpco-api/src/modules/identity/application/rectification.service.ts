@@ -1,6 +1,8 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
 import { announceVerificationRequest } from './citizen-verification.service';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
+import { wordingOf } from '../../lgu-settings/domain/lgu';
 
 /**
  * The RA 10173 §16(d) right to have inaccurate personal data corrected.
@@ -179,14 +181,15 @@ export class RectificationService {
           // No names: the same rule as profile.rectified below.
           afterState: { reason: 'name-changed', status: verificationReopened },
         }, tx);
+        const lgu = wordingOf(await new LguSettingsService(this.db).current(tx));
         await tx.query(
           `insert into notifications (account_id, type, title, body) values ($1, 'account-update', $2, $3)`,
           [accountId, 'Your account needs to be verified again',
             verificationReopened === 'pending'
-              ? 'You changed your name, so the Municipality will compare it with your ID again. '
+              ? `You changed your name, so ${lgu.theLgu} will compare it with your ID again. `
                 + 'You can submit applications once it is verified.'
               : 'You changed your name. Upload a valid government ID under Profile > Account verification '
-                + 'so the Municipality can verify it; you can submit applications once it is verified.'],
+                + `so ${lgu.theLgu} can verify it; you can submit applications once it is verified.`],
         );
         if (verificationReopened === 'pending') {
           const newName = `${(options.firstName ?? before.first_name).trim()} `

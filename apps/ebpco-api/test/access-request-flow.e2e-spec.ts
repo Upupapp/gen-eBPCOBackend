@@ -8,6 +8,7 @@ import { AccessLevel, mayAct, mayWorkOn } from '../src/modules/identity/domain/s
 import { StaffRole, grantsAuthority, scopesFor } from '../src/modules/identity/domain/account';
 import { loadMigrations, migrate } from '../src/persistence/migrator';
 import { PgliteClient } from '../src/persistence/pglite-client';
+import { seedLguSettings } from './support/lgu-settings';
 
 /**
  * The access-request lifecycle against real PostgreSQL, and the role × level ×
@@ -29,6 +30,8 @@ const query = async <T>(sql: string, params: unknown[] = []): Promise<T[]> =>
 beforeEach(async () => {
   db = await PgliteClient.create();
   await migrate(db, loadMigrations(join(__dirname, '../db/migrations')));
+  // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
+  await seedLguSettings(db);
   const audit = new AuditService(db);
   requests = new AccessRequestService(db, audit);
   access = new StaffAccessService(db, audit);

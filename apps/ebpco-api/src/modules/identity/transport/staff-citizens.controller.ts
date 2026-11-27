@@ -12,7 +12,7 @@ import {
 } from '../application/citizen-directory.service';
 import { ProfilePhotoService } from '../application/profile-photo.service';
 import { CitizenVerificationService, DecideOutcome } from '../application/citizen-verification.service';
-import { CASTILLA_BARANGAYS, CASTILLA_CITY, CASTILLA_PROVINCE } from '../../businesses/castilla-barangays';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 
 /**
  * The Citizens module, over HTTP: `GET /staff/citizens*` for lookup,
@@ -45,9 +45,10 @@ const rectifyShape = z.object({
     lastName: z.string().min(1).max(100).optional(),
     mobileNumber: z.string().regex(/^(09\d{9}|\+639\d{9})$/, 'must be 09XXXXXXXXX or +639XXXXXXXXX').optional(),
     street: z.string().min(1).max(200).nullable().optional(),
-    barangay: z.enum(CASTILLA_BARANGAYS).nullable().optional(),
-    city: z.literal(CASTILLA_CITY).nullable().optional(),
-    province: z.literal(CASTILLA_PROVINCE).nullable().optional(),
+    // Checked against the configured LGU after parsing (LguSettingsService.checkAddress).
+    barangay: z.string().trim().min(1).max(120).nullable().optional(),
+    city: z.string().trim().min(1).max(120).nullable().optional(),
+    province: z.string().trim().min(1).max(120).nullable().optional(),
     postalCode: z.string().regex(/^[0-9]{4}$/, 'a Philippine ZIP is four digits').nullable().optional(),
   }).strict().refine((value) => Object.keys(value).length > 0, { message: 'name at least one field to correct' }),
 }).strict();
@@ -136,6 +137,7 @@ export class StaffCitizensController {
     private readonly citizens: CitizenDirectoryService,
     private readonly photos: ProfilePhotoService,
     private readonly verification: CitizenVerificationService,
+    private readonly lgu: LguSettingsService,
   ) {}
 
   @Get('metrics')
@@ -364,7 +366,7 @@ export class StaffCitizensController {
     const input = parse(rectifyShape, body);
     const result = await this.citizens.rectify({
       citizenId, actor, reason: input.reason, idempotencyKey: idempotencyKeyOf(idempotencyKey),
-      changes: input.changes,
+      changes: await this.lgu.checkAddress(input.changes, '/changes'),
     });
     if (!result.ok) refuse(result);
     return { rectified: true, mobileVerificationCleared: result.mobileVerificationCleared };

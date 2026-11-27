@@ -353,7 +353,7 @@ export class StaffRecordsController {
 export class CitizenRecordsController {
   constructor(private readonly holders: RecordHolderService) {}
 
-  /** The permits the Municipality issued this citizen before eBPCO, once an officer has matched them. */
+  /** The permits the LGU issued this citizen before eBPCO, once an officer has matched them. */
   @Get('earlier-permits')
   @RequireScopes('applications:read')
   async earlierPermits(@Req() request: AuthenticatedRequest): Promise<Record<string, unknown>> {
