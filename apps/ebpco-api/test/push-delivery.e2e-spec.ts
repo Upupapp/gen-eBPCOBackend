@@ -178,8 +178,8 @@ describe('push delivery', () => {
 describe('the FCM sender', () => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const account = {
-    project_id: 'castilla-ebpco',
-    client_email: 'sender@castilla-ebpco.iam.gserviceaccount.com',
+    project_id: 'sanjose-ebpco',
+    client_email: 'sender@sanjose-ebpco.iam.gserviceaccount.com',
     private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
   };
 
@@ -206,7 +206,7 @@ describe('the FCM sender', () => {
 
     expect(calls.filter((c) => c.url.includes('oauth2'))).toHaveLength(1);
     const message = calls.find((c) => c.url.includes('/messages:send'))!;
-    expect(message.url).toBe('https://fcm.googleapis.com/v1/projects/castilla-ebpco/messages:send');
+    expect(message.url).toBe('https://fcm.googleapis.com/v1/projects/sanjose-ebpco/messages:send');
     expect(message.headers.authorization).toBe('Bearer access-1');
     expect(JSON.parse(message.body)).toMatchObject({
       message: { token: 'device-token', notification: { title: 'T', body: 'B' }, data: { applicationId: 'a1' } },
@@ -231,7 +231,7 @@ describe('the FCM sender', () => {
   it('reads the service account from base64 and refuses a malformed one', () => {
     expect(FcmSender.fromBase64('')).toBeNull();
     expect(FcmSender.fromBase64(Buffer.from(JSON.stringify(account)).toString('base64'))!.projectId)
-      .toBe('castilla-ebpco');
+      .toBe('sanjose-ebpco');
     expect(() => FcmSender.fromBase64(Buffer.from('{"project_id":"x"}').toString('base64'))).toThrow();
   });
 });

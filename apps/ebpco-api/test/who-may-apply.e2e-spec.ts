@@ -71,7 +71,7 @@ beforeEach(async () => {
   await db.query(
     `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city, province,
                              registration_number, date_registered)
-     values ($1,$2,'Reyes Family Clinic','Services','Rizal St.','Poblacion','Castilla','Sorsogon','DTI-2026-0099','2026-01-10')`,
+     values ($1,$2,'Reyes Family Clinic','Services','Rizal St.','Poblacion Barangay I','San Jose','Batangas','DTI-2026-0099','2026-01-10')`,
     [businessId, applicantId]);
   citizen = (await tokens.issueAccessToken({ sub: accountId, sid: randomUUID(), kind: 'applicant', scopes: [...APPLICANT_SCOPES] })).token;
 

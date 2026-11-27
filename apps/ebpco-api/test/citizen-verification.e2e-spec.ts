@@ -89,7 +89,7 @@ const sendId = (token: string) => send('PUT', '/me/verification', token, {
 /** A residential application filed outright (no documents needed to test the gate). */
 const fileResidential = (token: string, form: Record<string, unknown> = {}) => send('POST', '/applications', token, {
   permitType: 'Building Permit', applicationAction: 'New',
-  location: 'Purok 3, Poblacion, Castilla, Sorsogon',
+  location: 'Purok 3, Poblacion Barangay I, San Jose, Batangas',
   form: { applyingAs: 'residential', scopeOfWork: 'Two-storey house', occupancyGroup: 'A', ...form },
 });
 
@@ -289,8 +289,8 @@ describe('one account files residential and business applications', () => {
     expect(view.json()).toMatchObject({ applyingAs: 'residential', businessId: null });
 
     const business = await send('POST', '/businesses', citizen.token, {
-      name: 'Dimaculangan Sari-Sari Store', category: 'Retail', street: 'Rizal St.', barangay: 'Poblacion',
-      city: 'Castilla', province: 'Sorsogon', registrationNumber: 'DTI-2026-0042', dateRegistered: '2026-01-15',
+      name: 'Dimaculangan Sari-Sari Store', category: 'Retail', street: 'Rizal St.', barangay: 'Poblacion Barangay I',
+      city: 'San Jose', province: 'Batangas', registrationNumber: 'DTI-2026-0042', dateRegistered: '2026-01-15',
     });
     expect(business.statusCode).toBe(201);
     const filed = await send('POST', '/applications', citizen.token, {

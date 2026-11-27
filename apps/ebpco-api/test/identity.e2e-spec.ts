@@ -310,8 +310,8 @@ describe('registration over HTTP', () => {
       payload: {
         firstName: 'Maria', middleName: 'Santos', lastName: 'Dela Cruz', email,
         mobileNumber: '09171234567', password: GOOD_PASSWORD,
-        street: '12 Rizal Street', barangay: 'Poblacion', city: 'Castilla',
-        province: 'Sorsogon', postalCode: '4713',
+        street: '12 Rizal Street', barangay: 'Poblacion Barangay I', city: 'San Jose',
+        province: 'Batangas', postalCode: '4227',
       },
     });
     expect(registered.statusCode).toBe(202);
@@ -321,8 +321,8 @@ describe('registration over HTTP', () => {
     const me = await app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${accessToken}` } });
 
     expect(me.json()).toMatchObject({
-      middleName: 'Santos', street: '12 Rizal Street', barangay: 'Poblacion',
-      city: 'Castilla', province: 'Sorsogon', postalCode: '4713',
+      middleName: 'Santos', street: '12 Rizal Street', barangay: 'Poblacion Barangay I',
+      city: 'San Jose', province: 'Batangas', postalCode: '4227',
     });
   });
 

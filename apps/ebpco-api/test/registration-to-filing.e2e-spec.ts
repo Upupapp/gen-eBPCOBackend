@@ -120,7 +120,7 @@ describe('registering and then filing, with nothing seeded', () => {
     const auth = { authorization: `Bearer ${accessToken}`, 'idempotency-key': '0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8' };
 
     const early = await post('/applications', {
-      permitType: 'Building Permit', applicationAction: 'New', location: 'Purok 3, Cumadcad, Castilla, Sorsogon',
+      permitType: 'Building Permit', applicationAction: 'New', location: 'Purok 3, Taysan, San Jose, Batangas',
     }, auth);
     expect(early.statusCode).toBe(422);
 
@@ -157,7 +157,7 @@ describe('registering and then filing, with nothing seeded', () => {
     const response = await post('/applications', {
       permitType: 'Building Permit',
       applicationAction: 'New',
-      location: 'Purok 3, Cumadcad, Castilla, Sorsogon',
+      location: 'Purok 3, Taysan, San Jose, Batangas',
       form: { ownerName: 'Maria Santos', floorArea: 120, occupancyGroup: 'A' },
     }, {
       authorization: `Bearer ${accessToken}`,

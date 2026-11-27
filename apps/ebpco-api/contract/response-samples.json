@@ -30,26 +30,26 @@
         "configured": true,
         "systemName": "eBPCO",
         "tagline": "Electronic Building Permit and Certificate of Occupancy",
-        "shortCode": "CAS",
+        "shortCode": "SJB",
         "lgu": {
-          "psgcCode": "056206000",
-          "name": "Castilla",
+          "psgcCode": "041022000",
+          "name": "San Jose",
           "kind": "municipality",
-          "officialName": "Municipality of Castilla",
+          "officialName": "Municipality of San Jose",
           "province": {
-            "code": "056200000",
-            "name": "Sorsogon"
+            "code": "041000000",
+            "name": "Batangas"
           },
           "region": {
-            "code": "050000000",
-            "name": "Bicol Region",
-            "short": "Region V"
+            "code": "040000000",
+            "name": "CALABARZON",
+            "short": "Region IV-A"
           }
         },
         "colours": {
-          "deep": "#5c0b12",
-          "accent": "#ffe096",
-          "primary": "#c81e2c"
+          "deep": "#0b2552",
+          "accent": "#ffd166",
+          "primary": "#1d5fb8"
         },
         "seal": null,
         "photo": null,
@@ -57,56 +57,56 @@
           "email": "",
           "phone": "",
           "address": "",
-          "website": "https://www.castillasorsogon.gov.ph",
-          "zipCode": "4713",
-          "landlineExample": "(056) 123 4567"
+          "website": "",
+          "zipCode": "4227",
+          "landlineExample": "(043) 123 4567"
         },
         "offices": {
           "obo": {
-            "name": "Office of the Building Official (Municipal Engineering Office)",
-            "email": "obo@castilla.gov.ph",
+            "name": "Office of the Building Official",
+            "email": "",
             "hours": "Monday–Friday, 8:00 AM–5:00 PM",
-            "phone": "(056) 000-0002",
+            "phone": "",
             "address": "",
             "shortName": "OBO"
           },
           "fire": {
-            "name": "Bureau of Fire Protection – Castilla Fire Station",
-            "email": "bfp.castilla@bfp.gov.ph",
+            "name": "Bureau of Fire Protection – San Jose Fire Station",
+            "email": "",
             "hours": "Monday–Friday, 8:00 AM–5:00 PM (inspections by schedule)",
-            "phone": "(056) 000-0004",
+            "phone": "",
             "address": "",
-            "shortName": "BFP Castilla"
+            "shortName": "BFP"
           },
           "mayor": {
-            "name": "Office of the Municipal Mayor (Releasing Unit)",
-            "email": "mayors.office@castilla.gov.ph",
+            "name": "Office of the Municipal Mayor",
+            "email": "",
             "hours": "Monday–Friday, 8:00 AM–5:00 PM",
-            "phone": "(056) 000-0007",
+            "phone": "",
             "address": "",
             "shortName": "Mayor’s Office"
           },
           "health": {
-            "name": "Municipal Health Office (Sanitary Permit Unit)",
-            "email": "mho@castilla.gov.ph",
+            "name": "Municipal Health Office",
+            "email": "",
             "hours": "Monday–Friday, 8:00 AM–5:00 PM",
-            "phone": "(056) 000-0005",
+            "phone": "",
             "address": "",
             "shortName": "MHO"
           },
           "zoning": {
-            "name": "Municipal Planning and Development Office (Zoning Administrator)",
-            "email": "mpdo@castilla.gov.ph",
+            "name": "Zoning Office",
+            "email": "",
             "hours": "Monday–Friday, 8:00 AM–5:00 PM",
-            "phone": "(056) 000-0003",
+            "phone": "",
             "address": "",
-            "shortName": "MPDO"
+            "shortName": "Zoning"
           },
           "treasury": {
             "name": "Municipal Treasurer's Office",
-            "email": "treasury@castilla.gov.ph",
+            "email": "",
             "hours": "Monday–Friday, 8:00 AM–5:00 PM",
-            "phone": "(056) 000-0006",
+            "phone": "",
             "address": "",
             "shortName": "MTO"
           }
@@ -304,10 +304,10 @@
         "lastName": "Santos",
         "mobileNumber": null,
         "street": "12 Rizal Street",
-        "barangay": "Poblacion Uno",
-        "city": "Castilla",
-        "province": "Sorsogon",
-        "postalCode": "4718",
+        "barangay": "Poblacion Barangay I",
+        "city": "San Jose",
+        "province": "Batangas",
+        "postalCode": "4227",
         "dateOfBirth": null,
         "sex": null,
         "civilStatus": null,

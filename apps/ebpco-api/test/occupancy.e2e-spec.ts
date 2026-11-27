@@ -50,7 +50,7 @@ const send = (method: 'POST' | 'PATCH', url: string, bearer: string, payload: Re
   });
 
 const building = (form: Record<string, unknown>, overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
-  permitType: 'Building Permit', applicationAction: 'New', location: 'Purok 3, Poblacion, Castilla, Sorsogon',
+  permitType: 'Building Permit', applicationAction: 'New', location: 'Purok 3, Poblacion Barangay I, San Jose, Batangas',
   form: { applyingAs: 'residential', ...form }, ...overrides,
 });
 

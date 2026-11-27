@@ -621,7 +621,7 @@ describe('the cashier’s queue', () => {
     await db.query(
       `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city,
                                province, registration_number, date_registered)
-       values ($1,$2,'Santos Bakery','Retail','1 Main','Poblacion','Castilla','Sorsogon','DTI-1','2024-01-15')`,
+       values ($1,$2,'Santos Bakery','Retail','1 Main','Poblacion Barangay I','San Jose','Batangas','DTI-1','2024-01-15')`,
       [businessId, applicantId],
     );
     await db.query('update applications set business_id = $1 where id = $2', [businessId, applicationId]);
@@ -1256,18 +1256,18 @@ describe('what an issued permit says about itself (TC-04, 2026-10-03)', () => {
     const detail = (await get(`/staff/applications/${id}`, await staffToken('building-official')))
       .json<{ permit: Record<string, unknown> }>();
     expect(detail.permit).toMatchObject({
-      expiresOn: sixMonths, approvingOffice: 'Office of the Building Official (Municipal Engineering Office)',
+      expiresOn: sixMonths, approvingOffice: 'Office of the Building Official',
     });
     expect(sixMonths).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it('names the owner as on the day it was issued, on every route, after the citizen edits the profile (migration 073)', async () => {
     await db.query(
-      `update applicants set street = '12 Rizal St.', barangay = 'Bonga', city = 'Castilla', province = 'Sorsogon'
+      `update applicants set street = '12 Rizal St.', barangay = 'Sabang', city = 'San Jose', province = 'Batangas'
         where id = $1`, [applicantId]);
     await db.query(`update accounts set mobile_number = '09171234567' where id = $1`, [APPLICANT_ACCOUNT]);
     const id = await file('FP-OWNER-1', 'Approved');
-    const owner = { ownerName: 'Maria Santos', ownerAddress: '12 Rizal St., Bonga, Castilla, Sorsogon', ownerContact: '09171234567' };
+    const owner = { ownerName: 'Maria Santos', ownerAddress: '12 Rizal St., Sabang, San Jose, Batangas', ownerContact: '09171234567' };
 
     const response = await post(`/staff/applications/${id}/permit`, await staffToken('building-official'), { scope: SCOPE });
     expect(response.statusCode).toBe(201);

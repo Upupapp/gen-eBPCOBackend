@@ -231,7 +231,7 @@ describe('uploading a document', () => {
     // what it cannot keep is a form that lies to whoever fills it in.
     const response = await post('/documents', maria, {
       fileName: 'barangay-clearance.pdf', label: 'Barangay Clearance', contentBase64: PDF.toString('base64'),
-      issuingOffice: 'Barangay Bagalayag', issuedOn: '2026-08-01', expiresOn: '2027-08-01',
+      issuingOffice: 'Barangay Balagtasin', issuedOn: '2026-08-01', expiresOn: '2027-08-01',
     });
 
     expect(response.statusCode).toBe(201);
@@ -242,7 +242,7 @@ describe('uploading a document', () => {
       [response.json<{ documentId: string }>().documentId],
     );
     expect(stored.rows[0]).toEqual({
-      issuing_office: 'Barangay Bagalayag', issued_on: '2026-08-01', expires_on: '2027-08-01',
+      issuing_office: 'Barangay Balagtasin', issued_on: '2026-08-01', expires_on: '2027-08-01',
     });
   });
 
@@ -654,7 +654,7 @@ describe('sending a returned application back to the office', () => {
 describe('registering a business', () => {
   const business = {
     name: 'Aling Nena Sari-Sari Store', category: 'Retail', street: '12 Rizal Street',
-    barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
+    barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
     registrationNumber: 'DTI-2024-004417', dateRegistered: '2024-01-15',
   };
 
@@ -711,7 +711,7 @@ describe('registering a business', () => {
 describe('editing a business already on file', () => {
   const business = {
     name: 'Aling Nena Sari-Sari Store', category: 'Retail', street: '12 Rizal Street',
-    barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
+    barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
     registrationNumber: 'DTI-2024-004417', dateRegistered: '2024-01-15',
   };
 
@@ -720,7 +720,7 @@ describe('editing a business already on file', () => {
 
     const response = await patch(`/businesses/${businessId}`, maria, {
       name: 'Nena\'s Sari-Sari Store', category: 'Food Service',
-      street: '14 Rizal Street', barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
+      street: '14 Rizal Street', barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
     });
 
     expect(response.statusCode).toBe(200);
@@ -757,7 +757,7 @@ describe('editing a business already on file', () => {
     const businessId = (await post('/businesses', jose, business)).json<{ id: string }>().id;
 
     const response = await patch(`/businesses/${businessId}`, maria, {
-      name: 'Hijacked', category: 'Retail', street: 'x', barangay: 'Poblacion', city: 'x', province: 'x',
+      name: 'Hijacked', category: 'Retail', street: 'x', barangay: 'Poblacion Barangay I', city: 'x', province: 'x',
     });
 
     expect(response.statusCode).toBe(404);
@@ -767,7 +767,7 @@ describe('editing a business already on file', () => {
 describe('deactivating a business', () => {
   const business = {
     name: 'Aling Nena Sari-Sari Store', category: 'Retail', street: '12 Rizal Street',
-    barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
+    barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
     registrationNumber: 'DTI-2024-004417', dateRegistered: '2024-01-15',
   };
 

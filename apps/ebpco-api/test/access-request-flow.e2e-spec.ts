@@ -50,7 +50,7 @@ const superAdmin = async (email = 'paul@lguids.com.ph'): Promise<string> => {
   return account!.id;
 };
 
-const raise = async (email = 'ana@castilla.gov.ph', permitTypes = ['Building Permit']):
+const raise = async (email = 'ana@lgu.gov.ph', permitTypes = ['Building Permit']):
 Promise<string> => {
   await requests.raise({
     fullName: 'Ana Cruz', email, mobile: '09171234567',
@@ -97,7 +97,7 @@ describe('a request reaches whoever decides it (TC-13, 2026-10-03)', () => {
     const paul = await superAdmin();
     const [administrator] = await query<{ id: string }>(
       `insert into accounts (kind, email, email_normalised, password_hash)
-       values ('staff','ramon@castilla.test','ramon@castilla.test','scrypt$1$1$1$a$b') returning id`);
+       values ('staff','ramon@sanjose.test','ramon@sanjose.test','scrypt$1$1$1$a$b') returning id`);
     await query('insert into account_roles (account_id, role) values ($1,$2)', [administrator!.id, 'administrator']);
 
     await raise();
@@ -118,7 +118,7 @@ describe('the answer is the same whoever asks', () => {
     await raise();
 
     const open = await query(
-      "select 1 from access_requests where email_normalised = 'ana@castilla.gov.ph' and status = 'pending'");
+      "select 1 from access_requests where email_normalised = 'ana@lgu.gov.ph' and status = 'pending'");
     expect(open).toHaveLength(1);
   });
 
@@ -159,7 +159,7 @@ describe('approval creates the account and its assignment together', () => {
     expect(result.ok).toBe(true);
 
     const [created] = await query<{ id: string }>(
-      "select id from accounts where email_normalised = 'ana@castilla.gov.ph'");
+      "select id from accounts where email_normalised = 'ana@lgu.gov.ph'");
     expect(created).toBeDefined();
     expect(await query('select 1 from account_roles where account_id = $1', [created!.id]))
       .toHaveLength(1);
@@ -182,7 +182,7 @@ describe('approval creates the account and its assignment together', () => {
       roles: ['evaluator'], level: 'view-edit', permitTypes: ['Fencing'],
     }, { accountId: admin, role: 'super-admin' })).rejects.toThrow();
 
-    expect(await query("select 1 from accounts where email_normalised = 'ana@castilla.gov.ph'"))
+    expect(await query("select 1 from accounts where email_normalised = 'ana@lgu.gov.ph'"))
       .toEqual([]);
     const [request] = await query<{ status: string }>(
       'select status from access_requests where id = $1', [id]);
@@ -210,7 +210,7 @@ describe('approval creates the account and its assignment together', () => {
     }, { accountId: admin, role: 'super-admin' });
 
     const [created] = await query<{ password_hash: string }>(
-      "select password_hash from accounts where email_normalised = 'ana@castilla.gov.ph'");
+      "select password_hash from accounts where email_normalised = 'ana@lgu.gov.ph'");
 
     // Not a password anyone holds. Forced rotation without a flag someone can
     // forget to set.
@@ -237,7 +237,7 @@ describe('only a super admin decides a request', () => {
   const administrator = async (): Promise<string> => {
     const [account] = await query<{ id: string }>(
       `insert into accounts (kind, email, email_normalised, password_hash)
-       values ('staff','rey@castilla.gov.ph','rey@castilla.gov.ph','scrypt$1$1$1$a$b') returning id`);
+       values ('staff','rey@lgu.gov.ph','rey@lgu.gov.ph','scrypt$1$1$1$a$b') returning id`);
     await query("insert into account_roles (account_id, role) values ($1,'administrator')", [account!.id]);
     return account!.id;
   };
@@ -256,7 +256,7 @@ describe('only a super admin decides a request', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toBe('not-permitted');
-    expect(await query("select 1 from accounts where email_normalised = 'ana@castilla.gov.ph'")).toEqual([]);
+    expect(await query("select 1 from accounts where email_normalised = 'ana@lgu.gov.ph'")).toEqual([]);
   });
 
   it('refuses an administrator rejecting', async () => {
@@ -292,7 +292,7 @@ describe('only a super admin decides a request', () => {
     }, { accountId: boss, role: 'super-admin' });
 
     expect(result.ok).toBe(false);
-    expect(await query("select 1 from accounts where email_normalised = 'ana@castilla.gov.ph'")).toEqual([]);
+    expect(await query("select 1 from accounts where email_normalised = 'ana@lgu.gov.ph'")).toEqual([]);
   });
 });
 
@@ -353,10 +353,10 @@ describe('role × level × forms', () => {
 
   it.each(CASES)('$role at $level with $forms.length forms',
     async ({ role, level, forms, canAct, reaches }) => {
-      const admin = await superAdmin('boss@castilla.gov.ph');
+      const admin = await superAdmin('boss@lgu.gov.ph');
       const [account] = await query<{ id: string }>(
         `insert into accounts (kind, email, email_normalised, password_hash)
-         values ('staff','x@castilla.gov.ph','x@castilla.gov.ph','scrypt$1$1$1$a$b')
+         values ('staff','x@lgu.gov.ph','x@lgu.gov.ph','scrypt$1$1$1$a$b')
          returning id`);
       await query('insert into account_roles (account_id, role) values ($1,$2)',
         [account!.id, role]);
@@ -390,12 +390,12 @@ describe('role × level × forms', () => {
     // The owner's third named case. The grant STAYS — it explains why the
     // officer had access — and simply stops matching live work.
     const admin = await superAdmin();
-    const id = await raise('ben@castilla.gov.ph', ['Sanitary Permit']);
+    const id = await raise('ben@lgu.gov.ph', ['Sanitary Permit']);
     await requests.approve(id, {
       roles: ['evaluator'], level: 'view-edit', permitTypes: ['Sanitary Permit'],
     }, { accountId: admin, role: 'super-admin' });
     const [officer] = await query<{ id: string }>(
-      "select id from accounts where email_normalised = 'ben@castilla.gov.ph'");
+      "select id from accounts where email_normalised = 'ben@lgu.gov.ph'");
 
     await query(
       "update permit_types set retired_at = now() where permit_type = 'Sanitary Permit'");
@@ -421,7 +421,7 @@ describe('changing level and forms is recorded with both sides', () => {
       roles: ['evaluator'], level: 'view', permitTypes: ['Building Permit'],
     }, { accountId: admin, role: 'super-admin' });
     const [officer] = await query<{ id: string }>(
-      "select id from accounts where email_normalised = 'ana@castilla.gov.ph'");
+      "select id from accounts where email_normalised = 'ana@lgu.gov.ph'");
 
     await access.setLevel(officer!.id, 'view-edit', { accountId: admin, role: 'super-admin' });
 
@@ -442,7 +442,7 @@ describe('changing level and forms is recorded with both sides', () => {
       roles: ['evaluator'], level: 'view-edit', permitTypes: ['Building Permit'],
     }, { accountId: admin, role: 'super-admin' });
     const [officer] = await query<{ id: string }>(
-      "select id from accounts where email_normalised = 'ana@castilla.gov.ph'");
+      "select id from accounts where email_normalised = 'ana@lgu.gov.ph'");
 
     await access.setForms(officer!.id, ['Fencing Permit', 'Demolition Permit'],
       { accountId: admin, role: 'super-admin' });
@@ -464,7 +464,7 @@ describe('changing level and forms is recorded with both sides', () => {
       roles: ['evaluator'], level: 'view-edit', permitTypes: ['Building Permit'],
     }, { accountId: admin, role: 'super-admin' });
     const [officer] = await query<{ id: string }>(
-      "select id from accounts where email_normalised = 'ana@castilla.gov.ph'");
+      "select id from accounts where email_normalised = 'ana@lgu.gov.ph'");
 
     const result = await access.setForms(officer!.id, [],
       { accountId: admin, role: 'super-admin' });
@@ -483,7 +483,7 @@ describe('changing level and forms is recorded with both sides', () => {
       roles: ['evaluator'], level: 'view-edit', permitTypes: ['Building Permit'],
     }, { accountId: admin, role: 'super-admin' });
     const [officer] = await query<{ id: string }>(
-      "select id from accounts where email_normalised = 'ana@castilla.gov.ph'");
+      "select id from accounts where email_normalised = 'ana@lgu.gov.ph'");
 
     const result = await access.setForms(officer!.id, ['Fencing'],
       { accountId: admin, role: 'super-admin' });
@@ -546,7 +546,7 @@ describe('demoting or disabling the last super admin is refused', () => {
     // never reach the audit write, which is itself confirmation the floor is
     // checked before anything is written.
     const first = await superAdmin('paul@lguids.com.ph');
-    const second = await superAdmin('second@castilla.gov.ph');
+    const second = await superAdmin('second@lgu.gov.ph');
 
     expect((await directory().setRoles({
       id: first, roles: ['administrator'], actor: second, actorRole: 'super-admin',
@@ -555,7 +555,7 @@ describe('demoting or disabling the last super admin is refused', () => {
 
   it('still permits ENABLING, which can only add an administrator', async () => {
     const first = await superAdmin('paul@lguids.com.ph');
-    const second = await superAdmin('second@castilla.gov.ph');
+    const second = await superAdmin('second@lgu.gov.ph');
     await query('update accounts set disabled_at = now() where id = $1', [second]);
 
     // Enabling never removes the last one, so the floor must not block it —
@@ -581,7 +581,7 @@ describe('the officer’s own name survives approval (F-32)', () => {
     }, { accountId: admin, role: 'super-admin' });
 
     const [created] = await query<{ full_name: string | null }>(
-      "select full_name from accounts where email_normalised = 'ana@castilla.gov.ph'");
+      "select full_name from accounts where email_normalised = 'ana@lgu.gov.ph'");
     expect(created!.full_name).toBe('Ana Cruz');
   });
 
@@ -595,7 +595,7 @@ describe('the officer’s own name survives approval (F-32)', () => {
       roles: ['evaluator'], level: 'view-edit',
       permitTypes: ['Building Permit'],
     }, { accountId: admin, role: 'super-admin' });
-    await query("update accounts set full_name = null where email_normalised = 'ana@castilla.gov.ph'");
+    await query("update accounts set full_name = null where email_normalised = 'ana@lgu.gov.ph'");
 
     await query(`update accounts a set full_name = r.full_name
                    from access_requests r
@@ -603,7 +603,7 @@ describe('the officer’s own name survives approval (F-32)', () => {
                     and r.status = 'approved' and a.kind = 'staff' and a.full_name is null`);
 
     const [recovered] = await query<{ full_name: string | null }>(
-      "select full_name from accounts where email_normalised = 'ana@castilla.gov.ph'");
+      "select full_name from accounts where email_normalised = 'ana@lgu.gov.ph'");
     expect(recovered!.full_name).toBe('Ana Cruz');
   });
 
@@ -617,6 +617,6 @@ describe('the officer’s own name survives approval (F-32)', () => {
       { accountId: admin, role: 'super-admin' });
 
     expect(await query(
-      "select 1 from accounts where email_normalised = 'ana@castilla.gov.ph'")).toEqual([]);
+      "select 1 from accounts where email_normalised = 'ana@lgu.gov.ph'")).toEqual([]);
   });
 });

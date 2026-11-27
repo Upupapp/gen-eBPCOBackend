@@ -80,7 +80,7 @@ async function applicantWithBusiness(options: {
   await db.query(
     `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city,
                              province, registration_number, date_registered, status)
-     values ($1,$2,$3,$4,'12 Rizal Street','Poblacion','Castilla','Sorsogon',$5,'2024-03-01',$6)`,
+     values ($1,$2,$3,$4,'12 Rizal Street','Poblacion Barangay I','San Jose','Batangas',$5,'2024-03-01',$6)`,
     [businessId, applicantId, options.business, options.category, options.registration,
      options.status ?? 'Active'],
   );
@@ -352,7 +352,7 @@ describe('registering a business at the counter', () => {
     },
     business: {
       name: 'Cruz Bakeshop', category: 'Food Service', street: '5 Rizal Street',
-      barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
+      barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
       registrationNumber: 'BN-2026-9001', dateRegistered: '2026-01-15',
     },
   };
@@ -494,7 +494,7 @@ describe('staff editing and deactivating a business', () => {
 
     const response = await edit(businessId, {
       name: 'Reyes Bakery and Cafe', category: 'Food Service',
-      street: '9 Bonifacio Street', barangay: 'Mayon', city: 'Castilla', province: 'Sorsogon',
+      street: '9 Bonifacio Street', barangay: 'Calansayan', city: 'San Jose', province: 'Batangas',
     });
 
     expect(response.statusCode).toBe(200);
@@ -526,7 +526,7 @@ describe('staff editing and deactivating a business', () => {
 
   it('answers 404 for a business id that does not exist', async () => {
     const response = await edit(randomUUID(), {
-      name: 'X', category: 'Retail', street: 'x', barangay: 'Poblacion', city: 'x', province: 'x',
+      name: 'X', category: 'Retail', street: 'x', barangay: 'Poblacion Barangay I', city: 'x', province: 'x',
     });
 
     expect(response.statusCode).toBe(404);

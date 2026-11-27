@@ -85,8 +85,8 @@ beforeAll(async () => {
   await db.query(
     `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city,
                              province, registration_number, date_registered)
-     values ($1,$2,'Notes Test Store','Retail','1 Rizal Street','Poblacion','Castilla',
-             'Sorsogon','BN-NOTES-0001','2024-01-01')`,
+     values ($1,$2,'Notes Test Store','Retail','1 Rizal Street','Poblacion Barangay I','San Jose',
+             'Batangas','BN-NOTES-0001','2024-01-01')`,
     [businessId, applicantId],
   );
   await db.query(

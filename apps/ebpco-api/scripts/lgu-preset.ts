@@ -6,14 +6,16 @@ import { isFormKey } from '../src/modules/lgu-settings/domain/settings';
 
 /**
  * An LGU preset (docs/LGU-SETTINGS.md, "Setting up an LGU"): a folder holding
- * `preset.json` -- `{ settings, files }` -- and the files it names. Loaded
+ * `preset.json` -- `{ settings, files }` -- and the files it names (`files`
+ * may be left out: a preset with settings only, like lgu-presets/sample). Loaded
  * through the same service as `PUT /staff/settings/lgu` and the file routes,
  * so a preset is refused for exactly what the Settings page would refuse.
  *
  * Used by `npm run seed:lgu` and by the dev servers.
  */
 
-export const CASTILLA_PRESET = resolve(__dirname, '../lgu-presets/castilla');
+/** The sample LGU (San Jose, Batangas) for development and tests; real presets live outside the repo. */
+export const SAMPLE_PRESET = resolve(__dirname, '../lgu-presets/sample');
 
 interface PresetFile {
   readonly settings: unknown;

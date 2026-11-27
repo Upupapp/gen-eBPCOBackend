@@ -128,7 +128,7 @@ curl -X POST localhost:3000/applications \
   -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -H "idempotency-key: $(uuidgen | tr 'A-Z' 'a-z')" \
   -d '{"permitType":"New Construction","applicationAction":"New",
-       "location":"Purok 3, Cumadcad","form":{"ownerName":"Ana Cruz","floorArea":120}}'
+       "location":"Purok 3, Taysan","form":{"ownerName":"Ana Cruz","floorArea":120}}'
 # 201, with a referenceNumber
 ```
 

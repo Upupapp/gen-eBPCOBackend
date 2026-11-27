@@ -2,7 +2,7 @@
 
 The generic eBPCO API, the one any LGU is set up in through Settings, runs on
 **LGUIDS-SHARED-LINODE** (`139.162.51.165`, Linode 2 GB, Singapore), the same
-machine as eBPCO for Castilla, Esperanza and Milagros. It has its **own folder,
+machine as the original single-LGU eBPCO (`/opt/ebpco`), Esperanza and Milagros. It has its **own folder,
 `/opt/gen-ebpco`**, and its own containers, database, object store, secrets and
 data. Nothing in it is eBPCO's.
 
@@ -69,13 +69,33 @@ docker compose run --rm -e EBPCO_SUPERADMIN_PASSWORD='≥ 12 characters' \
   migrate npm run seed:super-admin       # prints the TOTP secret ONCE
 ```
 
-Then set up the LGU. Either sign in to the Admin Portal as the super admin and
-fill in **Settings** (the portal sends an administrator there while no LGU is
-set), or load a prepared preset:
+Then set up the LGU (next section).
+
+## Setting up the LGU
+
+Either sign in to the Admin Portal as the super admin and fill in **Settings**
+(the portal sends an administrator there while no LGU is set), or load a
+prepared preset.
+
+A real LGU's preset (its `preset.json`, seal, photo and blank forms) is not in
+this repository and is not shipped by `push-source.sh`: it is kept with the
+LGU's other records. Copy its folder to the host, under
+`/opt/gen-ebpco/presets/<lgu>`, and seed it from there by mounting that folder
+read-only into the one-off `migrate` container:
 
 ```sh
-docker compose run --rm migrate npm run seed:lgu -- lgu-presets/castilla
+# from a developer machine
+scp -r path/to/<lgu> lguids-linode:/opt/gen-ebpco/presets/
+# on the host
+cd /opt/gen-ebpco
+docker compose run --rm -v /opt/gen-ebpco/presets:/presets:ro \
+  migrate npm run seed:lgu -- /presets/<lgu>
 ```
+
+It prints the LGU's name and the files it stored, and refuses if an LGU is
+already set; add `--replace` after the path to overwrite it. The image only
+carries `lgu-presets/sample`, a made-up setup (San Jose, Batangas) for trying a
+test deployment: `npm run seed:lgu -- lgu-presets/sample`.
 
 See [`../docs/LGU-SETTINGS.md`](../docs/LGU-SETTINGS.md) for what the
 settings hold and how to write a preset for another LGU.
@@ -89,7 +109,7 @@ apps/ebpco-api/deploy/push-source.sh
 ```
 
 It tars `Dockerfile`, `package*.json`, `tsconfig*.json`, `src/`, `scripts/`,
-`db/migrations/`, `lgu-presets/` and this directory to `/opt/gen-ebpco`, then
+`db/migrations/`, `lgu-presets/` (the sample only) and this directory to `/opt/gen-ebpco`, then
 runs `deploy.sh <label>` there, which:
 
 1. refuses to run from inside `/opt/ebpco`, and checks that eBPCO's network exists;

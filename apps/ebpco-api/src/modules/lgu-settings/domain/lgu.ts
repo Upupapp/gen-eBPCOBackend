@@ -9,10 +9,10 @@ import { DEFAULT_SETTINGS, EditableSettings, OfficeKey } from './settings';
 
 export interface LguIdentity {
   readonly psgcCode: string;
-  /** The PSGC name: "Castilla", "City of Sorsogon", "Pasay City". */
+  /** The PSGC name: "San Jose", "City of Naga", "Pasay City". */
   readonly name: string;
   readonly kind: LguKind;
-  /** "Municipality of Castilla", "City of Sorsogon". */
+  /** "Municipality of San Jose", "City of Naga". */
   readonly officialName: string;
   /** The province, or for Metro Manila its district ("First District"). */
   readonly province: { readonly code: string; readonly name: string };
@@ -87,7 +87,7 @@ export interface LguWording {
   readonly TheLgu: string;
   /** "the Municipal Hall", "the City Hall", or "the city or municipal hall". */
   readonly hall: string;
-  /** "Municipality of Castilla"; the system's name before an LGU is set. */
+  /** "Municipality of San Jose"; the system's name before an LGU is set. */
   readonly officialName: string;
   /** Each office's name, as the settings give it. */
   readonly office: Readonly<Record<OfficeKey, string>>;
@@ -126,7 +126,7 @@ export interface EmailBrand {
   readonly systemName: string;
   readonly primary: string;
   readonly deep: string;
-  /** "© 2026 Municipality of Castilla, Sorsogon." */
+  /** "© 2026 Municipality of San Jose, Batangas." */
   readonly footer: string;
 }
 

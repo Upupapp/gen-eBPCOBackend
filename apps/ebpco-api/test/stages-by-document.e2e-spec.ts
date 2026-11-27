@@ -159,7 +159,7 @@ describe('which stages each permit goes through', () => {
   });
 
   it('routes each permit type only through the offices its sources name (066)', async () => {
-    // Zoning where the sources require a zoning clearance (Sorsogon City's
+    // Zoning where the sources require a zoning clearance (one city's
     // charter: fences and signs); never for the ancillary permits, which go
     // with a building permit (IRR 301.2.a, 303.1.d), nor for demolition or
     // excavation. Fire Safety for none of these.

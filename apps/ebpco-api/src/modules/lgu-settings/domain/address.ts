@@ -1,7 +1,7 @@
 /**
  * Comparing a place name as people write it with the national list's
- * spelling: case, spacing and punctuation aside ("bagong sirang",
- * "Bagong-Sirang" and "Bagong Sirang" are one barangay). Pure.
+ * spelling: case, spacing and punctuation aside ("bagong pook",
+ * "Bagong-Pook" and "Bagong Pook" are one barangay). Pure.
  */
 
 /** The letters and digits of a name, lower-cased; ñ kept, everything else dropped. */

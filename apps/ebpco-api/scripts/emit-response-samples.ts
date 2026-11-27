@@ -27,7 +27,7 @@ import { APPLICANT_SCOPES, ROLE_SCOPES, StaffRole } from '../src/modules/identit
 import { LifecycleStatus } from '../src/modules/applications/domain/lifecycle';
 import { stabilise } from '../src/common/evidence/stabilise';
 import { LguSettingsService } from '../src/modules/lgu-settings/application/lgu-settings.service';
-import { CASTILLA_PRESET, applyPreset } from './lgu-preset';
+import { SAMPLE_PRESET, applyPreset } from './lgu-preset';
 
 /**
  * Where the evidence is written.
@@ -452,10 +452,10 @@ async function main(): Promise<void> {
 
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
-  // The LGU the samples describe: the Castilla preset's settings (no files,
+  // The LGU the samples describe: the sample preset's settings (no files,
   // which would only be written to a local store and thrown away). Addresses
   // are checked against it, as on any configured deployment.
-  await applyPreset(app.get(LguSettingsService), CASTILLA_PRESET, { replace: false, withFiles: false });
+  await applyPreset(app.get(LguSettingsService), SAMPLE_PRESET, { replace: false, withFiles: false });
   const tokens = app.get(TokenService);
   const seeded = await seed(db);
 
@@ -589,10 +589,10 @@ async function main(): Promise<void> {
     // A real address, because a sample of all-nulls shows a client nothing
     // about the shape it has to render. Both citizen lanes are building this
     // screen from these bytes.
-    // One of the configured LGU's barangays (the Castilla preset's), which is
+    // One of the configured LGU's barangays (the sample preset's), which is
     // all the field accepts.
-    street: '12 Rizal Street', barangay: 'Poblacion',
-    city: 'Castilla', province: 'Sorsogon', postalCode: '4718',
+    street: '12 Rizal Street', barangay: 'Poblacion Barangay I',
+    city: 'San Jose', province: 'Batangas', postalCode: '4227',
   });
   await record('staff.applications.list', 'GET', '/staff/applications?limit=3', officialToken);
   await record('staff.applications.list.filtered', 'GET', '/staff/applications?status=Submitted', officialToken);

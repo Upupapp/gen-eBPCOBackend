@@ -20,7 +20,7 @@ import { NotificationService } from './notification.service';
  */
 
 const MIGRATIONS_DIR = join(__dirname, '../../../../db/migrations');
-const PORTAL = 'https://citizen.castilla-ebpco.online';
+const PORTAL = 'https://citizen.ebpco.example';
 const ADDRESS = 'maria.santos@example.ph';
 const ACCOUNT = randomUUID();
 const APPLICATION = randomUUID();

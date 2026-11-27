@@ -12,14 +12,14 @@ import { contrastRatio } from './contrast';
 
 describe('the defaults are today\'s numbers', () => {
   it('issues BP-2026-000001, E-BPCO-2026-000001 and OP-2026-000001', () => {
-    expect(formatNumber(DEFAULT_NUMBER_FORMATS.permit, { prefix: 'BP', lgu: 'CAS', year: 2026, seq: 1 })).toBe('BP-2026-000001');
-    expect(formatNumber(DEFAULT_NUMBER_FORMATS.application, { lgu: 'CAS', year: 2026, seq: 1 })).toBe('E-BPCO-2026-000001');
-    expect(formatNumber(DEFAULT_NUMBER_FORMATS.orderOfPayment, { lgu: 'CAS', year: 2026, seq: 1 })).toBe('OP-2026-000001');
+    expect(formatNumber(DEFAULT_NUMBER_FORMATS.permit, { prefix: 'BP', lgu: 'SJB', year: 2026, seq: 1 })).toBe('BP-2026-000001');
+    expect(formatNumber(DEFAULT_NUMBER_FORMATS.application, { lgu: 'SJB', year: 2026, seq: 1 })).toBe('E-BPCO-2026-000001');
+    expect(formatNumber(DEFAULT_NUMBER_FORMATS.orderOfPayment, { lgu: 'SJB', year: 2026, seq: 1 })).toBe('OP-2026-000001');
   });
 
   it('accepts all three', () => {
     for (const kind of ['permit', 'application', 'orderOfPayment'] as const) {
-      expect(formatProblems(DEFAULT_NUMBER_FORMATS[kind], kind, 'CAS')).toEqual([]);
+      expect(formatProblems(DEFAULT_NUMBER_FORMATS[kind], kind, 'SJB')).toEqual([]);
     }
   });
 });
@@ -36,7 +36,7 @@ describe('every token', () => {
 });
 
 describe('what a format may not say', () => {
-  const problems = (format: string, kind: NumberKind = 'permit', code = 'CAS'): string[] => formatProblems(format, kind, code);
+  const problems = (format: string, kind: NumberKind = 'permit', code = 'SJB'): string[] => formatProblems(format, kind, code);
 
   it('needs exactly one counter', () => {
     expect(problems('{PREFIX}-{YYYY}')).toEqual([expect.stringContaining('{SEQ:n} exactly once')]);
@@ -72,20 +72,20 @@ describe('what a format may not say', () => {
 
   it('keeps a number to 40 characters, counting the longest prefix and the short code', () => {
     const long = 'MUNICIPAL-ENGINEERING-{PREFIX}-{LGU}-{YYYY}-{SEQ:8}';
-    expect(problems(long, 'permit', 'CASTIL')).toEqual([expect.stringContaining(`keep it to ${MAX_NUMBER_LENGTH}`)]);
-    expect(problems('{PREFIX}-{LGU}-{YYYY}-{SEQ:8}', 'permit', 'CASTIL')).toEqual([]);
+    expect(problems(long, 'permit', 'SANJOS')).toEqual([expect.stringContaining(`keep it to ${MAX_NUMBER_LENGTH}`)]);
+    expect(problems('{PREFIX}-{LGU}-{YYYY}-{SEQ:8}', 'permit', 'SANJOS')).toEqual([]);
   });
 
   it('refuses an application number that would read as a draft or an imported record', () => {
     expect(problems('DRAFT-{YYYY}-{SEQ:6}', 'application')).toEqual([expect.stringContaining('"DRAFT-"')]);
     expect(problems('{LGU}-{YYYY}-{SEQ:6}', 'application', 'PRE')).toEqual([expect.stringContaining('"PRE-"')]);
-    expect(problems('{LGU}-{YYYY}-{SEQ:6}', 'application', 'CAS')).toEqual([]);
+    expect(problems('{LGU}-{YYYY}-{SEQ:6}', 'application', 'SJB')).toEqual([]);
   });
 });
 
 describe('reading a number back', () => {
   it('reads the default permit format, and nothing that is not in it', () => {
-    const read = numberReader(DEFAULT_NUMBER_FORMATS.permit, 'CAS');
+    const read = numberReader(DEFAULT_NUMBER_FORMATS.permit, 'SJB');
     expect(read('BP-2024-000123')).toEqual({ prefix: 'BP', year: 2024, seq: 123 });
     expect(read(' bp-2024-000123 ')).toEqual({ prefix: 'BP', year: 2024, seq: 123 });
     expect(read('BP-2024-0123')).toBeNull();
@@ -95,7 +95,7 @@ describe('reading a number back', () => {
   it('reads {LGU} as the configured code and {YY} as this century', () => {
     const read = numberReader('{LGU}-{PREFIX}/{YY}/{SEQ:5}', 'SOR');
     expect(read('SOR-EP/26/00031')).toEqual({ prefix: 'EP', year: 2026, seq: 31 });
-    expect(read('CAS-EP/26/00031')).toBeNull();
+    expect(read('SJB-EP/26/00031')).toBeNull();
   });
 
   /** Formats the rules accept, built from their parts. */
@@ -134,8 +134,8 @@ describe('the primary colour against white (WCAG 1.4.3)', () => {
     expect(contrastRatio('#ffffff', '#ffffff')).toBeCloseTo(1, 5);
   });
 
-  it('passes the Castilla red and fails a light one', () => {
-    expect(contrastRatio('#c81e2c', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  it('passes the sample blue and fails a light one', () => {
+    expect(contrastRatio('#1d5fb8', '#ffffff')).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#ff6b6b', '#ffffff')).toBeLessThan(4.5);
     // #767676 is the familiar boundary grey: just over 4.5:1.
     expect(contrastRatio('#767676', '#ffffff')).toBeGreaterThanOrEqual(4.5);

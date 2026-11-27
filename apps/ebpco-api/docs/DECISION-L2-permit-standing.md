@@ -30,7 +30,7 @@ matters to a citizen standing at a counter.
   validity is set by PD 1096 and is not the same for every permit type.
 * **Superseded** — a later permit replaced it, e.g. an amended scope.
 
-**The question:** which of these does Castilla actually use, and is expiry a
+**The question:** which of these does the LGU actually use, and is expiry a
 date this office sets per permit, derives per permit type, or does not track at
 all today?
 

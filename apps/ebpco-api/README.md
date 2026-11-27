@@ -10,10 +10,13 @@ offices, barangays, blank forms and number formats — is a setting, not code: s
 administrator sets one on the Admin Portal's Settings page, or a preset is loaded:
 
 ```sh
-npm run seed:lgu -- lgu-presets/castilla     # settings, seal, photo and forms
+npm run seed:lgu -- <path-to-preset>     # settings, seal, photo and forms
 ```
 
-The dev servers (`npm run dev:server`) load the Castilla preset by themselves.
+A real LGU's preset is kept outside this repository (on a server, see
+[deploy/README.md](deploy/README.md)). The repository carries only
+`lgu-presets/sample`, a made-up San Jose, Batangas setup with settings only, which
+the dev servers (`npm run dev:server`) and the tests load by themselves.
 
 > **TAB 02 of the Production Launch Master Command.** This repository is a service
 > skeleton: it can be configured, run, observed and verified, and it deliberately

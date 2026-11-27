@@ -18,7 +18,7 @@ mobile-number and postal-code rules.
 | Seal | one PNG or JPEG image, at most 1 MB | sign-in, sidebar, documents, favicon |
 | Photo | one PNG or JPEG image, at most 4 MB, optional | sign-in panel and record banners; a plain colour panel when absent |
 | Colours | `primary`, `deep`, `accent` as `#rrggbb` | `primary` is buttons and links and must reach 4.5:1 against white; `deep` is the dark end of the sign-in panel; `accent` is the small gold-style text on it |
-| Contact | `address`, `phone`, `email`, `website`, `zipCode` (4 digits), `landlineExample` (e.g. `(056) 123 4567`) | footers, letterheads, form hints |
+| Contact | `address`, `phone`, `email`, `website`, `zipCode` (4 digits), `landlineExample` (e.g. `(043) 123 4567`) | footers, letterheads, form hints |
 | Offices | one entry per office key below: `name`, `shortName`, `email`, `phone`, `hours`, `address` | department screens, notes such as "Submit it at …" |
 | Signatories | one entry per office key: `name`, `title` | default approving official printed on a permit (an officer can still change it per release) |
 | Number formats | `permit`, `application`, `orderOfPayment` | see below |
@@ -61,7 +61,7 @@ are unchanged.
 Public (no sign-in, cached for 60 s):
 
 - `GET /lgu` → the public settings, shape below.
-- `GET /lgu/barangays` → `[{ "code": "056206001", "name": "Amomonting" }, …]`, sorted by name.
+- `GET /lgu/barangays` → `[{ "code": "041022001", "name": "Aguila" }, …]`, sorted by name.
 - `GET /lgu/seal`, `GET /lgu/photo` → the image; 404 when none is set.
 - `GET /lgu/forms/:key` → the PDF; 404 when none is uploaded for that key.
 
@@ -83,20 +83,20 @@ feed as the staff topic `settings`, so open portals pick it up.
   "configured": true,
   "systemName": "eBPCO",
   "tagline": "Electronic Building Permit and Certificate of Occupancy",
-  "shortCode": "CAS",
+  "shortCode": "SJB",
   "lgu": {
-    "psgcCode": "056206000",
-    "name": "Castilla",
+    "psgcCode": "041022000",
+    "name": "San Jose",
     "kind": "municipality",
-    "officialName": "Municipality of Castilla",
-    "province": { "code": "056200000", "name": "Sorsogon" },
-    "region": { "code": "050000000", "name": "Bicol Region", "short": "Region V" }
+    "officialName": "Municipality of San Jose",
+    "province": { "code": "041000000", "name": "Batangas" },
+    "region": { "code": "040000000", "name": "CALABARZON", "short": "Region IV-A" }
   },
-  "colours": { "primary": "#c81e2c", "deep": "#5c0b12", "accent": "#ffe096" },
+  "colours": { "primary": "#1d5fb8", "deep": "#0b2552", "accent": "#ffd166" },
   "seal": { "url": "/lgu/seal?v=3f2a…" },
   "photo": { "url": "/lgu/photo?v=91bc…" },
-  "contact": { "address": "", "phone": "", "email": "", "website": "", "zipCode": "4713", "landlineExample": "(056) 123 4567" },
-  "offices": { "obo": { "name": "Office of the Building Official (Municipal Engineering Office)", "shortName": "OBO", "email": "", "phone": "", "hours": "", "address": "" }, "zoning": {}, "fire": {}, "health": {}, "treasury": {}, "mayor": {} },
+  "contact": { "address": "", "phone": "", "email": "", "website": "", "zipCode": "4227", "landlineExample": "(043) 123 4567" },
+  "offices": { "obo": { "name": "Office of the Building Official", "shortName": "OBO", "email": "", "phone": "", "hours": "", "address": "" }, "zoning": {}, "fire": {}, "health": {}, "treasury": {}, "mayor": {} },
   "signatories": { "obo": { "name": "", "title": "Building Official" }, "zoning": {}, "fire": {}, "health": {}, "treasury": {}, "mayor": {} },
   "numberFormats": { "permit": "{PREFIX}-{YYYY}-{SEQ:6}", "application": "E-BPCO-{YYYY}-{SEQ:6}", "orderOfPayment": "OP-{YYYY}-{SEQ:6}" },
   "forms": { "Building Permit": { "url": "/lgu/forms/Building%20Permit?v=…" }, "checklist": { "url": "…" } }
@@ -123,7 +123,7 @@ sends an administrator to Settings in that state.
 A barangay must be one of the configured LGU's barangays, compared without
 regard to case or spacing. City and province must equal the configured LGU's
 `name` and province `name`. This is the same rule the system has always
-applied, now with the configured LGU in place of Castilla.
+applied, now with the configured LGU in place of a fixed one.
 
 ## The national list
 
@@ -141,9 +141,15 @@ On a new deployment:
 1. Run the migrations and seed the super admin (see `deploy/README.md`).
 2. Either sign in to the Admin Portal as an administrator and fill in
    **Settings**, or load a prepared preset:
-   `npm run seed:lgu -- lgu-presets/castilla` (settings, seal, photo and forms
+   `npm run seed:lgu -- <path-to-preset>` (settings, seal, photo and forms
    in one step; refuses to overwrite settings that already exist unless
-   `--replace` is given).
+   `--replace` is given). On a server the preset folder is mounted into the
+   one-off `migrate` container (`deploy/README.md`, "Setting up the LGU").
+
+A real LGU's preset is kept outside this repository, with the LGU's other
+records. The repository carries only `lgu-presets/sample`: a made-up setup of
+the Municipality of San Jose, Batangas (PSGC 041022000), settings only, which
+the dev servers, `npm run emit:samples` and the tests load.
 
 A preset is a folder holding `preset.json` and the files it names:
 

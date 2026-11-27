@@ -1,0 +1,80 @@
+{
+  "settings": {
+    "psgcCode": "041022000",
+    "systemName": "eBPCO",
+    "tagline": "Electronic Building Permit and Certificate of Occupancy",
+    "shortCode": "SJB",
+    "colours": { "primary": "#1d5fb8", "deep": "#0b2552", "accent": "#ffd166" },
+    "contact": {
+      "address": "",
+      "phone": "",
+      "email": "",
+      "website": "",
+      "zipCode": "4227",
+      "landlineExample": "(043) 123 4567"
+    },
+    "offices": {
+      "obo": {
+        "name": "Office of the Building Official",
+        "shortName": "OBO",
+        "email": "",
+        "phone": "",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      },
+      "zoning": {
+        "name": "Zoning Office",
+        "shortName": "Zoning",
+        "email": "",
+        "phone": "",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      },
+      "fire": {
+        "name": "Bureau of Fire Protection – San Jose Fire Station",
+        "shortName": "BFP",
+        "email": "",
+        "phone": "",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM (inspections by schedule)",
+        "address": ""
+      },
+      "health": {
+        "name": "Municipal Health Office",
+        "shortName": "MHO",
+        "email": "",
+        "phone": "",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      },
+      "treasury": {
+        "name": "Municipal Treasurer's Office",
+        "shortName": "MTO",
+        "email": "",
+        "phone": "",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      },
+      "mayor": {
+        "name": "Office of the Municipal Mayor",
+        "shortName": "Mayor’s Office",
+        "email": "",
+        "phone": "",
+        "hours": "Monday–Friday, 8:00 AM–5:00 PM",
+        "address": ""
+      }
+    },
+    "signatories": {
+      "obo": { "name": "", "title": "Building Official" },
+      "zoning": { "name": "", "title": "Zoning Administrator" },
+      "fire": { "name": "", "title": "Fire Marshal" },
+      "health": { "name": "", "title": "Municipal Health Officer" },
+      "treasury": { "name": "", "title": "Municipal Treasurer" },
+      "mayor": { "name": "", "title": "Municipal Mayor" }
+    },
+    "numberFormats": {
+      "permit": "{PREFIX}-{YYYY}-{SEQ:6}",
+      "application": "E-BPCO-{YYYY}-{SEQ:6}",
+      "orderOfPayment": "OP-{YYYY}-{SEQ:6}"
+    }
+  }
+}

@@ -562,7 +562,7 @@ describe('opening one application', () => {
     await db.query(
       `update applicants set street = $1, barangay = $2, city = $3, province = $4, postal_code = $5
         where id = $6`,
-      ['123 Rizal Street', 'Poblacion', 'Castilla', 'Sorsogon', '4713', applicantId],
+      ['123 Rizal Street', 'Poblacion Barangay I', 'San Jose', 'Batangas', '4227', applicantId],
     );
     const id = await file('BP-1', 'Under Evaluation');
 
@@ -570,8 +570,8 @@ describe('opening one application', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json().applicantAddress).toEqual({
-      street: '123 Rizal Street', barangay: 'Poblacion', city: 'Castilla',
-      province: 'Sorsogon', postalCode: '4713',
+      street: '123 Rizal Street', barangay: 'Poblacion Barangay I', city: 'San Jose',
+      province: 'Batangas', postalCode: '4227',
     });
   });
 
@@ -1018,18 +1018,18 @@ describe('the address the office writes to (both citizen lanes)', () => {
     const token = await citizen();
 
     const response = await patch(token, {
-      middleName: 'Reyes', street: '12 Rizal Street', barangay: 'Poblacion',
-      city: 'Castilla', province: 'Sorsogon', postalCode: '4718',
+      middleName: 'Reyes', street: '12 Rizal Street', barangay: 'Poblacion Barangay I',
+      city: 'San Jose', province: 'Batangas', postalCode: '4227',
     });
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
-      middleName: 'Reyes', street: '12 Rizal Street', barangay: 'Poblacion',
-      city: 'Castilla', province: 'Sorsogon', postalCode: '4718',
+      middleName: 'Reyes', street: '12 Rizal Street', barangay: 'Poblacion Barangay I',
+      city: 'San Jose', province: 'Batangas', postalCode: '4227',
     });
     // And it is what /me answers afterwards, not just what PATCH echoed back.
     expect((await get('/me', token)).json()).toMatchObject({
-      street: '12 Rizal Street', postalCode: '4718',
+      street: '12 Rizal Street', postalCode: '4227',
     });
   });
 
@@ -1037,12 +1037,12 @@ describe('the address the office writes to (both citizen lanes)', () => {
     // A citizen fixing a barangay must not lose the street they entered last
     // month.
     const token = await citizen();
-    await patch(token, { street: '12 Rizal Street', barangay: 'Poblacion' });
+    await patch(token, { street: '12 Rizal Street', barangay: 'Poblacion Barangay I' });
 
-    await patch(token, { barangay: 'Bagalayag' });
+    await patch(token, { barangay: 'Balagtasin' });
 
     expect((await get('/me', token)).json()).toMatchObject({
-      street: '12 Rizal Street', barangay: 'Bagalayag',
+      street: '12 Rizal Street', barangay: 'Balagtasin',
     });
   });
 

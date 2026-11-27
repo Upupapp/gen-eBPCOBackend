@@ -343,7 +343,7 @@ describe('a refusal met after the application row is written', () => {
   });
 });
 
-describe('the year in the reference number is the year in Castilla', () => {
+describe('the year in the reference number is the year in San Jose', () => {
   it('numbers a filing at 07:30 on 1 January (Manila) in the new year', async () => {
     // 2026-12-31T23:30Z is 2027-01-01 07:30 in Manila. Migration 064 reads the
     // year in UTC, which numbered it E-BPCO-2026 and continued last year's series.
@@ -696,8 +696,8 @@ describe('filing for a walk-in, as a draft', () => {
       caller,
       applicant: { firstName: 'Pedro', lastName: 'Reyes', email: 'pedro@example.ph', mobileNumber: null },
       business: {
-        name: 'Reyes Sari-Sari', category: 'Retail', street: '1 Main', barangay: 'Poblacion',
-        city: 'Castilla', province: 'Sorsogon', registrationNumber: 'DTI-9', dateRegistered: '2024-01-01',
+        name: 'Reyes Sari-Sari', category: 'Retail', street: '1 Main', barangay: 'Poblacion Barangay I',
+        city: 'San Jose', province: 'Batangas', registrationNumber: 'DTI-9', dateRegistered: '2024-01-01',
       },
       businessId: null,
       submission: { permitType: 'Fencing Permit', applicationAction: 'New', location: null, form: {} },
@@ -722,8 +722,8 @@ describe('filing for a walk-in, as a draft', () => {
       caller,
       applicant: { firstName: 'Lito', lastName: 'Bautista', email: 'lito@example.ph', mobileNumber: null },
       business: {
-        name: 'Bautista Bakery', category: 'Retail', street: '3 Main', barangay: 'Poblacion',
-        city: 'Castilla', province: 'Sorsogon', registrationNumber: 'DTI-11', dateRegistered: '2024-01-01',
+        name: 'Bautista Bakery', category: 'Retail', street: '3 Main', barangay: 'Poblacion Barangay I',
+        city: 'San Jose', province: 'Batangas', registrationNumber: 'DTI-11', dateRegistered: '2024-01-01',
       },
       businessId: null,
       submission: {
@@ -751,8 +751,8 @@ describe('filing for a walk-in, as a draft', () => {
       caller,
       applicant: { firstName: 'Ana', lastName: 'Cruz', email: 'ana@example.ph', mobileNumber: null },
       business: {
-        name: 'Cruz Hardware', category: 'Retail', street: '2 Main', barangay: 'Poblacion',
-        city: 'Castilla', province: 'Sorsogon', registrationNumber: 'DTI-10', dateRegistered: '2024-01-01',
+        name: 'Cruz Hardware', category: 'Retail', street: '2 Main', barangay: 'Poblacion Barangay I',
+        city: 'San Jose', province: 'Batangas', registrationNumber: 'DTI-10', dateRegistered: '2024-01-01',
       },
       businessId: null,
       submission: { permitType: 'Fencing Permit', applicationAction: 'Renewal', location: null, form: {} },

@@ -53,9 +53,11 @@ RUN npm run build
 FROM build AS migrate
 COPY scripts ./scripts
 COPY db/migrations ./db/migrations
-# The LGU presets, for setting up the LGU this deployment serves from the same
-# one-off image (docs/LGU-SETTINGS.md):
-#   docker compose run --rm migrate npm run seed:lgu -- lgu-presets/castilla
+# The sample preset (lgu-presets/sample, a made-up San Jose, Batangas setup).
+# A real LGU's preset is kept outside this repository and mounted in when it is
+# seeded from this same one-off image (deploy/README.md, docs/LGU-SETTINGS.md):
+#   docker compose run --rm -v /opt/gen-ebpco/presets:/presets:ro \
+#     migrate npm run seed:lgu -- /presets/<lgu>
 # The national list it checks against is under src/, already in this stage.
 COPY lgu-presets ./lgu-presets
 CMD ["npm", "run", "migrate"]

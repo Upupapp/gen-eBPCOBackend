@@ -58,8 +58,18 @@ docker compose up -d --remove-orphans
 if ! cmp -s "$SITE" "$EBPCO_DIR/$SITE"; then
   echo "==> installing $SITE into eBPCO's Caddy"
   mkdir -p "$EBPCO_DIR/sites"
+  # Keep what was there, so a site Caddy refuses never stays behind in
+  # eBPCO's folder to break eBPCO's own next reload. (A refused reload leaves
+  # Caddy serving its previous config, so eBPCO stays up either way.)
+  PREV=""
+  if [ -f "$EBPCO_DIR/$SITE" ]; then PREV="$(mktemp)"; cp "$EBPCO_DIR/$SITE" "$PREV"; fi
   cp "$SITE" "$EBPCO_DIR/$SITE"
-  (cd "$EBPCO_DIR" && ./caddy-assemble.sh && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile)
+  if ! (cd "$EBPCO_DIR" && ./caddy-assemble.sh && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile); then
+    echo "!! eBPCO's Caddy refused $SITE; putting back what was there before" >&2
+    if [ -n "$PREV" ]; then cp "$PREV" "$EBPCO_DIR/$SITE"; else rm -f "$EBPCO_DIR/$SITE"; fi
+    (cd "$EBPCO_DIR" && ./caddy-assemble.sh) || true
+    exit 1
+  fi
 fi
 
 echo "==> waiting for https://${API_HOST}/ready"

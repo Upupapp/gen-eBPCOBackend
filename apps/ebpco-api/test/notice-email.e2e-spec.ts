@@ -23,7 +23,7 @@ import { seedLguSettings } from './support/lgu-settings';
  */
 
 const MIGRATIONS_DIR = join(__dirname, '../db/migrations');
-const PORTAL = 'https://citizen.castilla-ebpco.online';
+const PORTAL = 'https://citizen.ebpco.example';
 const TEST_INBOX = 'qa-inbox@example.org';
 
 let db: SqlClient;
@@ -89,7 +89,7 @@ afterEach(async () => {
 describe('notice emails through the dispatch job', () => {
   it('plans and emails on one tick, only must-act notices, a test citizen\'s to the test inbox, and says so', async () => {
     const real = await citizenWithApplication('juan@example.ph', 'BP-2026-000101');
-    const tester = await citizenWithApplication('res-911@castilla.test', 'BP-2026-000102');
+    const tester = await citizenWithApplication('res-911@sanjose.test', 'BP-2026-000102');
     await notice(real.account, real.application, 'ready-for-release', 'Permit ready to claim',
       'Open the application to see where to claim it, when, and what to bring.');
     await notice(tester.account, tester.application, 'order-of-payment-issued', 'Order of Payment ready',
@@ -123,7 +123,7 @@ describe('notice emails through the dispatch job', () => {
 
     // The test citizen's goes to the test inbox, saying who it was for.
     const toInbox = smtp.sent.find((message) => message.to === TEST_INBOX)!;
-    expect(toInbox.subject).toBe('[for res-911@castilla.test] Order of Payment ready');
+    expect(toInbox.subject).toBe('[for res-911@sanjose.test] Order of Payment ready');
     expect(toInbox.text).toContain(`${PORTAL}/payments/${tester.application}`);
     expect(smtp.sent).toHaveLength(2);
 
@@ -138,7 +138,7 @@ describe('notice emails through the dispatch job', () => {
       ['ready-for-release', 'sent', null],
     ]);
     // Nothing about either citizen reached a log line.
-    expect(lines.join('\n')).not.toMatch(/juan|castilla\.test|example\.ph/i);
+    expect(lines.join('\n')).not.toMatch(/juan|sanjose.test|example\.ph/i);
 
     // The next tick sends nothing again.
     now = new Date(now.getTime() + 120_000);

@@ -25,7 +25,7 @@ import { PaymentProof, SubmitResult } from './payment.service';
  * kept, so the table cannot be read back into working links.
  */
 
-/** The payee the checkout page shows: "Municipality of Castilla — eBPCO", from the LGU's settings. */
+/** The payee the checkout page shows: "Municipality of San Jose — eBPCO", from the LGU's settings. */
 function merchantOf(settings: LguSettings): string {
   return `${wordingOf(settings).officialName} — ${settings.systemName}`;
 }

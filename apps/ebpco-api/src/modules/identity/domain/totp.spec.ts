@@ -82,12 +82,12 @@ describe('verifying a code', () => {
 describe('the provisioning URI', () => {
   it('names the issuer twice, because apps differ on which one they read', () => {
     const uri = provisioningUri({
-      secret: RFC_SECRET, account: 'officer@lgu.gov.ph', issuer: 'eBPCO Castilla',
+      secret: RFC_SECRET, account: 'officer@lgu.gov.ph', issuer: 'eBPCO San Jose',
     });
 
     expect(uri).toMatch(/^otpauth:\/\/totp\//);
-    expect(uri).toContain(encodeURIComponent('eBPCO Castilla:officer@lgu.gov.ph'));
-    expect(uri).toContain('issuer=eBPCO+Castilla');
+    expect(uri).toContain(encodeURIComponent('eBPCO San Jose:officer@lgu.gov.ph'));
+    expect(uri).toContain('issuer=eBPCO+San+Jose');
     expect(uri).toContain('period=30');
     expect(uri).toContain('digits=6');
   });

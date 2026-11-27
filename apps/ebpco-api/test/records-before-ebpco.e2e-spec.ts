@@ -69,16 +69,16 @@ async function staff(role: StaffRole): Promise<string> {
 /** The register, as the officer's browser reads it from the file. */
 const PERMITS = [
   { rowNumber: 2, permitType: 'Building Permit', permitNumber: 'BP-2019-0412', dateIssued: '2019-03-14',
-    surname: 'Dela Cruz', givenName: 'Ma. Elena', middleName: 'Santos', barangay: 'poblacion',
+    surname: 'Dela Cruz', givenName: 'Ma. Elena', middleName: 'Santos', barangay: 'poblacion barangay i',
     birthDate: '1980-05-02', location: 'Rizal St., Poblacion', scopeOfWork: 'Two-storey residence',
     validUntil: null, orNumber: '7712345', registerRef: 'Logbook 3, p. 41' },
   { rowNumber: 3, permitType: 'Certificate of Occupancy', permitNumber: 'CO 2020/0033', dateIssued: '2020-07-01',
-    surname: 'DELA CRUZ', givenName: 'Maria Elena', middleName: 'S.', barangay: 'Poblacion',
+    surname: 'DELA CRUZ', givenName: 'Maria Elena', middleName: 'S.', barangay: 'Poblacion Barangay I',
     birthDate: '1980-05-02', registerRef: 'Logbook 4, p. 2' },
   { rowNumber: 4, permitType: 'Fencing Permit', permitNumber: 'FP-2026-000500', dateIssued: '2026-01-20',
-    surname: 'Bautista', givenName: 'Jose', barangay: 'Cogon' },
+    surname: 'Bautista', givenName: 'Jose', barangay: 'Lumil' },
   { rowNumber: 5, permitType: 'FSEC', permitNumber: 'X-1', dateIssued: '2020-01-01',
-    surname: 'Reyes', givenName: 'Ana', barangay: 'Cogon' },
+    surname: 'Reyes', givenName: 'Ana', barangay: 'Lumil' },
   { rowNumber: 6, permitType: 'Sign Permit', permitNumber: 'SGP-77', dateIssued: '03/04/2021',
     surname: 'Reyes', givenName: 'Ana', barangay: 'Manila' },
 ];
@@ -86,7 +86,7 @@ const PERMITS = [
 const BUSINESSES = [
   { rowNumber: 2, businessName: 'Dela Cruz Sari-Sari Store', registrationNumber: 'DTI-1234567',
     dateRegistered: '2015-06-01', ownerSurname: 'Dela Cruz', ownerGivenName: 'Maria Elena', ownerMiddleName: 'Santos',
-    barangay: 'Poblacion', birthDate: '1980-05-02', category: 'sari-sari', registerRef: 'BPLO register 2015' },
+    barangay: 'Poblacion Barangay I', birthDate: '1980-05-02', category: 'sari-sari', registerRef: 'BPLO register 2015' },
 ];
 
 async function importAll(kind: 'permits' | 'businesses', rows: readonly Record<string, unknown>[]): Promise<{
@@ -120,7 +120,7 @@ beforeEach(async () => {
     [citizenAccount]);
   await db.query(
     `insert into applicants (id, account_id, first_name, middle_name, last_name, barangay, date_of_birth)
-     values ($1,$2,'Maria Elena','Santos','dela Cruz','Poblacion','1980-05-02')`,
+     values ($1,$2,'Maria Elena','Santos','dela Cruz','Poblacion Barangay I','1980-05-02')`,
     [citizenApplicant, citizenAccount]);
   citizen = (await app.get(TokenService).issueAccessToken({
     sub: citizenAccount, sid: randomUUID(), kind: 'applicant', scopes: [...APPLICANT_SCOPES],
@@ -140,7 +140,7 @@ describe('importing a register', () => {
     const rows = checked.json<{ rows: { rowNumber: number; outcome: string; message: string | null; holder?: { kind: string } }[] }>().rows;
     expect(rows.map((r) => r.outcome)).toEqual(['ready', 'ready', 'ready', 'error', 'error']);
     expect(rows[3]!.message).toContain('eBPCO does not issue a "FSEC"');
-    expect(rows[4]!.message).toContain('"Manila" is not a barangay of Castilla');
+    expect(rows[4]!.message).toContain('"Manila" is not a barangay of San Jose');
     expect(rows[4]!.message).toContain('YYYY-MM-DD');
     expect(rows[0]!.holder?.kind).toBe('new');
     expect((await db.query('select 1 from applications')).rows).toHaveLength(0);
@@ -179,7 +179,7 @@ describe('importing a register', () => {
     const owner = await db.query(
       "select owner_name, owner_address, owner_contact from generated_permits where permit_number = 'BP-2019-0412'");
     expect(owner.rows[0]).toEqual({
-      owner_name: 'Ma. Elena Santos Dela Cruz', owner_address: 'Poblacion, Castilla, Sorsogon', owner_contact: null,
+      owner_name: 'Ma. Elena Santos Dela Cruz', owner_address: 'Poblacion Barangay I, San Jose, Batangas', owner_contact: null,
     });
 
     // A number in eBPCO's own pattern moves that series past it.

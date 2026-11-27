@@ -4,8 +4,10 @@ One backend estate for an LGU's electronic Building Permit and Certificate of
 Occupancy systems, and for its public information portal. It is not written
 for one LGU: the city or municipality it serves, with its name, seal, colours,
 offices, barangays, forms and number formats, is a setting an administrator
-makes (see `apps/ebpco-api/docs/LGU-SETTINGS.md`). Castilla, Sorsogon is the
-first deployment, and ships as a ready preset (`apps/ebpco-api/lgu-presets/castilla`).
+makes (see `apps/ebpco-api/docs/LGU-SETTINGS.md`). A real LGU's preset is kept
+outside this repository and seeded from its path (`npm run seed:lgu -- <path>`);
+the repository carries only a made-up sample, San Jose, Batangas
+(`apps/ebpco-api/lgu-presets/sample`), for development and tests.
 
 ## What this backend serves
 

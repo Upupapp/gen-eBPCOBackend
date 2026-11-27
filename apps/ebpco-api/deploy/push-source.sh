@@ -11,6 +11,8 @@
 # What it sends — what the Dockerfile COPYs, plus this directory:
 #   Dockerfile package.json package-lock.json tsconfig.json tsconfig.build.json
 #   src/ scripts/ db/migrations/ lgu-presets/ deploy/
+# lgu-presets/ holds only the sample, which the migrate image copies; a real
+# LGU's preset is kept outside the repo and seeded on the host (README.md).
 # What it never sends: node_modules, dist, .env*, test/, *.spec.ts.
 # The host's server.env / infra.env are never touched.
 set -eu

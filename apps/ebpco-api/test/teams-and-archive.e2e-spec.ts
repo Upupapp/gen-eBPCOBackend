@@ -270,7 +270,7 @@ describe('archive, never delete', () => {
     await db.query(
       `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city,
                                province, registration_number, date_registered, status)
-       values ($1,$2,'Santos Store','Retail','12 Rizal Street','Poblacion','Castilla','Sorsogon','BN-1','2024-03-01','Active')`,
+       values ($1,$2,'Santos Store','Retail','12 Rizal Street','Poblacion Barangay I','San Jose','Batangas','BN-1','2024-03-01','Active')`,
       [business, applicantId]);
 
     const archived = await send('POST', `/staff/archive/business/${business}`, records, { reason: 'Closed in 2025' });

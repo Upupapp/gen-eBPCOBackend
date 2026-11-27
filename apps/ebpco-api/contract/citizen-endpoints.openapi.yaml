@@ -883,7 +883,7 @@ components:
         amountCentavos: { type: integer }
         status: { type: string, enum: [Pending, Paid, Failed, Cancelled, Expired] }
         mode: { type: string, enum: [test] }
-        merchant: { type: string, description: 'The LGU''s official name and the system name, e.g. Municipality of Castilla — eBPCO' }
+        merchant: { type: string, description: 'The LGU''s official name and the system name, e.g. Municipality of San Jose — eBPCO' }
         applicationId: { type: string, format: uuid, description: For the "Back to my application" link. }
         applicationReference: { type: string }
         permitType: { type: string }
@@ -1324,16 +1324,16 @@ components:
           required: [psgcCode, name, kind, officialName, province, region]
           properties:
             psgcCode: { type: string, pattern: '^\d{9}$' }
-            name: { type: string, examples: [Castilla] }
+            name: { type: string, examples: [San Jose] }
             kind: { type: string, enum: [city, municipality] }
-            officialName: { type: string, examples: [Municipality of Castilla] }
+            officialName: { type: string, examples: [Municipality of San Jose] }
             province:
               type: object
               description: For a Metro Manila LGU, its district.
               properties: { code: { type: string }, name: { type: string } }
             region:
               type: object
-              properties: { code: { type: string }, name: { type: string }, short: { type: string, examples: [Region V] } }
+              properties: { code: { type: string }, name: { type: string }, short: { type: string, examples: [Region IV-A] } }
         colours:
           type: object
           properties:

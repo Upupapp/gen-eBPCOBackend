@@ -212,9 +212,9 @@ describe('the test-account exemption', () => {
 
   it('signs a .test officer in on the password alone when switched on', async () => {
     const { identity, accounts, hasher } = build(exempt);
-    await seedStaff(accounts, hasher, ['cashier'], '123456', 'grace.bautista@castilla.test');
+    await seedStaff(accounts, hasher, ['cashier'], '123456', 'grace.bautista@sanjose.test');
 
-    expect((await identity.authenticate('grace.bautista@castilla.test', GOOD_PASSWORD)).ok).toBe(true);
+    expect((await identity.authenticate('grace.bautista@sanjose.test', GOOD_PASSWORD)).ok).toBe(true);
   });
 
   it('still asks a real address for its code', async () => {
@@ -227,17 +227,17 @@ describe('the test-account exemption', () => {
 
   it('still asks a .test super admin for its code', async () => {
     const { identity, accounts, hasher } = build(exempt);
-    await seedStaff(accounts, hasher, ['super-admin'], '123456', 'boss@castilla.test');
+    await seedStaff(accounts, hasher, ['super-admin'], '123456', 'boss@sanjose.test');
 
-    expect(await identity.authenticate('boss@castilla.test', GOOD_PASSWORD))
+    expect(await identity.authenticate('boss@sanjose.test', GOOD_PASSWORD))
       .toEqual({ ok: false, reason: 'mfa-required' });
   });
 
   it('exempts nobody when switched off, which is the default', async () => {
     const { identity, accounts, hasher } = build();
-    await seedStaff(accounts, hasher, ['cashier'], '123456', 'grace.bautista@castilla.test');
+    await seedStaff(accounts, hasher, ['cashier'], '123456', 'grace.bautista@sanjose.test');
 
-    expect(await identity.authenticate('grace.bautista@castilla.test', GOOD_PASSWORD))
+    expect(await identity.authenticate('grace.bautista@sanjose.test', GOOD_PASSWORD))
       .toEqual({ ok: false, reason: 'mfa-required' });
   });
 });

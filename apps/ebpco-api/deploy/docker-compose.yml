@@ -1,7 +1,7 @@
 # The generic eBPCO API on LGUIDS-SHARED-LINODE (139.162.51.165), in its own
 # folder, /opt/gen-ebpco. This file IS that file; push-source.sh copies it over.
 #
-# It shares the machine with eBPCO (Castilla, /opt/ebpco), Esperanza and
+# It shares the machine with the original eBPCO (/opt/ebpco), Esperanza and
 # Milagros, and shares NOTHING of eBPCO's stack except the one thing only one
 # program on the machine can hold: ports 80/443, which eBPCO's Caddy answers.
 # This stack reaches the internet by dropping one site file into that Caddy
@@ -80,7 +80,10 @@ services:
     restart: "no"
 
   # One-off: `docker compose run --rm migrate`, and the image for
-  # `run --rm migrate npm run seed:super-admin` / `npm run seed:lgu`.
+  # `run --rm migrate npm run seed:super-admin` / `npm run seed:lgu`. A real
+  # LGU's preset is not in the image; mount it from the host (deploy/README.md):
+  #   docker compose run --rm -v /opt/gen-ebpco/presets:/presets:ro \
+  #     migrate npm run seed:lgu -- /presets/<lgu>
   migrate:
     build:
       context: ./backend/apps/ebpco-api

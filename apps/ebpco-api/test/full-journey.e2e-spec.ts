@@ -216,7 +216,7 @@ describe('a citizen files a permit, and it really reflects in the admin queue an
     const filed = await post('/applications', citizen, {
       permitType: 'Fencing Permit',
       applicationAction: 'New',
-      location: '12 Rizal Street, Poblacion Uno, Castilla, Sorsogon',
+      location: '12 Rizal Street, Poblacion Barangay I, San Jose, Batangas',
       documentIds,
     });
     expect(filed.statusCode).toBe(201);
@@ -363,7 +363,7 @@ describe('a citizen files a permit, and it really reflects in the admin queue an
     expect(permit.json<{ lifecycleStatus: string }>().lifecycleStatus).toBe('Permit Generated');
 
     const prepared = await post(`/staff/applications/${applicationId}/release-preparation`, releasing, {
-      claimLocation: 'OBO, 2/F Castilla Municipal Hall', officeHours: 'Mon-Fri 8:00-17:00',
+      claimLocation: 'OBO, 2/F San Jose Municipal Hall', officeHours: 'Mon-Fri 8:00-17:00',
       bringWithYou: ['One valid government ID'],
     });
     expect(prepared.statusCode).toBe(200);

@@ -46,8 +46,8 @@ let releaser: { id: string; token: string };
 
 const ADDRESS = {
   recipientName: 'Maria Elena Dela Cruz', recipientMobile: '0917 123 4567',
-  addressLine: '12 Rizal Street, Purok 3', barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
-  postalCode: '4713', landmark: 'Beside the chapel',
+  addressLine: '12 Rizal Street, Purok 3', barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
+  postalCode: '4227', landmark: 'Beside the chapel',
 };
 
 const send = (method: 'GET' | 'POST' | 'PUT', url: string, token: string, payload?: unknown) =>
@@ -138,7 +138,7 @@ describe('choosing how to receive the permit', () => {
     const chosen = await send('PUT', `/applications/${id}/delivery`, citizen, { receiveBy: 'delivery', address: ADDRESS });
     expect(chosen.statusCode).toBe(200);
     expect(chosen.json()).toMatchObject({
-      receiveBy: 'delivery', delivery: { status: 'requested', recipientMobile: '09171234567', city: 'Castilla' },
+      receiveBy: 'delivery', delivery: { status: 'requested', recipientMobile: '09171234567', city: 'San Jose' },
     });
 
     // Someone else's application is not theirs to change.
@@ -223,7 +223,7 @@ describe('the delivery cycle', () => {
     await send('POST', `/staff/applications/${id}/delivery/dispatch`, releaser.token, { courier: 'PHLPost', trackingNumber: 'RR123PH' });
 
     const back = await send('POST', `/staff/applications/${id}/delivery/returned`, releaser.token, {
-      reason: 'No one at the address after three attempts', claimLocation: 'OBO, Municipal Hall, Castilla',
+      reason: 'No one at the address after three attempts', claimLocation: 'OBO, Municipal Hall, San Jose',
       officeHours: 'Mon-Fri 8:00-17:00', bringWithYou: ['A valid ID'],
     });
     expect(back.json()).toMatchObject({ lifecycleStatus: 'Ready for Release', delivery: { status: 'returned' } });
@@ -297,7 +297,7 @@ describe('the next step of a permit the applicant asked to have delivered (findi
     expect((await nextStep(id)).step).toBe('Follow the delivery until the applicant confirms receipt');
 
     await send('POST', `/staff/applications/${id}/delivery/returned`, releaser.token, {
-      reason: 'No one at the address', claimLocation: 'OBO, Municipal Hall, Castilla', officeHours: 'Mon-Fri 8:00-17:00',
+      reason: 'No one at the address', claimLocation: 'OBO, Municipal Hall, San Jose', officeHours: 'Mon-Fri 8:00-17:00',
     });
     expect((await nextStep(id)).step).toBe('Release the permit to the applicant');
 

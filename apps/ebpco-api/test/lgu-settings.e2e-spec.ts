@@ -71,8 +71,8 @@ const register = (email: string, address: Record<string, string>) => app.inject(
   payload: { firstName: 'Maria', lastName: 'Santos', email, mobileNumber: '09171234567', password: PASSWORD, ...address },
 });
 
-/** The preset with one group changed. */
-const castilla = (changes: Record<string, unknown> = {}): Record<string, unknown> => ({ ...presetSettings(), ...changes });
+/** The sample preset (San Jose, Batangas) with one group changed. */
+const sample = (changes: Record<string, unknown> = {}): Record<string, unknown> => ({ ...presetSettings(), ...changes });
 
 const pointers = (response: { json: () => unknown }): string[] =>
   ((response.json() as { errors?: { pointer: string }[] }).errors ?? []).map((error) => error.pointer);
@@ -112,7 +112,7 @@ describe('before an LGU is set up', () => {
   });
 
   it('refuses an address with 409 lgu-not-configured, and still registers someone who gives none', async () => {
-    const refused = await register('early@example.ph', { barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon' });
+    const refused = await register('early@example.ph', { barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas' });
     expect(refused.statusCode).toBe(409);
     expect(refused.json()).toMatchObject({ type: '/problems/lgu-not-configured' });
 
@@ -126,7 +126,7 @@ describe('before an LGU is set up', () => {
       payload: {
         kind: 'permits',
         rows: [{ rowNumber: 2, permitType: 'Building Permit', permitNumber: 'BP-2019-0001', dateIssued: '2019-01-02',
-          surname: 'Cruz', givenName: 'Ana', barangay: 'Poblacion' }],
+          surname: 'Cruz', givenName: 'Ana', barangay: 'Poblacion Barangay I' }],
       },
     });
     expect(response.statusCode).toBe(409);
@@ -136,34 +136,34 @@ describe('before an LGU is set up', () => {
 
 describe('PUT /staff/settings/lgu refuses what it cannot use, pointing at the field', () => {
   it('is an administrator\'s, not every officer\'s', async () => {
-    expect((await putSettings(castilla(), officer)).statusCode).toBe(403);
+    expect((await putSettings(sample(), officer)).statusCode).toBe(403);
     expect((await app.inject({ method: 'GET', url: '/staff/settings/lgu', headers: as(officer) })).statusCode).toBe(403);
   });
 
   it('refuses a code that is not a city or municipality', async () => {
-    const malformed = await putSettings(castilla({ psgcCode: '56206' }));
+    const malformed = await putSettings(sample({ psgcCode: '41022' }));
     expect(malformed.statusCode).toBe(422);
     expect(pointers(malformed)).toEqual(['/psgcCode']);
 
     // A province's code is nine digits too, and is not an LGU.
-    const province = await putSettings(castilla({ psgcCode: '056200000' }));
+    const province = await putSettings(sample({ psgcCode: '041000000' }));
     expect(province.statusCode).toBe(422);
     expect(province.json()).toMatchObject({ type: '/problems/validation-failed' });
     expect(pointers(province)).toEqual(['/psgcCode']);
   });
 
   it('refuses a primary colour white text cannot be read on, saying why', async () => {
-    const response = await putSettings(castilla({ colours: { primary: '#ff9999', deep: '#5c0b12', accent: '#ffe096' } }));
+    const response = await putSettings(sample({ colours: { primary: '#ff9999', deep: '#0b2552', accent: '#ffd166' } }));
     expect(response.statusCode).toBe(422);
     const body = response.json<{ errors: { pointer: string; message: string }[] }>();
     expect(body.errors).toEqual([{ pointer: '/colours/primary', message: expect.stringContaining('4.5:1') }]);
 
-    const notAColour = await putSettings(castilla({ colours: { primary: 'red', deep: '#5c0b12', accent: '#ffe096' } }));
+    const notAColour = await putSettings(sample({ colours: { primary: 'red', deep: '#0b2552', accent: '#ffd166' } }));
     expect(pointers(notAColour)).toEqual(['/colours/primary']);
   });
 
   it('refuses number formats that break the rules, each at its own pointer', async () => {
-    const response = await putSettings(castilla({
+    const response = await putSettings(sample({
       numberFormats: { permit: 'BP-{YYYY}-{SEQ:6}', application: 'E-BPCO-{SEQ:6}', orderOfPayment: 'op-{YYYY}-{SEQ:6}' },
     }));
     expect(response.statusCode).toBe(422);
@@ -171,22 +171,22 @@ describe('PUT /staff/settings/lgu refuses what it cannot use, pointing at the fi
   });
 
   it('takes exactly the six office keys, each office named', async () => {
-    const offices = castilla().offices as Record<string, unknown>;
-    const extra = await putSettings(castilla({ offices: { ...offices, library: { name: 'Library' } } }));
+    const offices = sample().offices as Record<string, unknown>;
+    const extra = await putSettings(sample({ offices: { ...offices, library: { name: 'Library' } } }));
     expect(extra.statusCode).toBe(422);
     expect(pointers(extra)).toEqual(['/offices']);
 
     const { fire: _fire, ...withoutFire } = offices;
-    const missing = await putSettings(castilla({ offices: withoutFire }));
+    const missing = await putSettings(sample({ offices: withoutFire }));
     expect(pointers(missing)).toEqual(['/offices/fire']);
 
-    const unnamed = await putSettings(castilla({ offices: { ...offices, obo: { name: '' } } }));
+    const unnamed = await putSettings(sample({ offices: { ...offices, obo: { name: '' } } }));
     expect(pointers(unnamed)).toEqual(['/offices/obo/name']);
   });
 
   it('refuses a short code that is not 2 to 6 capitals, and an unknown field', async () => {
-    expect(pointers(await putSettings(castilla({ shortCode: 'cas' })))).toEqual(['/shortCode']);
-    expect((await putSettings(castilla({ mayorName: 'X' }))).statusCode).toBe(422);
+    expect(pointers(await putSettings(sample({ shortCode: 'sjb' })))).toEqual(['/shortCode']);
+    expect((await putSettings(sample({ mayorName: 'X' }))).statusCode).toBe(422);
   });
 
   it('saved nothing while refusing', async () => {
@@ -197,14 +197,14 @@ describe('PUT /staff/settings/lgu refuses what it cannot use, pointing at the fi
 describe('setting the LGU', () => {
   it('saves the settings, answers with them, and audits the change', async () => {
     const before = await app.inject({ method: 'GET', url: '/staff/changes', headers: as(officer) });
-    const saved = await putSettings(castilla());
+    const saved = await putSettings(sample());
     expect(saved.statusCode).toBe(200);
     expect(saved.json()).toMatchObject({
-      configured: true, shortCode: 'CAS', updatedBy: 'Ana Administrator', updatedAt: expect.any(String),
+      configured: true, shortCode: 'SJB', updatedBy: 'Ana Administrator', updatedAt: expect.any(String),
       lgu: {
-        psgcCode: '056206000', name: 'Castilla', kind: 'municipality', officialName: 'Municipality of Castilla',
-        province: { code: '056200000', name: 'Sorsogon' },
-        region: { code: '050000000', name: 'Bicol Region', short: 'Region V' },
+        psgcCode: '041022000', name: 'San Jose', kind: 'municipality', officialName: 'Municipality of San Jose',
+        province: { code: '041000000', name: 'Batangas' },
+        region: { code: '040000000', name: 'CALABARZON', short: 'Region IV-A' },
       },
     });
 
@@ -230,41 +230,41 @@ describe('setting the LGU', () => {
     ]);
     expect(lgu).toMatchObject({
       systemName: 'eBPCO',
-      colours: { primary: '#c81e2c', deep: '#5c0b12', accent: '#ffe096' },
-      contact: { zipCode: '4713', website: 'https://www.castillasorsogon.gov.ph' },
-      offices: { fire: { name: 'Bureau of Fire Protection – Castilla Fire Station', shortName: 'BFP Castilla' } },
+      colours: { primary: '#1d5fb8', deep: '#0b2552', accent: '#ffd166' },
+      contact: { zipCode: '4227', website: '' },
+      offices: { fire: { name: 'Bureau of Fire Protection – San Jose Fire Station', shortName: 'BFP' } },
       signatories: { obo: { name: '', title: 'Building Official' } },
     });
     // Nothing an administrator's screen alone needs.
     expect(lgu).not.toHaveProperty('updatedBy');
 
     const barangays = (await app.inject({ method: 'GET', url: '/lgu/barangays' })).json<{ code: string; name: string }[]>();
-    expect(barangays).toHaveLength(34);
-    expect(barangays[0]).toEqual({ code: '056206001', name: 'Amomonting' });
+    expect(barangays).toHaveLength(33);
+    expect(barangays[0]).toEqual({ code: '041022001', name: 'Aguila' });
     expect(barangays.map((b) => b.name)).toEqual([...barangays.map((b) => b.name)].sort((a, b) => a.localeCompare(b, 'en')));
   });
 
   it('checks an address against it, in any case or spacing, and keeps the PSGC spelling', async () => {
     expect((await register('lower@example.ph', {
-      barangay: '  bagong   sirang ', city: 'castilla', province: 'SORSOGON',
+      barangay: '  bagong   pook ', city: 'san jose', province: 'BATANGAS',
     })).statusCode).toBe(202);
     const row = await db.query<{ barangay: string; city: string; province: string }>(
       `select ap.barangay, ap.city, ap.province from applicants ap join accounts a on a.id = ap.account_id
         where a.email = 'lower@example.ph'`);
-    expect(row.rows[0]).toEqual({ barangay: 'Bagong Sirang', city: 'Castilla', province: 'Sorsogon' });
+    expect(row.rows[0]).toEqual({ barangay: 'Bagong Pook', city: 'San Jose', province: 'Batangas' });
 
-    const wrong = await register('wrong@example.ph', { barangay: 'Makati', city: 'Bulan', province: 'Sorsogon' });
+    const wrong = await register('wrong@example.ph', { barangay: 'Makati', city: 'Taal', province: 'Batangas' });
     expect(wrong.statusCode).toBe(400);
     expect(wrong.json()).toMatchObject({
       errors: [
-        { pointer: '/barangay', message: '"Makati" is not a barangay of Castilla' },
-        { pointer: '/city', message: 'must be Castilla' },
+        { pointer: '/barangay', message: '"Makati" is not a barangay of San Jose' },
+        { pointer: '/city', message: 'must be San Jose' },
       ],
     });
   });
 
   it('records a second save as a change, with what it replaced', async () => {
-    const changed = await putSettings(castilla({ tagline: 'Building permits online' }));
+    const changed = await putSettings(sample({ tagline: 'Building permits online' }));
     expect(changed.statusCode).toBe(200);
     const audit = await db.query<{ before_state: { tagline: string } }>(
       `select before_state from audit_events where action = 'lgu-settings.changed'`);
@@ -360,22 +360,22 @@ describe('the national list, for choosing the LGU', () => {
     const regions = (await app.inject({ method: 'GET', url: '/staff/places/regions', headers: as(admin) }))
       .json<{ code: string; name: string; short: string }[]>();
     expect(regions).toHaveLength(17);
-    expect(regions).toContainEqual({ code: '050000000', name: 'Bicol Region', short: 'Region V' });
+    expect(regions).toContainEqual({ code: '040000000', name: 'CALABARZON', short: 'Region IV-A' });
     expect(regions).toContainEqual({ code: '130000000', name: 'National Capital Region', short: 'NCR' });
 
-    const provinces = (await app.inject({ method: 'GET', url: '/staff/places/provinces?region=050000000', headers: as(admin) }))
+    const provinces = (await app.inject({ method: 'GET', url: '/staff/places/provinces?region=040000000', headers: as(admin) }))
       .json<{ name: string }[]>();
-    expect(provinces.map((p) => p.name)).toEqual(['Albay', 'Camarines Norte', 'Camarines Sur', 'Catanduanes', 'Masbate', 'Sorsogon']);
+    expect(provinces.map((p) => p.name)).toEqual(['Batangas', 'Cavite', 'Laguna', 'Quezon', 'Rizal']);
 
-    const lgus = (await app.inject({ method: 'GET', url: '/staff/places/lgus?province=056200000', headers: as(admin) }))
+    const lgus = (await app.inject({ method: 'GET', url: '/staff/places/lgus?province=041000000', headers: as(admin) }))
       .json<{ code: string; name: string; kind: string; officialName: string }[]>();
-    expect(lgus).toHaveLength(15);
+    expect(lgus).toHaveLength(34);
     expect(lgus).toContainEqual(expect.objectContaining({
-      code: '056216000', name: 'City of Sorsogon', kind: 'city', officialName: 'City of Sorsogon',
+      code: '041005000', name: 'Batangas City', kind: 'city', officialName: 'City of Batangas',
     }));
 
-    const barangays = await app.inject({ method: 'GET', url: '/staff/places/barangays?lgu=056216000', headers: as(admin) });
-    expect(barangays.json<unknown[]>()).toHaveLength(64);
+    const barangays = await app.inject({ method: 'GET', url: '/staff/places/barangays?lgu=041005000', headers: as(admin) });
+    expect(barangays.json<unknown[]>()).toHaveLength(105);
     expect((await app.inject({ method: 'GET', url: '/staff/places/barangays', headers: as(admin) })).statusCode).toBe(400);
     expect((await app.inject({ method: 'GET', url: '/staff/places/barangays?lgu=999999999', headers: as(admin) })).statusCode)
       .toBe(404);
@@ -385,35 +385,35 @@ describe('the national list, for choosing the LGU', () => {
 
 describe('another LGU is a matter of settings', () => {
   it('serves a city, with its own barangays, and checks addresses against them', async () => {
-    const saved = await putSettings(castilla({ psgcCode: '056216000', shortCode: 'SOR' }));
+    const saved = await putSettings(sample({ psgcCode: '051724000', shortCode: 'NAG' }));
     expect(saved.statusCode).toBe(200);
     expect(saved.json()).toMatchObject({
       lgu: {
-        name: 'City of Sorsogon', kind: 'city', officialName: 'City of Sorsogon',
-        province: { name: 'Sorsogon' }, region: { short: 'Region V' },
+        name: 'City of Naga', kind: 'city', officialName: 'City of Naga',
+        province: { name: 'Camarines Sur' }, region: { short: 'Region V' },
       },
     });
     const barangays = (await app.inject({ method: 'GET', url: '/lgu/barangays' })).json<{ name: string }[]>();
-    expect(barangays).toHaveLength(64);
+    expect(barangays).toHaveLength(27);
 
-    // A Castilla barangay is no longer one of this LGU's.
-    const castillan = await register('bonga@example.ph', { barangay: 'Bonga', city: 'City of Sorsogon', province: 'Sorsogon' });
-    expect(castillan.statusCode).toBe(400);
-    expect(castillan.json()).toMatchObject({
-      errors: [{ pointer: '/barangay', message: '"Bonga" is not a barangay of City of Sorsogon' }],
+    // A San Jose barangay is no longer one of this LGU's.
+    const sanJoseBarangay = await register('lumil@example.ph', { barangay: 'Lumil', city: 'City of Naga', province: 'Camarines Sur' });
+    expect(sanJoseBarangay.statusCode).toBe(400);
+    expect(sanJoseBarangay.json()).toMatchObject({
+      errors: [{ pointer: '/barangay', message: '"Lumil" is not a barangay of City of Naga' }],
     });
 
-    // Punctuation is spacing too: "Almendras-Cogon (Pob.)".
+    // Punctuation is spacing too: "San Francisco (Pob.)".
     expect((await register('city@example.ph', {
-      barangay: 'almendras cogon pob', city: 'city of sorsogon', province: 'Sorsogon',
+      barangay: 'san francisco pob', city: 'city of naga', province: 'Camarines Sur',
     })).statusCode).toBe(202);
     const row = await db.query<{ barangay: string; city: string }>(
       `select ap.barangay, ap.city from applicants ap join accounts a on a.id = ap.account_id where a.email = 'city@example.ph'`);
-    expect(row.rows[0]).toEqual({ barangay: 'Almendras-Cogon (Pob.)', city: 'City of Sorsogon' });
+    expect(row.rows[0]).toEqual({ barangay: 'San Francisco (Pob.)', city: 'City of Naga' });
   });
 
   it('names a Metro Manila city\'s district as its province, and its region by both names', async () => {
-    const saved = await putSettings(castilla({ psgcCode: '137605000', shortCode: 'PSY' }));
+    const saved = await putSettings(sample({ psgcCode: '137605000', shortCode: 'PSY' }));
     expect(saved.json()).toMatchObject({
       lgu: {
         name: 'Pasay City', kind: 'city', officialName: 'City of Pasay',

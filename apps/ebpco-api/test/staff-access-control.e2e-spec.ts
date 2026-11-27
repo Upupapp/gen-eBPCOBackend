@@ -52,14 +52,14 @@ describe('the schema exists and fails closed', () => {
 
   it('gives an unassigned staff account no permit types at all', async () => {
     // Fails closed by construction: there is no row, and no row means nothing.
-    const id = await staffAccount('new.officer@castilla.gov.ph', ['evaluator']);
+    const id = await staffAccount('new.officer@lgu.gov.ph', ['evaluator']);
 
     const granted = await query('select 1 from staff_permit_access where account_id = $1', [id]);
     expect(granted).toEqual([]);
   });
 
   it('refuses an access level it does not recognise', async () => {
-    const id = await staffAccount('x@castilla.gov.ph', ['evaluator']);
+    const id = await staffAccount('x@lgu.gov.ph', ['evaluator']);
 
     await expect(query(
       'insert into staff_access (account_id, level, assigned_by) values ($1,$2,$1)',
@@ -76,7 +76,7 @@ describe('the schema exists and fails closed', () => {
     // rename -- a stale client, a cached config or an un-migrated service
     // sending 'Fencing' -- and it must not be storable, because a row here is
     // an authorisation grant.
-    const id = await staffAccount('y@castilla.gov.ph', ['evaluator']);
+    const id = await staffAccount('y@lgu.gov.ph', ['evaluator']);
 
     await expect(query(
       'insert into staff_permit_access (account_id, permit_type, granted_by) values ($1,$2,$1)',
@@ -96,9 +96,9 @@ describe('the backfill assigns every existing officer explicitly', () => {
     const all = loadMigrations(join(__dirname, '../db/migrations'));
     await migrate(db, all.filter((m) => m.version < 32));
 
-    await staffAccount('acting@castilla.gov.ph', ['evaluator']);
-    await staffAccount('reading@castilla.gov.ph', ['auditor']);
-    await staffAccount('boss@castilla.gov.ph', ['super-admin']);
+    await staffAccount('acting@lgu.gov.ph', ['evaluator']);
+    await staffAccount('reading@lgu.gov.ph', ['auditor']);
+    await staffAccount('boss@lgu.gov.ph', ['super-admin']);
 
     await migrate(db, all);
   };
@@ -128,7 +128,7 @@ describe('the backfill assigns every existing officer explicitly', () => {
     const [counts] = await query<{ types: number; granted: number }>(
       `select (select count(*)::int from permit_types) as types,
               (select count(*)::int from staff_permit_access
-                where account_id = (select id from accounts where email = 'acting@castilla.gov.ph'))
+                where account_id = (select id from accounts where email = 'acting@lgu.gov.ph'))
               as granted`);
 
     expect(counts!.granted).toBe(counts!.types);
@@ -146,9 +146,9 @@ describe('the backfill assigns every existing officer explicitly', () => {
          join accounts a on a.id = s.account_id order by a.email`);
     const byEmail = Object.fromEntries(levels.map((row) => [row.email, row.level]));
 
-    expect(byEmail['acting@castilla.gov.ph']).toBe('view-edit');
-    expect(byEmail['reading@castilla.gov.ph']).toBe('view');
-    expect(byEmail['boss@castilla.gov.ph']).toBe('view-edit');
+    expect(byEmail['acting@lgu.gov.ph']).toBe('view-edit');
+    expect(byEmail['reading@lgu.gov.ph']).toBe('view');
+    expect(byEmail['boss@lgu.gov.ph']).toBe('view-edit');
   });
 
   it('leaves applicants alone', async () => {
@@ -171,7 +171,7 @@ describe('access requests', () => {
     const insert = (): Promise<unknown[]> => query(
       `insert into access_requests (full_name, email, email_normalised, mobile,
                                     office_position, requested_level, justification)
-       values ('Ana Cruz','Ana@Castilla.gov.ph','ana@castilla.gov.ph','09171234567',
+       values ('Ana Cruz','Ana@Lgu.gov.ph','ana@lgu.gov.ph','09171234567',
                'Engineering Office','view','I evaluate structural plans for the OBO.')`);
 
     await insert();
@@ -182,7 +182,7 @@ describe('access requests', () => {
     // The partial unique index covers PENDING only, so a refusal is not a
     // permanent ban. Someone told "not with that justification" must be able to
     // come back with a better one.
-    const decider = await staffAccount('boss@castilla.gov.ph', ['super-admin']);
+    const decider = await staffAccount('boss@lgu.gov.ph', ['super-admin']);
     await query(
       `insert into access_requests (full_name, email, email_normalised, mobile,
                                     office_position, requested_level, justification, status,
@@ -213,7 +213,7 @@ describe('access requests', () => {
   });
 
   it('refuses a rejection with no reason', async () => {
-    const decider = await staffAccount('boss@castilla.gov.ph', ['super-admin']);
+    const decider = await staffAccount('boss@lgu.gov.ph', ['super-admin']);
 
     await expect(query(
       `insert into access_requests (full_name, email, email_normalised, mobile,
@@ -255,7 +255,7 @@ describe('retirement is a flag, never a delete', () => {
   it('refuses to delete a permit type an officer is assigned to', async () => {
     // `on delete restrict`. A grant naming a type has to stay explicable, and a
     // cascade would erase the record of why an officer once had access.
-    const id = await staffAccount('officer@castilla.gov.ph', ['evaluator']);
+    const id = await staffAccount('officer@lgu.gov.ph', ['evaluator']);
     await query(
       'insert into staff_permit_access (account_id, permit_type, granted_by) values ($1,$2,$1)',
       [id, 'Building Permit']);

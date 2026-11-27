@@ -11,12 +11,16 @@ import { ZONING_CLEARANCE } from '../../applications/domain/teams';
 import { FALLBACK_PREFIX, PERMIT_NUMBER_PREFIXES, PermitService } from './permit.service';
 import { seedLguSettings } from '../../../../test/support/lgu-settings';
 
+/** The two issuing offices as the sample preset (lgu-presets/sample) names them. */
+const BUILDING_OFFICIAL_OFFICE = 'Office of the Building Official';
+const ZONING_OFFICE = 'Zoning Office';
+
 /**
- * The two issuing offices as the Castilla preset names them, which are also
- * the names migration 072 wrote into permits generated without one.
+ * The names migration 072 wrote into permits generated before an office was
+ * recorded. Fixed in that migration, whatever the LGU's settings say.
  */
-const BUILDING_OFFICIAL_OFFICE = 'Office of the Building Official (Municipal Engineering Office)';
-const ZONING_OFFICE = 'Municipal Planning and Development Office (Zoning Administrator)';
+const MIGRATION_072_BUILDING_OFFICIAL_OFFICE = 'Office of the Building Official (Municipal Engineering Office)';
+const MIGRATION_072_ZONING_OFFICE = 'Municipal Planning and Development Office (Zoning Administrator)';
 
 const MIGRATIONS_DIR = join(__dirname, '../../../../db/migrations');
 const NOW = new Date('2026-08-20T02:00:00Z');
@@ -264,14 +268,14 @@ describe('what a permit generated without its validity or office says (finding o
 
     await permits.generate({
       applicationId: id, officer: official, scope: SCOPE, conditions: [],
-      expiresOn: '2027-12-31', approvingOffice: '  Office of the Building Official  ',
+      expiresOn: '2027-12-31', approvingOffice: '  OBO Satellite Office  ',
     });
     const other = await file('FP-4', 'Approved', 'Fencing Permit');
     await permits.generate({
       applicationId: other, officer: official, scope: SCOPE, conditions: [], expiresOn: ' ', approvingOffice: '',
     });
 
-    expect(await printed(id)).toEqual({ expires_on: '2027-12-31', approving_office: 'Office of the Building Official' });
+    expect(await printed(id)).toEqual({ expires_on: '2027-12-31', approving_office: 'OBO Satellite Office' });
     // Blank is not given: the defaults apply.
     expect(await printed(other)).toEqual({ expires_on: '2027-02-20', approving_office: BUILDING_OFFICIAL_OFFICE });
     const audit = await db.query<{ after_state: { expiresOn: string; approvingOffice: string } }>(
@@ -336,7 +340,7 @@ describe('migration 072: the permits generated without a validity or office', ()
       const lateFence = await issue('Fencing Permit', '2026-08-31T17:00:00Z');
       const zoning = await issue(ZONING_CLEARANCE, '2026-10-01T02:00:00Z');
       const occupancy = await issue('Certificate of Occupancy', '2026-10-01T02:00:00Z');
-      const set = await issue('Fencing Permit', '2026-10-20T03:00:00Z', { expiresOn: '2027-01-31', office: 'OBO Castilla' });
+      const set = await issue('Fencing Permit', '2026-10-20T03:00:00Z', { expiresOn: '2027-01-31', office: 'OBO San Jose' });
       const imported = await issue('Fencing Permit', '2019-03-14T16:00:00Z', { imported: true });
       const auditBefore = await old.query<{ n: number }>('select count(*)::int as n from audit_events');
 
@@ -348,12 +352,12 @@ describe('migration 072: the permits generated without a validity or office', ()
         `select to_char(expires_on, 'YYYY-MM-DD') as expires_on, approving_office, approving_official
            from generated_permits where application_id = $1`, [id])).rows[0];
       expect(await read(fence)).toEqual({
-        expires_on: '2027-04-20', approving_office: BUILDING_OFFICIAL_OFFICE, approving_official: 'Engr. Antonio Salvador',
+        expires_on: '2027-04-20', approving_office: MIGRATION_072_BUILDING_OFFICIAL_OFFICE, approving_official: 'Engr. Antonio Salvador',
       });
       expect((await read(lateFence))?.expires_on).toBe('2027-03-01');
-      expect(await read(zoning)).toMatchObject({ expires_on: '2027-10-01', approving_office: ZONING_OFFICE });
-      expect(await read(occupancy)).toMatchObject({ expires_on: null, approving_office: BUILDING_OFFICIAL_OFFICE });
-      expect(await read(set)).toMatchObject({ expires_on: '2027-01-31', approving_office: 'OBO Castilla' });
+      expect(await read(zoning)).toMatchObject({ expires_on: '2027-10-01', approving_office: MIGRATION_072_ZONING_OFFICE });
+      expect(await read(occupancy)).toMatchObject({ expires_on: null, approving_office: MIGRATION_072_BUILDING_OFFICIAL_OFFICE });
+      expect(await read(set)).toMatchObject({ expires_on: '2027-01-31', approving_office: 'OBO San Jose' });
       expect(await read(imported)).toMatchObject({ expires_on: null, approving_office: null });
       // The audit chain is not touched.
       expect((await old.query<{ n: number }>('select count(*)::int as n from audit_events')).rows[0]?.n)
@@ -371,14 +375,14 @@ const ownerOn = async (on: SqlClient, id: string): Promise<OwnerRow | undefined>
 describe('the owner a permit names, kept as issued (design review, 4 Nov 2026)', () => {
   const ISSUED: OwnerRow = {
     owner_name: 'Maria Reyes Santos',
-    owner_address: '12 Rizal St., Bonga, Castilla, Sorsogon',
+    owner_address: '12 Rizal St., Sabang, San Jose, Batangas',
     owner_contact: '09171234567',
   };
 
   it('keeps the name, address and mobile number of the day it was generated, whatever the profile says later', async () => {
     await db.query(
-      `update applicants set middle_name = 'Reyes', street = ' 12 Rizal St. ', barangay = 'Bonga',
-                             city = 'Castilla', province = 'Sorsogon' where id = $1`, [applicantId]);
+      `update applicants set middle_name = 'Reyes', street = ' 12 Rizal St. ', barangay = 'Sabang',
+                             city = 'San Jose', province = 'Batangas' where id = $1`, [applicantId]);
     await db.query(`update accounts set mobile_number = '09171234567' where id = $1`, [APPLICANT_ACCOUNT]);
     const id = await file('FP-OWNER-1', 'Approved');
 
@@ -390,7 +394,7 @@ describe('the owner a permit names, kept as issued (design review, 4 Nov 2026)',
     expect(await ownerOn(db, id)).toEqual(ISSUED);
 
     // The citizen edits the profile after the permit is issued.
-    await db.query(`update applicants set first_name = 'Ana', street = '3 Mabini St.', barangay = 'Burabod' where id = $1`,
+    await db.query(`update applicants set first_name = 'Ana', street = '3 Mabini St.', barangay = 'Dagatan' where id = $1`,
       [applicantId]);
     await db.query(`update accounts set mobile_number = '09998887777' where id = $1`, [APPLICANT_ACCOUNT]);
     expect(await ownerOn(db, id)).toEqual(ISSUED);
@@ -427,11 +431,11 @@ describe('migration 073: the owner on the permits generated before it, and two r
       const holder = randomUUID();
       await old.query(
         `insert into applicants (id, account_id, first_name, middle_name, last_name, street, barangay, city, province)
-         values ($1,$2,'Maria','Reyes','Santos','12 Rizal St.','Bonga','Castilla','Sorsogon')`, [citizen, citizenAccount]);
+         values ($1,$2,'Maria','Reyes','Santos','12 Rizal St.','Sabang','San Jose','Batangas')`, [citizen, citizenAccount]);
       await old.query(
         `insert into applicants (id, account_id, first_name, middle_name, last_name, barangay, city, province,
                                  record_holder, holder_facts)
-         values ($1,$2,'Jose','P.','Dela Cruz','Bonga','Castilla','Sorsogon',true,'{"suffix":"Jr.","mobile":"09180000001"}')`,
+         values ($1,$2,'Jose','P.','Dela Cruz','Sabang','San Jose','Batangas',true,'{"suffix":"Jr.","mobile":"09180000001"}')`,
         [holder, holderAccount]);
       const importId = randomUUID();
       await old.query(
@@ -459,11 +463,11 @@ describe('migration 073: the owner on the permits generated before it, and two r
       await migrate(old, all);
 
       const issued: OwnerRow = {
-        owner_name: 'Maria Reyes Santos', owner_address: '12 Rizal St., Bonga, Castilla, Sorsogon', owner_contact: '09171234567',
+        owner_name: 'Maria Reyes Santos', owner_address: '12 Rizal St., Sabang, San Jose, Batangas', owner_contact: '09171234567',
       };
       expect(await ownerOn(old, own)).toEqual(issued);
       expect(await ownerOn(old, imported)).toEqual({
-        owner_name: 'Jose P. Dela Cruz Jr.', owner_address: 'Bonga, Castilla, Sorsogon', owner_contact: '09180000001',
+        owner_name: 'Jose P. Dela Cruz Jr.', owner_address: 'Sabang, San Jose, Batangas', owner_contact: '09180000001',
       });
 
       // Run again after the citizen edits the profile: only a missing value is filled, so nothing changes.

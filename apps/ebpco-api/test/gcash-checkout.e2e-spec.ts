@@ -235,7 +235,7 @@ describe('the public checkout page', () => {
       'select reference_number from applications where id = $1', [applicationId])).rows[0]!.reference_number;
     expect(response.json()).toEqual({
       checkoutId: checkout.checkoutId, reference: checkout.reference, amount: 6820, amountCentavos: 682_000,
-      status: 'Pending', mode: 'test', merchant: 'Municipality of Castilla — eBPCO',
+      status: 'Pending', mode: 'test', merchant: 'Municipality of San Jose — eBPCO',
       applicationId, applicationReference: reference, permitType: 'Fencing Permit',
       expiresAt: checkout.expiresAt, completedAt: null,
     });

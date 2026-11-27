@@ -4,7 +4,7 @@ import {
   describeSendFailure, noticeEmail, retryDelayMinutes,
 } from './notice-email';
 
-const PORTAL = 'https://citizen.castilla-ebpco.online';
+const PORTAL = 'https://citizen.ebpco.example';
 const APP = '7d1c2c4e-6f0a-4f43-9d0c-3c1d2f7d9a10';
 
 const citizen = (overrides: Partial<NoticeRecipient> = {}): NoticeRecipient => ({
@@ -36,7 +36,7 @@ describe('who gets a notice email', () => {
   });
 
   it('sends a .test address only when a test inbox will catch it', () => {
-    const tester = citizen({ address: 'live.update.check@castilla.test' });
+    const tester = citizen({ address: 'live.update.check@sanjose.test' });
     expect(decide('ready-for-release', tester, false))
       .toEqual({ send: false, reason: 'test address and no test inbox configured' });
     expect(decide('ready-for-release', tester, true)).toEqual({ send: true });
@@ -45,12 +45,12 @@ describe('who gets a notice email', () => {
   it('never puts the address in a reason', () => {
     const cases: Array<[string, NoticeRecipient]> = [
       ['rejected', citizen({ verified: false })], ['rejected', citizen({ disabled: true })],
-      ['approved', citizen()], ['rejected', citizen({ address: 'x@castilla.test' })],
+      ['approved', citizen()], ['rejected', citizen({ address: 'x@sanjose.test' })],
     ];
     for (const [type, recipient] of cases) {
       const decision = decide(type, recipient);
       expect(decision.send).toBe(false);
-      if (!decision.send) expect(decision.reason).not.toMatch(/@|maria|castilla\.test/);
+      if (!decision.send) expect(decision.reason).not.toMatch(/@|maria|sanjose.test/);
     }
   });
 });

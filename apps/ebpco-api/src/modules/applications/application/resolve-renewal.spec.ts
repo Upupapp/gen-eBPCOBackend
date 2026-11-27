@@ -55,7 +55,7 @@ async function business(owner: string, name: string): Promise<string> {
   await db.query(
     `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city,
                              province, registration_number, date_registered)
-     values ($1,$2,$3,'Retail','1 Main','Poblacion','Castilla','Sorsogon','DTI-1','2024-01-15')`,
+     values ($1,$2,$3,'Retail','1 Main','Poblacion Barangay I','San Jose','Batangas','DTI-1','2024-01-15')`,
     [id, owner, name],
   );
   return id;

@@ -12,7 +12,11 @@ import { applyPreset } from './lgu-preset';
  * Sets up the LGU this deployment serves from a prepared preset
  * (docs/LGU-SETTINGS.md):
  *
- *   npm run seed:lgu -- lgu-presets/castilla [--replace]
+ *   npm run seed:lgu -- <presetDir> [--replace]
+ *
+ * <presetDir> is a real LGU's preset, kept outside this repository (e.g.
+ * /presets/<lgu> mounted into the migrate container), or lgu-presets/sample
+ * for development.
  *
  * Settings, seal, photo and forms in one step, through the same service the
  * Settings page uses, against the database and object store the service's own

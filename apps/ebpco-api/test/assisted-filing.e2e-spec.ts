@@ -168,7 +168,7 @@ describe('filing for someone at the counter', () => {
       applicant: { ...WALK_IN.applicant, email: 'with.business@example.ph' },
       business: {
         name: 'Santos Sari-Sari Store', category: 'Retail', street: '12 Rizal Street',
-        barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
+        barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
         registrationNumber: 'BN-2026-0007', dateRegistered: '2026-01-15',
       },
     });
@@ -254,7 +254,7 @@ describe('a returning walk-in', () => {
       applicant: { ...WALK_IN.applicant, email: 'owner@example.ph' },
       business: {
         name: 'Owner Hardware', category: 'Construction', street: '5 Mabini',
-        barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
+        barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
         registrationNumber: 'BN-2026-0008', dateRegistered: '2026-02-01',
       },
     });
@@ -280,7 +280,7 @@ describe('a returning walk-in', () => {
       applicant: { ...WALK_IN.applicant, email: 'stranger@example.ph' },
       business: {
         name: 'Stranger Foods', category: 'Food Service', street: '9 Burgos',
-        barangay: 'Poblacion', city: 'Castilla', province: 'Sorsogon',
+        barangay: 'Poblacion Barangay I', city: 'San Jose', province: 'Batangas',
         registrationNumber: 'BN-2026-0009', dateRegistered: '2026-02-02',
       },
     });
@@ -306,7 +306,7 @@ describe('the applicant’s own address', () => {
       ...WALK_IN,
       applicant: {
         ...WALK_IN.applicant, middleName: 'Reyes', email: 'with.address@example.ph',
-        street: 'Purok 3', barangay: 'Bagalayag',
+        street: 'Purok 3', barangay: 'Balagtasin',
       },
     });
 
@@ -318,24 +318,24 @@ describe('the applicant’s own address', () => {
       [response.json<{ applicantId: string }>().applicantId],
     );
     expect(stored.rows[0]).toEqual({
-      middle_name: 'Reyes', street: 'Purok 3', barangay: 'Bagalayag', city: 'Castilla', province: 'Sorsogon',
+      middle_name: 'Reyes', street: 'Purok 3', barangay: 'Balagtasin', city: 'San Jose', province: 'Batangas',
     });
   });
 
   it('never overwrites what a returning applicant already has on file', async () => {
     const first = await file({
       ...WALK_IN,
-      applicant: { ...WALK_IN.applicant, email: 'settled@example.ph', street: 'Sitio Uno', barangay: 'Amomonting' },
+      applicant: { ...WALK_IN.applicant, email: 'settled@example.ph', street: 'Sitio Uno', barangay: 'Aguila' },
     });
     await file({
       ...WALK_IN,
-      applicant: { ...WALK_IN.applicant, email: 'settled@example.ph', street: 'Somewhere Else', barangay: 'Bonga' },
+      applicant: { ...WALK_IN.applicant, email: 'settled@example.ph', street: 'Somewhere Else', barangay: 'Sabang' },
     });
 
     const stored = await db.query<{ street: string; barangay: string }>(
       'select street, barangay from applicants where id = $1', [first.json<{ applicantId: string }>().applicantId],
     );
-    expect(stored.rows[0]).toEqual({ street: 'Sitio Uno', barangay: 'Amomonting' });
+    expect(stored.rows[0]).toEqual({ street: 'Sitio Uno', barangay: 'Aguila' });
   });
 });
 
@@ -446,8 +446,8 @@ describe('what it refuses', () => {
       applicant: { ...WALK_IN.applicant, email: 'both@example.ph' },
       businessId: randomUUID(),
       business: {
-        name: 'Ambiguous', category: 'Other', street: '1 Main', barangay: 'Poblacion',
-        city: 'Castilla', province: 'Sorsogon', registrationNumber: 'BN-1', dateRegistered: '2026-01-01',
+        name: 'Ambiguous', category: 'Other', street: '1 Main', barangay: 'Poblacion Barangay I',
+        city: 'San Jose', province: 'Batangas', registrationNumber: 'BN-1', dateRegistered: '2026-01-01',
       },
     });
 
