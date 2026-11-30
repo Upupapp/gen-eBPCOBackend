@@ -17,8 +17,8 @@ data. Nothing in it is eBPCO's.
 | Environment | `staging` (MinIO for documents, local signature scanner) |
 
 ```
-public ── :443 ──► Caddy (eBPCO's) ──► gen-ebpco-api:3000 ──► postgres:5432   (./data/postgres)
-                                               └────────────► minio:9000      (./data/minio)
+public ── :443 ──► Caddy (eBPCO's) ──► gen-ebpco-api:3000 ──► gen-ebpco-postgres:5432 (./data/postgres)
+                                               └────────────► gen-ebpco-minio:9000 (./data/minio)
 ```
 
 ## The one thing it shares

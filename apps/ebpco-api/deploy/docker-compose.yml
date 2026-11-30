@@ -8,8 +8,8 @@
 # (sites/gen-ebpco.caddy, see deploy.sh) and by attaching its API container,
 # and only that container, to eBPCO's network under the name `gen-ebpco-api`.
 #
-#   public ── :443 ──► Caddy (eBPCO's) ──► gen-ebpco-api:3000 ──► postgres:5432
-#                                                  └────────────► minio:9000
+#   public ── :443 ──► Caddy (eBPCO's) ──► gen-ebpco-api:3000 ──► gen-ebpco-postgres:5432
+#                                                  └────────────► gen-ebpco-minio:9000
 #
 # Its own: compose project, containers, database, object store, secrets and
 # data folder. Different host ports from every other stack on the machine.
@@ -38,6 +38,13 @@ services:
       # Loopback only, for psql and pg_dump from the host. 5432/5433/5434 are
       # other stacks' on this machine.
       - "127.0.0.1:5441:5432"
+    # The API reaches this as `gen-ebpco-postgres`, never `postgres`. The API
+    # container is also on eBPCO's network (for Caddy), and there `postgres`
+    # is eBPCO's own database: the first deploy's API resolved `postgres` to
+    # it and was refused with this stack's password.
+    networks:
+      default:
+        aliases: [gen-ebpco-postgres]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U gen_ebpco -d gen_ebpco"]
       interval: 5s
@@ -56,6 +63,11 @@ services:
     ports:
       - "127.0.0.1:9020:9000"
       - "127.0.0.1:9021:9001"
+    # `gen-ebpco-minio`, never `minio`: on eBPCO's network `minio` is eBPCO's
+    # object store (see the note on postgres above).
+    networks:
+      default:
+        aliases: [gen-ebpco-minio]
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s
