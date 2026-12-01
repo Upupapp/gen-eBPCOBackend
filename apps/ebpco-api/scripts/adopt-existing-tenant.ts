@@ -34,7 +34,12 @@ import { SqlClient } from '../src/persistence/sql-client';
 import { schemaFor } from '../src/modules/tenancy/tenant-context';
 
 /** Stays in `public`. Everything else in `public` belongs to the municipality. */
-const PLATFORM_RELATIONS = new Set(['tenants', 'platform_accounts', 'platform_audit_events']);
+const PLATFORM_RELATIONS = new Set([
+  'tenants', 'platform_accounts', 'platform_audit_events',
+  // The platform's own ledger. The TENANT's ledger is `schema_migrations` and
+  // travels with the tables, because that history belongs to the tenant.
+  'platform_migrations',
+]);
 
 /**
  * Double-quoted so a name needing quoting survives, and refused outright if it

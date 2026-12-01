@@ -29,7 +29,8 @@
     "seed:lgu": "ts-node --transpile-only scripts/seed-lgu.ts",
     "sync:psgc": "ts-node --transpile-only scripts/sync-psgc.ts",
     "adopt:tenant": "ts-node --transpile-only scripts/adopt-existing-tenant.ts",
-    "provision:tenant": "ts-node --transpile-only scripts/provision-tenant.ts"
+    "provision:tenant": "ts-node --transpile-only scripts/provision-tenant.ts",
+    "livetest": "sh scripts/live-test.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1121.0",

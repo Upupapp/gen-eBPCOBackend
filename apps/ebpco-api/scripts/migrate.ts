@@ -47,6 +47,7 @@ import { loadMigrations, migrate } from '../src/persistence/migrator';
 
 import { TenantRegistry } from '../src/modules/tenancy/tenant-registry';
 import { pinnedToSchema, platformScoped } from '../src/modules/tenancy/tenant-sql-client';
+import { PLATFORM_LEDGER } from '../src/persistence/persistence.module';
 
 const MIGRATIONS_DIR = join(__dirname, '../db/migrations');
 const PLATFORM_MIGRATIONS_DIR = join(__dirname, '../db/platform');
@@ -82,7 +83,11 @@ async function main(): Promise<number> {
     const platform = platformScoped(client);
     const platformResult = await migrate(platform, platformMigrations, (migration) => {
       process.stdout.write(`  platform  applied ${migration.version} ${migration.name}\n`);
-    });
+    },
+    // Not `schema_migrations`: before adoption, `public` still holds the
+    // TENANT ledger under that name, with its own version 1 and a different
+    // checksum. Sharing the name made this refuse to run at all.
+    PLATFORM_LEDGER);
     process.stdout.write(
       platformResult.applied === 0
         ? `  platform  already current at ${platformMigrations.length}\n`

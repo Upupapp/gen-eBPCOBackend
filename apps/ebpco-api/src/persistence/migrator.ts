@@ -41,8 +41,57 @@ export interface AppliedMigration {
 
 export class MigrationError extends Error {}
 
-const LEDGER = `
-  create table if not exists schema_migrations (
+/**
+ * The default ledger: one per schema, holding that schema's own history.
+ *
+ * The PLATFORM migrations need a different one, and finding that out cost a
+ * live test. Both sets land in `public` during the window between a deployment
+ * being migrated and being adopted as a tenant — at which point `public` still
+ * holds the TENANT ledger, with its own version 1. The platform migrator then
+ * reads version 1, finds a checksum that is not its own, and correctly refuses
+ * to proceed. Two ledgers cannot share a name in one schema.
+ */
+export const DEFAULT_LEDGER = 'schema_migrations';
+
+/**
+ * Where the ledger lives, resolved once and then named explicitly.
+ *
+ * Five of the migrations in this repository carry their OWN `begin;` and
+ * `commit;` (033, 043, 044, 045, 047). Run inside the migrator's transaction
+ * that stray `commit` ends it, which discards the transaction-local search
+ * path set for the tenant — and the ledger write that follows then lands, or
+ * fails to land, wherever the session's default path points.
+ *
+ * Before tenancy that was invisible: the default path was `public` and the
+ * ledger was in `public`, so it worked by coincidence. Pointed at a tenant
+ * schema it became "relation schema_migrations does not exist" halfway through
+ * provisioning a municipality. Those files are already applied and therefore
+ * immutable, so the fix belongs here: the ledger is addressed by schema and
+ * name, and never relies on a search path it does not control.
+ */
+async function ledgerSchema(client: SqlClient): Promise<string> {
+  const result = await client.query<{ schema: string }>('select current_schema() as schema');
+  const schema = result.rows[0]?.schema;
+  if (schema === undefined || schema === null) {
+    throw new MigrationError('no current schema; the search path resolves to nothing');
+  }
+  return schema;
+}
+
+function qualified(schema: string, table: string): string {
+  return `"${ledgerTable(schema)}"."${ledgerTable(table)}"`;
+}
+
+/** Identifiers are concatenated into DDL, so the shape is checked first. */
+function ledgerTable(name: string): string {
+  if (!/^[a-z][a-z0-9_]{0,62}$/.test(name)) {
+    throw new MigrationError(`refusing ${JSON.stringify(name)} as a ledger table name`);
+  }
+  return name;
+}
+
+const LEDGER = (table: string): string => `
+  create table if not exists ${table} (
     version     integer primary key,
     name        text        not null,
     checksum    text        not null,
@@ -85,10 +134,14 @@ export function checksum(sql: string): string {
   return createHash('sha256').update(sql.replace(/\s+/g, ' ').trim(), 'utf8').digest('hex');
 }
 
-export async function applied(client: SqlClient): Promise<AppliedMigration[]> {
-  await client.exec(LEDGER);
+export async function applied(
+  client: SqlClient,
+  ledger: string = DEFAULT_LEDGER,
+): Promise<AppliedMigration[]> {
+  const table = qualified(await ledgerSchema(client), ledger);
+  await client.exec(LEDGER(table));
   const result = await client.query<{ version: number; name: string; checksum: string; applied_at: Date }>(
-    'select version, name, checksum, applied_at from schema_migrations order by version',
+    `select version, name, checksum, applied_at from ${table} order by version`,
   );
   return result.rows.map((row) => ({
     version: Number(row.version),
@@ -102,8 +155,10 @@ export async function migrate(
   client: SqlClient,
   migrations: readonly Migration[],
   onApplied: (migration: Migration) => void = () => undefined,
+  ledger: string = DEFAULT_LEDGER,
 ): Promise<{ applied: number; alreadyCurrent: number }> {
-  const history = await applied(client);
+  const table = qualified(await ledgerSchema(client), ledger);
+  const history = await applied(client, ledger);
   const byVersion = new Map(history.map((entry) => [entry.version, entry]));
 
   // Verify history before applying anything: a tampered migration must stop the
@@ -139,13 +194,23 @@ export async function migrate(
 
     // PostgreSQL has transactional DDL, so a migration that fails halfway
     // leaves nothing behind.
-    await client.transaction(async (tx) => {
-      await tx.exec(migration.sql);
-      await tx.query(
-        'insert into schema_migrations (version, name, checksum) values ($1, $2, $3)',
-        [migration.version, migration.name, checksum(migration.sql)],
+    try {
+      await client.transaction(async (tx) => {
+        await tx.exec(migration.sql);
+        await tx.query(
+          `insert into ${table} (version, name, checksum) values ($1, $2, $3)`,
+          [migration.version, migration.name, checksum(migration.sql)],
+        );
+      });
+    } catch (error) {
+      // Which one. A bare "relation does not exist" from somewhere inside
+      // seventy-odd files sends an operator reading all of them; naming the
+      // migration turns it into one file to open.
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new MigrationError(
+        `migration ${migration.version} (${migration.name}) failed: ${reason}`,
       );
-    });
+    }
     onApplied(migration);
     count += 1;
   }

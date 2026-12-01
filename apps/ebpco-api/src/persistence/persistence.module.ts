@@ -66,6 +66,18 @@ export const MIGRATIONS_DIR = join(__dirname, '../../db/migrations');
 export const PLATFORM_MIGRATIONS_DIR = join(__dirname, '../../db/platform');
 
 /**
+ * The platform's ledger, which is NOT `schema_migrations`.
+ *
+ * Both ledgers live in `public` during the window between a deployment being
+ * migrated and being adopted as a tenant, and at that moment `public` still
+ * holds the tenant's own `schema_migrations` with its own version 1. Sharing
+ * the name made the platform migrator read that row, find a checksum that was
+ * not its own, and refuse — correctly, and fatally for the documented upgrade
+ * order. Found by running it against a real server.
+ */
+export const PLATFORM_LEDGER = 'platform_migrations';
+
+/**
  * The database connection, and the readiness probe that reports on it.
  *
  * The service does NOT migrate on boot. Migrations run in the deployment
@@ -168,7 +180,10 @@ export class PersistenceModule implements OnApplicationShutdown {
    */
   private async schemaState(): Promise<ReturnType<typeof compareSchema> | null> {
     try {
-      return compareSchema(loadMigrations(PLATFORM_MIGRATIONS_DIR), await applied(this.db));
+      return compareSchema(
+        loadMigrations(PLATFORM_MIGRATIONS_DIR),
+        await applied(this.db, PLATFORM_LEDGER),
+      );
     } catch (error) {
       this.logger.warn('could not determine schema version', {
         error: error instanceof Error ? error : { message: String(error) },
