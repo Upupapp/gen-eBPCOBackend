@@ -5,8 +5,9 @@
 # Milagros, and shares NOTHING of eBPCO's stack except the one thing only one
 # program on the machine can hold: ports 80/443, which eBPCO's Caddy answers.
 # This stack reaches the internet by dropping one site file into that Caddy
-# (sites/gen-ebpco.caddy, see deploy.sh) and by attaching its API container,
-# and only that container, to eBPCO's network under the name `gen-ebpco-api`.
+# (sites/gen-ebpco.caddy, see deploy.sh) and through a small edge network,
+# `gen-ebpco-edge`, that only this stack's API container and that Caddy join.
+# It is on no network of eBPCO's.
 #
 #   public ── :443 ──► Caddy (eBPCO's) ──► gen-ebpco-api:3000 ──► gen-ebpco-postgres:5432
 #                                                  └────────────► gen-ebpco-minio:9000
@@ -126,13 +127,18 @@ services:
         condition: service_healthy
     networks:
       default: {}
-      # eBPCO's network, so its Caddy can reach this container by name.
-      # Nothing else of this stack joins it: the database and object store
-      # are reachable only from this stack's own network.
-      caddy:
+      # The edge network: only this container and eBPCO's Caddy are on it, so
+      # Caddy can reach this API by name. Nothing else of this stack joins it,
+      # and it is NOT eBPCO's own network: until 2026-12-01 this container sat
+      # on ebpco_default, next to eBPCO's database and object store, kept out
+      # of them only by their passwords. Now it has no route to them at all.
+      edge:
         aliases: [gen-ebpco-api]
 
 networks:
-  caddy:
-    name: ebpco_default
+  # Created, and eBPCO's Caddy attached to it, by deploy.sh (the same way
+  # Taytay and Milagros reach that Caddy). External so that `docker compose
+  # down` here never removes the network out from under Caddy.
+  edge:
+    name: gen-ebpco-edge
     external: true

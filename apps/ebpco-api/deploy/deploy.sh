@@ -34,9 +34,25 @@ for f in server.env infra.env "$SITE" docker-compose.yml backend/apps/ebpco-api/
   fi
 done
 
-if ! docker network inspect ebpco_default >/dev/null 2>&1; then
-  echo "eBPCO's network ebpco_default does not exist: its Caddy is what serves HTTPS on this machine" >&2
+# eBPCO's Caddy answers HTTPS on this machine. It reaches this stack's API over
+# `gen-ebpco-edge`, a network only the two of them join — never eBPCO's own
+# ebpco_default, where eBPCO's database and object store are. Created and
+# attached here, every deploy, so a Caddy that eBPCO's stack ever recreates
+# (which drops networks attached by hand) is put back on it. Attaching a
+# network to a running container does not restart or reload it.
+CADDY_CONTAINER=ebpco-caddy-1
+EDGE_NET=gen-ebpco-edge
+if ! docker inspect "$CADDY_CONTAINER" >/dev/null 2>&1; then
+  echo "eBPCO's Caddy ($CADDY_CONTAINER) is not running: it is what serves HTTPS on this machine" >&2
   exit 78
+fi
+if ! docker network inspect "$EDGE_NET" >/dev/null 2>&1; then
+  echo "==> creating $EDGE_NET"
+  docker network create "$EDGE_NET" >/dev/null
+fi
+if ! docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$EDGE_NET" | grep -qw "$CADDY_CONTAINER"; then
+  echo "==> attaching $CADDY_CONTAINER to $EDGE_NET"
+  docker network connect "$EDGE_NET" "$CADDY_CONTAINER"
 fi
 
 BUILD_COMMIT="${1:-unknown}"

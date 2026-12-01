@@ -31,9 +31,16 @@ internet the same way, and so does this one:
   `/opt/ebpco/sites/gen-ebpco.caddy`, where eBPCO's `caddy-assemble.sh` adds
   it to the live Caddyfile. `deploy.sh` does this only when the file changed,
   and never edits any other file in `/opt/ebpco`;
-- its API container, and nothing else of this stack, also joins eBPCO's
-  network `ebpco_default` under the name `gen-ebpco-api`, so Caddy can reach it.
-  The database and object store stay on this stack's own network.
+- its API container, and nothing else of this stack, joins a small edge
+  network, `gen-ebpco-edge`, under the name `gen-ebpco-api`. eBPCO's Caddy is
+  attached to that network too (by `deploy.sh`, every deploy, without a
+  restart or reload), so Caddy can reach the API. The database and object
+  store stay on this stack's own network.
+
+It is on **no network of eBPCO's**. Until 2026-12-01 the API container sat on
+eBPCO's `ebpco_default`, next to eBPCO's database and object store, kept out of
+them only by their passwords; now it has no route to them at all. Taytay and
+Milagros reach Caddy the same way, each over its own network.
 
 ## Files
 
@@ -171,6 +178,7 @@ MinIO and the API. Check `free -m` before the first deploy, and again after.
 cd /opt/gen-ebpco && docker compose down
 rm /opt/ebpco/sites/gen-ebpco.caddy
 cd /opt/ebpco && ./caddy-assemble.sh && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+docker network disconnect gen-ebpco-edge ebpco-caddy-1 && docker network rm gen-ebpco-edge
 ```
 
 `data/` holds the database and documents; delete it only on purpose.
