@@ -10,8 +10,24 @@ import { SqlClient } from './sql-client';
 import { applied, loadMigrations } from './migrator';
 import { compareSchema, describe, servesTraffic } from './schema-state';
 import { DrainState } from '../common/lifecycle/shutdown';
+import { tenantScoped } from '../modules/tenancy/tenant-sql-client';
+import { TenantRegistry } from '../modules/tenancy/tenant-registry';
 
 export const SQL_CLIENT = Symbol('EBPCO_SQL_CLIENT');
+
+/**
+ * The pool itself, with no tenant scoping in front of it.
+ *
+ * Almost nothing should inject this. SQL_CLIENT -- the tenant-scoped wrapper --
+ * is what every repository wants, because it is the thing that cannot read the
+ * wrong municipality. This token exists for the three jobs that are genuinely
+ * not about a tenant: the readiness probe, the platform's own tables in
+ * `public`, and the migrator walking every schema in turn.
+ */
+export const BASE_SQL_CLIENT = Symbol('EBPCO_BASE_SQL_CLIENT');
+
+/** Who exists, and may they be served. Read on every request. */
+export const TENANT_REGISTRY = Symbol('EBPCO_TENANT_REGISTRY');
 
 /**
  * Shared between the shutdown sequence, which sets it, and the readiness probe,
@@ -36,6 +52,20 @@ export const SQL_CLIENT_OVERRIDE = Symbol('EBPCO_SQL_CLIENT_OVERRIDE');
 export const MIGRATIONS_DIR = join(__dirname, '../../db/migrations');
 
 /**
+ * The platform's own migrations, which run against `public`.
+ *
+ * Two separate ledgers, and the distinction matters for the readiness probe
+ * below. `db/migrations` builds a TENANT: it runs once per `lgu_<slug>` schema
+ * and its ledger lives inside that schema. `db/platform` builds the registry
+ * those tenants are listed in, and its ledger is the one in `public`.
+ *
+ * Comparing one against the other -- which is what this file did before
+ * tenancy, because there was only one of them -- would have the probe report a
+ * schema 79 versions behind on a perfectly current database.
+ */
+export const PLATFORM_MIGRATIONS_DIR = join(__dirname, '../../db/platform');
+
+/**
  * The database connection, and the readiness probe that reports on it.
  *
  * The service does NOT migrate on boot. Migrations run in the deployment
@@ -55,7 +85,7 @@ export const MIGRATIONS_DIR = join(__dirname, '../../db/migrations');
       useFactory: (): DrainState => new DrainState(),
     },
     {
-      provide: SQL_CLIENT,
+      provide: BASE_SQL_CLIENT,
       inject: [CONFIG, { token: SQL_CLIENT_OVERRIDE, optional: true }],
       useFactory: (config: AppConfig, override?: SqlClient | null): SqlClient =>
         override ?? PostgresClient.fromUrl(config.DATABASE_URL, {
@@ -64,12 +94,30 @@ export const MIGRATIONS_DIR = join(__dirname, '../../db/migrations');
           statementTimeoutMs: config.DB_STATEMENT_TIMEOUT_MS,
         }),
     },
+    {
+      // Every repository injects this one, and none of them changed when it
+      // became tenant-scoped: they all write unqualified SQL, so putting the
+      // tenant's schema on the search path scopes them without a call site
+      // mentioning tenancy at all.
+      provide: SQL_CLIENT,
+      inject: [BASE_SQL_CLIENT],
+      useFactory: (base: SqlClient): SqlClient => tenantScoped(base),
+    },
+    {
+      provide: TENANT_REGISTRY,
+      inject: [BASE_SQL_CLIENT],
+      useFactory: (base: SqlClient): TenantRegistry => new TenantRegistry(base),
+    },
   ],
-  exports: [SQL_CLIENT, DRAIN_STATE],
+  exports: [SQL_CLIENT, BASE_SQL_CLIENT, TENANT_REGISTRY, DRAIN_STATE],
 })
 export class PersistenceModule implements OnApplicationShutdown {
   constructor(
-    @Inject(SQL_CLIENT) private readonly db: SqlClient,
+    // The BASE client, deliberately: the probe asks about this process and this
+    // database, not about any one municipality, and it runs with no tenant
+    // bound. Injecting the scoped client would work by accident today and break
+    // the moment the probe was called from inside a tenant context.
+    @Inject(BASE_SQL_CLIENT) private readonly db: SqlClient,
     @Inject(DRAIN_STATE) private readonly drain: DrainState,
     private readonly readiness: ReadinessService,
     private readonly logger: StructuredLogger,
@@ -120,7 +168,7 @@ export class PersistenceModule implements OnApplicationShutdown {
    */
   private async schemaState(): Promise<ReturnType<typeof compareSchema> | null> {
     try {
-      return compareSchema(loadMigrations(MIGRATIONS_DIR), await applied(this.db));
+      return compareSchema(loadMigrations(PLATFORM_MIGRATIONS_DIR), await applied(this.db));
     } catch (error) {
       this.logger.warn('could not determine schema version', {
         error: error instanceof Error ? error : { message: String(error) },

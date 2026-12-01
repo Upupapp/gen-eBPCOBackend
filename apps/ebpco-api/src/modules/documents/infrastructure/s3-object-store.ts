@@ -4,6 +4,27 @@ import {
 
 import { ObjectStore } from '../domain/object-store';
 import { SignedUrlVerdict, signObjectUrl, verifyObjectUrl } from '../domain/signed-url';
+import { currentTenant } from '../../tenancy/tenant-context';
+
+/**
+ * Keys are NOT prefixed per tenant, and that is a decision rather than an
+ * oversight.
+ *
+ * Prefixing (`t/<slug>/<key>`) would be tidier operationally -- per-tenant
+ * retention, export and "give us our documents back" all get easier. But the
+ * objects already in the bucket were written without one, so turning it on
+ * would make every existing document 404 the moment its deployment was adopted
+ * as a tenant. A bucket migration could fix that, and it is not worth the risk
+ * here because prefixing is not what provides the isolation:
+ *
+ *  - `documents.storage_key` lives inside the tenant's own schema, so one
+ *    tenant can never learn another's keys; and
+ *  - the signed URL's HMAC is bound to the tenant id, so a URL issued for one
+ *    municipality does not verify for another even if a key were guessed.
+ *
+ * `tenantObjectPrefix()` exists in tenant-context.ts for when a bucket
+ * migration makes this worth doing.
+ */
 
 /**
  * Documents in S3-compatible object storage.
@@ -88,13 +109,17 @@ export class S3ObjectStore implements ObjectStore {
   }
 
   signedUrl(key: string, expiresInSeconds: number): Promise<string> {
-    return Promise.resolve(signObjectUrl(this.signingKey, key, expiresInSeconds, this.clock()));
+    return Promise.resolve(
+      signObjectUrl(this.signingKey, key, expiresInSeconds, this.clock(), currentTenant()?.id ?? ''),
+    );
   }
 
   verifySignedUrl(
     key: string, expiresAt: number, nonce: string, signature: string,
   ): SignedUrlVerdict {
-    return verifyObjectUrl(this.signingKey, key, expiresAt, nonce, signature, this.clock());
+    return verifyObjectUrl(
+      this.signingKey, key, expiresAt, nonce, signature, this.clock(), currentTenant()?.id ?? '',
+    );
   }
 
   /**

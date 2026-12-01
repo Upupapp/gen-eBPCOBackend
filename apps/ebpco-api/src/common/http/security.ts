@@ -86,16 +86,54 @@ export async function applySecurity(
   // every save that was not a POST, with a preflight rejection only the
   // browser console reports. Local development never saw it because the dev
   // server proxies same-origin and no preflight is ever sent.
+  // The origins that are allowed whatever happens: the platform's own consoles
+  // and any migration aliases. Exact strings, as before.
+  const fixedOrigins = new Set([
+    config.PORTAL_BASE_URL,
+    config.USER_PORTAL_BASE_URL,
+    // Keep the existing citizen address working while custom-domain DNS
+    // propagates. This alias is validated as one exact HTTPS origin.
+    ...(config.USER_PORTAL_ALIAS_URL ? [config.USER_PORTAL_ALIAS_URL] : []),
+    // The admin portal's second address, validated the same way.
+    ...(config.PORTAL_ALIAS_URL ? [config.PORTAL_ALIAS_URL] : []),
+  ]);
+
+  // One portal deploy now serves every municipality on its own subdomain, so
+  // the allowlist cannot be a finite list of strings any more. It stays an
+  // allowlist all the same: HTTPS only, a label that is a legal tenant slug,
+  // and an apex domain that was explicitly configured. Nothing is reflected
+  // back from the Origin header unchecked.
+  //
+  // The slug shape is the same one `tenants.slug` is constrained to, so an
+  // origin that passes here and names no real tenant simply gets a 404 from
+  // tenant resolution a moment later.
+  const tenantOrigin = /^https:\/\/([a-z][a-z0-9-]{1,38}[a-z0-9])\.([a-z0-9.-]+)$/;
+  const tenantDomains = config.TENANT_PORTAL_DOMAINS;
+
   await app.register(cors, {
-    origin: [...new Set([
-      config.PORTAL_BASE_URL,
-      config.USER_PORTAL_BASE_URL,
-      // Keep the existing citizen address working while custom-domain DNS
-      // propagates. This alias is validated as one exact HTTPS origin.
-      ...(config.USER_PORTAL_ALIAS_URL ? [config.USER_PORTAL_ALIAS_URL] : []),
-      // The admin portal's second address, validated the same way.
-      ...(config.PORTAL_ALIAS_URL ? [config.PORTAL_ALIAS_URL] : []),
-    ])],
+    origin: (origin, callback) => {
+      // No Origin header at all: a same-origin request or a non-browser client
+      // such as the mobile app. `@fastify/cors` allowed these when `origin` was
+      // an array, and changing that here would break every curl and every
+      // server-to-server call for no security gain -- CORS protects browsers.
+      if (origin === undefined || origin === '') {
+        callback(null, true);
+        return;
+      }
+      if (fixedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+      const match = tenantOrigin.exec(origin.toLowerCase());
+      if (match !== null && match[2] !== undefined && tenantDomains.includes(match[2])) {
+        callback(null, true);
+        return;
+      }
+      // Refused by answering without the header, not by throwing: a thrown
+      // error here becomes a 500, which reads as an outage rather than as the
+      // deliberate refusal it is.
+      callback(null, false);
+    },
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
     credentials: false,
     exposedHeaders: [CORRELATION_HEADER],

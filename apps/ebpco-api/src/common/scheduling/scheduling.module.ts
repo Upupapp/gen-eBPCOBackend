@@ -1,9 +1,10 @@
+import { TenantRegistry } from '../../modules/tenancy/tenant-registry';
 import { Inject, Module, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { hostname } from 'node:os';
 
 import { AppConfig, CONFIG } from '../../config/app-config';
 import { StructuredLogger } from '../logging/logger';
-import { DRAIN_STATE, SQL_CLIENT } from '../../persistence/persistence.module';
+import { DRAIN_STATE, SQL_CLIENT, TENANT_REGISTRY } from '../../persistence/persistence.module';
 import { SqlClient } from '../../persistence/sql-client';
 import { DrainState } from '../lifecycle/shutdown';
 import { AuditService } from '../../modules/compliance/application/audit.service';
@@ -54,13 +55,14 @@ export const SCHEDULER = Symbol('EBPCO_SCHEDULER');
         JOB_RUNNER, SQL_CLIENT, StructuredLogger, DRAIN_STATE, CONFIG,
         DocumentService, AuditService, NotificationService, DataExportService,
         StaffNotificationService, PushDeliveryService, EmailDeliveryService,
+        TENANT_REGISTRY,
       ],
       useFactory: (
         runner: JobRunner, db: SqlClient, logger: StructuredLogger, drain: DrainState,
         config: AppConfig, documents: DocumentService, audit: AuditService,
         notifications: NotificationService, dataExports: DataExportService,
         staffNotices: StaffNotificationService, push: PushDeliveryService,
-        email: EmailDeliveryService,
+        email: EmailDeliveryService, tenants: TenantRegistry,
       ): Scheduler => {
         const jobs: Job[] = [
           retentionJob(documents, config.DOCUMENT_RETENTION_DAYS),
@@ -71,7 +73,7 @@ export const SCHEDULER = Symbol('EBPCO_SCHEDULER');
           dataExportExpiryJob(dataExports),
           overdueAssessmentJob(db, staffNotices),
         ];
-        return new Scheduler(runner, jobs, logger, drain, config.SCHEDULER_TICK_SECONDS);
+        return new Scheduler(runner, jobs, logger, drain, config.SCHEDULER_TICK_SECONDS, tenants);
       },
     },
   ],

@@ -24,6 +24,21 @@ export interface AccessTokenClaims {
   readonly sid: string;
   readonly kind: 'applicant' | 'staff';
   readonly scopes: readonly Scope[];
+  /**
+   * Which tenant this token was minted for.
+   *
+   * Optional, and the two reasons it may be absent are both legitimate: a
+   * single-tenant deployment that has not been split up yet, and a token issued
+   * in the minutes before adoption. Absent is therefore not "any tenant" -- the
+   * guard decides what to do with an absent one, and when a tenant IS bound to
+   * the request an absent tid is refused.
+   *
+   * This is what stops the tenant header being an authorisation decision. The
+   * header is a hint used before sign-in, when the only reachable endpoints are
+   * public branding and the token endpoint; after sign-in, authority comes from
+   * here, and a header that disagrees with it is refused.
+   */
+  readonly tid?: string;
 }
 
 /**

@@ -5,6 +5,9 @@ import { AppModule } from './app.module';
 import { AppConfig } from './config/app-config';
 import { SqlClient } from './persistence/sql-client';
 import { applySecurity } from './common/http/security';
+import { TENANT_REGISTRY } from './persistence/persistence.module';
+import { TenantRegistry } from './modules/tenancy/tenant-registry';
+import { applyTenantResolution } from './modules/tenancy/tenant-resolution';
 import { StructuredLogger } from './common/logging/logger';
 import { ProblemDetailsFilter } from './common/problem/problem-details.filter';
 // Zod's fallback texts as people already know them; see the module.
@@ -58,7 +61,14 @@ export async function createApp(
     },
   );
 
-  await applySecurity(app.getHttpAdapter().getInstance(), config, logger);
+  const fastify = app.getHttpAdapter().getInstance();
+  await applySecurity(fastify, config, logger);
+
+  // After security, before anything else. Security decides whether the request
+  // is allowed to exist at all; this decides WHOSE it is -- and it has to run
+  // before the first guard so that by the time any repository issues a query
+  // there is already a tenant on the search path.
+  applyTenantResolution(fastify, app.get<TenantRegistry>(TENANT_REGISTRY), logger);
 
   app.useGlobalFilters(new ProblemDetailsFilter(logger));
   app.enableShutdownHooks();

@@ -356,6 +356,35 @@ const schema = z
     // officers saw the request fail although their passwords were right.
     // Links the API builds for officers continue to use PORTAL_BASE_URL.
     PORTAL_ALIAS_URL: exactHttpsOrigin(),
+
+    /**
+     * Apex domains beneath which a tenant's own subdomain is a legitimate
+     * browser origin. Comma-separated, no scheme: `ebpco.ph` admits
+     * `https://castilla.ebpco.ph` and `https://naga.ebpco.ph`.
+     *
+     * Needed because the CORS allowlist used to be two exact origins, and with
+     * one portal deploy serving every municipality on its own subdomain there
+     * is no longer a finite list to write down. The alternative -- reflecting
+     * whatever Origin arrives -- is not an allowlist at all.
+     *
+     * Deliberately NOT inferred by stripping a label off PORTAL_BASE_URL. That
+     * would turn a deployment on `admin.example.com` into one that quietly
+     * accepts every subdomain of `example.com`, including whatever else is
+     * hosted there. The domains a tenant may appear under are a decision, so
+     * they are configured.
+     *
+     * Empty (the default) means no tenant subdomain is accepted and CORS
+     * behaves exactly as it did before tenancy.
+     */
+    TENANT_PORTAL_DOMAINS: z
+      .string()
+      .optional()
+      .transform((value) =>
+        (value ?? '')
+          .split(',')
+          .map((entry) => entry.trim().toLowerCase().replace(/^\.+/, ''))
+          .filter((entry) => entry !== ''),
+      ),
   })
   .superRefine((config, ctx) => {
     // An invariant, not a preference. Serving the contract as live documentation

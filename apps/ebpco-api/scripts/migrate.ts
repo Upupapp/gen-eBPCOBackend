@@ -27,6 +27,17 @@
  * since it was applied, and a database holding a version this build does not
  * contain -- and duplicating either here would give the rule two owners that
  * can disagree. This prints what it says and returns a code.
+ *
+ * ── Two ledgers, since tenancy ──────────────────────────────────────────
+ *
+ * `db/platform` builds the registry of who exists, in `public`. `db/migrations`
+ * builds a municipality, and runs once per tenant schema with its own ledger
+ * inside that schema.
+ *
+ * Platform first, always: the tenant list cannot be read before the table that
+ * holds it exists. Then every tenant in turn, each in its own transaction, so a
+ * tenant whose migration fails does not stop the others from being brought
+ * current -- it is named in the output and the run exits non-zero.
  */
 import { join } from 'node:path';
 
@@ -34,11 +45,16 @@ import { loadConfig } from '../src/config/app-config';
 import { PostgresClient } from '../src/persistence/postgres-client';
 import { loadMigrations, migrate } from '../src/persistence/migrator';
 
+import { TenantRegistry } from '../src/modules/tenancy/tenant-registry';
+import { pinnedToSchema, platformScoped } from '../src/modules/tenancy/tenant-sql-client';
+
 const MIGRATIONS_DIR = join(__dirname, '../db/migrations');
+const PLATFORM_MIGRATIONS_DIR = join(__dirname, '../db/platform');
 
 async function main(): Promise<number> {
   const config = loadConfig(process.env);
-  const migrations = loadMigrations(MIGRATIONS_DIR);
+  const tenantMigrations = loadMigrations(MIGRATIONS_DIR);
+  const platformMigrations = loadMigrations(PLATFORM_MIGRATIONS_DIR);
   const client = PostgresClient.fromUrl(config.DATABASE_URL, {
     // One connection, and a generous statement timeout. A migration that adds
     // an index to a large table legitimately takes minutes, and the service's
@@ -52,27 +68,73 @@ async function main(): Promise<number> {
   //
   // Migrating the wrong one is not a loud failure: if something else answers
   // the port with a similar schema, the run succeeds, touches records nobody
-  // meant to touch, and reports no error. That is not hypothetical -- an UPDATE
-  // against the wrong port matched 0 rows with no clue, and cost a day.
-  //
-  // Parsed rather than printed raw, because a DATABASE_URL carries a password
-  // and this line goes into terminals and CI logs.
+  // meant to touch, and reports no error. Parsed rather than printed raw,
+  // because a DATABASE_URL carries a password and this goes into CI logs.
   const target = new URL(config.DATABASE_URL);
   process.stdout.write(
-    `migrating ${target.hostname}:${target.port || '5432'}${target.pathname} `
-    + `(${migrations.length} migration(s) on disk)\n`,
+    `migrating ${target.hostname}:${target.port || '5432'}${target.pathname}\n`
+    + `  platform: ${platformMigrations.length} on disk   `
+    + `tenant: ${tenantMigrations.length} on disk\n`,
   );
 
   try {
-    const result = await migrate(client, migrations, (migration) => {
-      process.stdout.write(`applied ${migration.version} ${migration.name}\n`);
+    // ── The registry itself, in `public` ───────────────────────────────────
+    const platform = platformScoped(client);
+    const platformResult = await migrate(platform, platformMigrations, (migration) => {
+      process.stdout.write(`  platform  applied ${migration.version} ${migration.name}\n`);
     });
-
     process.stdout.write(
-      result.applied === 0
-        ? `already current at ${migrations.length} migration(s)\n`
-        : `applied ${result.applied} migration(s); ${result.alreadyCurrent} already current\n`,
+      platformResult.applied === 0
+        ? `  platform  already current at ${platformMigrations.length}\n`
+        : `  platform  applied ${platformResult.applied}\n`,
     );
+
+    // ── Every municipality, each in its own schema ─────────────────────────
+    const tenants = await new TenantRegistry(client).all();
+    if (tenants.length === 0) {
+      process.stdout.write('  no tenants registered yet; nothing further to migrate\n');
+      return 0;
+    }
+
+    let failed = 0;
+    for (const tenant of tenants) {
+      // 'failed' is a tenant whose provisioning rolled back. Its schema may be
+      // half-built or absent, and migrating it would either error or, worse,
+      // quietly finish building something nobody successfully provisioned.
+      if (tenant.status === 'failed') {
+        process.stdout.write(`  ${tenant.slug}  skipped (status: failed)\n`);
+        continue;
+      }
+      try {
+        const result = await migrate(
+          pinnedToSchema(client, tenant.schema),
+          tenantMigrations,
+          (migration) => {
+            process.stdout.write(`  ${tenant.slug}  applied ${migration.version} ${migration.name}\n`);
+          },
+        );
+        process.stdout.write(
+          result.applied === 0
+            ? `  ${tenant.slug}  already current at ${tenantMigrations.length}\n`
+            : `  ${tenant.slug}  applied ${result.applied}\n`,
+        );
+      } catch (error) {
+        // Named and counted, not rethrown. One tenant with a broken schema must
+        // not leave every other tenant un-migrated behind it, because the deploy
+        // that follows is about to roll out code expecting the new shape for all
+        // of them. The run still exits non-zero.
+        failed += 1;
+        process.stderr.write(
+          `  ${tenant.slug}  FAILED: ${error instanceof Error ? error.message : String(error)}\n`,
+        );
+      }
+    }
+
+    if (failed > 0) {
+      process.stderr.write(`\n${failed} tenant(s) failed to migrate\n`);
+      return 1;
+    }
+    process.stdout.write(`\n${tenants.length} tenant(s) current\n`);
     return 0;
   } finally {
     await client.close();

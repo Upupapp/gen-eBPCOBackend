@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 
 import { ProblemException, ProblemType } from '../../../../common/problem/problem';
 import { AccessTokenClaims } from '../../domain/tokens';
+import { currentTenant } from '../../../tenancy/tenant-context';
 import { TokenService } from '../../application/token.service';
 import { AccountStatusReader } from '../../application/account-status';
 import { IS_PUBLIC, REQUIRED_SCOPES } from './public.decorator';
@@ -63,6 +64,32 @@ export class AuthenticationGuard implements CanActivate {
         ProblemType.unauthorized,
         'Authentication is required',
         HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    // ── Whose token is this, and is it this municipality's? ────────────────
+    //
+    // The tenant was resolved before this guard ran, from a header the portal
+    // derived from its own hostname. That is fine for choosing which branding
+    // to paint and which schema to look an account up in -- it is NOT fine as
+    // an authorisation decision, because a header is whatever the caller says.
+    //
+    // So once a token exists, it is the token that decides. A token minted for
+    // Castilla presented against Naga's subdomain is refused here, which is the
+    // single check standing between "subdomains" and "anyone may read any
+    // municipality by editing a request header".
+    const tenant = currentTenant();
+    if (tenant !== undefined && claims.tid !== tenant.id) {
+      // One answer whether the token names a different municipality or names
+      // none at all. A tid-less token is one minted before this deployment was
+      // split into tenants: access tokens last at most fifteen minutes and the
+      // refresh endpoint is public, so the client re-mints silently rather than
+      // the user being signed out.
+      throw new ProblemException(
+        ProblemType.unauthorized,
+        'Authentication is required',
+        HttpStatus.UNAUTHORIZED,
+        'This sign-in does not belong to this municipality. Sign in again to continue.',
       );
     }
 

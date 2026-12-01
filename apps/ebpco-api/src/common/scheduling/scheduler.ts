@@ -1,3 +1,5 @@
+import { TenantContext, runInTenant } from '../../modules/tenancy/tenant-context';
+import { TenantRegistry } from '../../modules/tenancy/tenant-registry';
 import { Job, JobRunner } from './job-runner';
 import { StructuredLogger } from '../logging/logger';
 import { DrainState } from '../lifecycle/shutdown';
@@ -25,6 +27,11 @@ export class Scheduler {
     private readonly logger: StructuredLogger,
     private readonly drain: DrainState,
     private readonly tickSeconds = 15,
+    /**
+     * Absent on a single-tenant deployment, and absent in the unit specs.
+     * Present, each tick runs every municipality in turn.
+     */
+    private readonly tenants?: TenantRegistry,
   ) {}
 
   start(): void {
@@ -67,12 +74,70 @@ export class Scheduler {
 
     this.running = true;
     try {
+      for (const scope of await this.scopes()) {
+        if (this.drain.isDraining) return;
+        await this.runScope(scope);
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /**
+   * Which municipalities this tick covers -- `[null]` meaning "no tenancy, run
+   * once against public", which is a single-tenant deployment and every spec
+   * that constructs a Scheduler directly.
+   *
+   * Statuses other than `active` are included deliberately. Retention and audit
+   * verification are obligations under the LGU's own data-protection policy and
+   * under RA 10173; they do not pause because an invoice is late. What a
+   * suspended tenant does not get is traffic, not the deletion of records it is
+   * no longer allowed to keep.
+   *
+   * `provisioning`, `failed` and `closed` are excluded: the first two may have
+   * no complete schema to run against, and the third has been wound up.
+   */
+  private async scopes(): Promise<(TenantContext | null)[]> {
+    if (this.tenants === undefined) return [null];
+    try {
+      if (!(await this.tenants.enabled())) return [null];
+      return (await this.tenants.all())
+        .filter((tenant) => ['active', 'suspended', 'expired'].includes(tenant.status))
+        .map((tenant) => ({ id: tenant.id, slug: tenant.slug, schema: tenant.schema }));
+    } catch (error) {
+      // An unreadable registry means this tick does nothing, and says so. The
+      // alternative -- falling back to `[null]` -- would run every job against
+      // `public`, where after adoption none of the tables exist.
+      this.logger.error('scheduler could not read the tenant list', {
+        error: error instanceof Error ? error : { message: String(error) },
+      });
+      return [];
+    }
+  }
+
+  private async runScope(scope: TenantContext | null): Promise<void> {
+    const pass = async (): Promise<void> => {
       for (const job of this.jobs) {
         if (this.drain.isDraining) return;
         await this.runner.runIfDue(job);
       }
-    } finally {
-      this.running = false;
+    };
+
+    if (scope === null) {
+      await pass();
+      return;
+    }
+
+    try {
+      await runInTenant(scope, pass);
+    } catch (error) {
+      // One municipality's bad tick must not stop every municipality behind it
+      // in the loop. The runner already contains a failing JOB; this contains a
+      // failing TENANT, which is a different blast radius.
+      this.logger.error('scheduler pass failed for a tenant', {
+        tenant: scope.slug,
+        error: error instanceof Error ? error : { message: String(error) },
+      });
     }
   }
 }

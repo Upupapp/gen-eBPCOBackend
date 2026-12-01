@@ -2,6 +2,8 @@ import { StructuredLogger } from '../logging/logger';
 import { DrainState } from '../lifecycle/shutdown';
 import { Job, JobRunner, RunOutcome } from './job-runner';
 import { Scheduler } from './scheduler';
+import { TenantRegistry } from '../../modules/tenancy/tenant-registry';
+import { currentTenant } from '../../modules/tenancy/tenant-context';
 
 /**
  * The tick, and the two things it must not do: overlap itself, and start work
@@ -173,5 +175,117 @@ describe('the timer', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+/**
+ * With tenancy on, a tick is no longer one pass -- it is one pass PER
+ * municipality, each inside that municipality's own async context so every
+ * query the jobs make is scoped to its schema.
+ */
+function fakeRegistry(
+  rows: { slug: string; status: string }[],
+  enabled = true,
+): TenantRegistry {
+  return {
+    enabled: () => Promise.resolve(enabled),
+    all: () => Promise.resolve(
+      rows.map((row, index) => ({
+        id: `id-${index}`,
+        slug: row.slug,
+        schema: `lgu_${row.slug}`,
+        displayName: row.slug,
+        status: row.status,
+        termEnd: null,
+      })),
+    ),
+  } as unknown as TenantRegistry;
+}
+
+describe('one pass per tenant', () => {
+  it('runs every job once for each tenant, inside that tenant', async () => {
+    const seen: string[] = [];
+    const scheduler = new Scheduler(
+      fakeRunner((name) => {
+        // The job sees the tenant, which is the whole point: its queries land
+        // in that municipality's schema without the job knowing tenancy exists.
+        seen.push(`${currentTenant()?.slug ?? 'none'}:${name}`);
+        return Promise.resolve();
+      }),
+      [job('a'), job('b')],
+      logger(),
+      new DrainState(),
+      15,
+      fakeRegistry([{ slug: 'alpha', status: 'active' }, { slug: 'beta', status: 'active' }]),
+    );
+
+    await scheduler.tick();
+
+    expect(seen).toEqual(['alpha:a', 'alpha:b', 'beta:a', 'beta:b']);
+  });
+
+  it('still runs suspended tenants', async () => {
+    // Retention and audit verification are obligations under the LGU's own
+    // data-protection duties. They do not pause because an invoice is late --
+    // a suspended tenant loses traffic, not the deletion of records it is no
+    // longer allowed to keep.
+    const seen: string[] = [];
+    const scheduler = new Scheduler(
+      fakeRunner(() => { seen.push(currentTenant()?.slug ?? 'none'); return Promise.resolve(); }),
+      [job('a')],
+      logger(),
+      new DrainState(),
+      15,
+      fakeRegistry([
+        { slug: 'alpha', status: 'suspended' },
+        { slug: 'beta', status: 'provisioning' },
+        { slug: 'gamma', status: 'failed' },
+      ]),
+    );
+
+    await scheduler.tick();
+
+    // provisioning and failed are skipped: neither is guaranteed to have a
+    // complete schema to run against.
+    expect(seen).toEqual(['alpha']);
+  });
+
+  it('runs once with no tenant when tenancy is not on', async () => {
+    const seen: string[] = [];
+    const scheduler = new Scheduler(
+      fakeRunner(() => { seen.push(currentTenant()?.slug ?? 'none'); return Promise.resolve(); }),
+      [job('a')],
+      logger(),
+      new DrainState(),
+      15,
+      fakeRegistry([{ slug: 'alpha', status: 'active' }], false),
+    );
+
+    await scheduler.tick();
+
+    expect(seen).toEqual(['none']);
+  });
+
+  it('does nothing, loudly, when the tenant list cannot be read', async () => {
+    const seen: string[] = [];
+    const broken = {
+      enabled: () => Promise.reject(new Error('database is down')),
+      all: () => Promise.resolve([]),
+    } as unknown as TenantRegistry;
+
+    const scheduler = new Scheduler(
+      fakeRunner(() => { seen.push('ran'); return Promise.resolve(); }),
+      [job('a')],
+      logger(),
+      new DrainState(),
+      15,
+      broken,
+    );
+
+    await scheduler.tick();
+
+    // NOT a fallback to the unscoped pass: that would run every job against
+    // `public`, where after adoption none of the tables exist.
+    expect(seen).toEqual([]);
   });
 });

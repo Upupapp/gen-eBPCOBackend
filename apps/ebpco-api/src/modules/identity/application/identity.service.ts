@@ -8,6 +8,7 @@ import { AccountRepository, normaliseEmail } from './account.repository';
 import { TokenService } from './token.service';
 import { TotpService } from './totp.service';
 import { AuditService } from '../../compliance/application/audit.service';
+import { tenantIdClaim } from '../../tenancy/tenant-context';
 import {
   SecurityEntry, endedSession, failedSecondFactor, refusedSignIn, startedSession,
 } from '../../compliance/domain/security-events';
@@ -326,6 +327,10 @@ export class IdentityService {
       ? await this.accounts.accessLevelOf(stored.id) : null;
     const scopes = scopesFor(stored, level ?? undefined);
     const access = await this.tokens.issueAccessToken({
+      // Read from the request's own context rather than passed in, so there is
+      // no signature through which a caller could ask for a token stamped with
+      // a tenant other than the one it is talking to.
+      ...tenantIdClaim(),
       sub: stored.id,
       sid: rotated.familyId,
       kind: stored.kind,
@@ -451,6 +456,10 @@ export class IdentityService {
       ? await this.accounts.accessLevelOf(account.id) : null;
     const scopes = scopesFor(account, level ?? undefined);
     const access = await this.tokens.issueAccessToken({
+      // Read from the request's own context rather than passed in, so there is
+      // no signature through which a caller could ask for a token stamped with
+      // a tenant other than the one it is talking to.
+      ...tenantIdClaim(),
       sub: account.id,
       sid: session.familyId,
       kind: account.kind,

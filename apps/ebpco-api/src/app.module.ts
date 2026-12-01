@@ -15,6 +15,7 @@ import { BusinessesModule } from './modules/businesses/businesses.module';
 import { ChangesModule } from './modules/changes/changes.module';
 import { LguSettingsModule } from './modules/lgu-settings/lgu-settings.module';
 import { PersistenceModule, SQL_CLIENT_OVERRIDE } from './persistence/persistence.module';
+import { PlatformModule } from './modules/platform/platform.module';
 import { SqlClient } from './persistence/sql-client';
 
 /**
@@ -35,7 +36,7 @@ export class AppModule {
         HealthModule, PersistenceModule, IdentityModule, DocumentsModule,
         ApplicationsModule, PaymentsModule, PermitsModule,
         ComplianceModule, NotificationsModule, BusinessesModule, SchedulingModule,
-        ChangesModule, LguSettingsModule,
+        ChangesModule, LguSettingsModule, PlatformModule,
       ],
       providers: [
         { provide: CONFIG, useValue: config },

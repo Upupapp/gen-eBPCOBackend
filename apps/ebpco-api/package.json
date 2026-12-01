@@ -27,7 +27,9 @@
     "dev:server:persistent": "ts-node --transpile-only scripts/dev-server-persistent.ts",
     "seed:super-admin": "ts-node --transpile-only scripts/seed-super-admin.ts",
     "seed:lgu": "ts-node --transpile-only scripts/seed-lgu.ts",
-    "sync:psgc": "ts-node --transpile-only scripts/sync-psgc.ts"
+    "sync:psgc": "ts-node --transpile-only scripts/sync-psgc.ts",
+    "adopt:tenant": "ts-node --transpile-only scripts/adopt-existing-tenant.ts",
+    "provision:tenant": "ts-node --transpile-only scripts/provision-tenant.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1121.0",

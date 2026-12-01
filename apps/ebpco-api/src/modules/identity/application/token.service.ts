@@ -78,7 +78,16 @@ export class TokenService {
 
   async issueAccessToken(claims: AccessTokenClaims): Promise<{ token: string; expiresIn: number }> {
     const now = this.clock();
-    const token = await new SignJWT({ sid: claims.sid, kind: claims.kind, scopes: claims.scopes })
+    const token = await new SignJWT({
+      sid: claims.sid,
+      kind: claims.kind,
+      scopes: claims.scopes,
+      // Omitted rather than set to null on a single-tenant deployment: a claim
+      // that is absent reads unambiguously as "this token names no tenant",
+      // where a null would have to be told apart from a missing one everywhere
+      // it is read.
+      ...(claims.tid === undefined ? {} : { tid: claims.tid }),
+    })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setSubject(claims.sub)
       .setIssuer(TOKEN_ISSUER)
@@ -104,17 +113,24 @@ export class TokenService {
         currentDate: this.clock(),
       });
 
-      const { sub, sid, kind, scopes } = payload as Record<string, unknown>;
+      const { sub, sid, kind, scopes, tid } = payload as Record<string, unknown>;
       if (
         typeof sub !== 'string' ||
         typeof sid !== 'string' ||
         (kind !== 'applicant' && kind !== 'staff') ||
-        !Array.isArray(scopes)
+        !Array.isArray(scopes) ||
+        (tid !== undefined && typeof tid !== 'string')
       ) {
         throw new TokenError('malformed');
       }
 
-      return { sub, sid, kind, scopes: scopes as Scope[] };
+      return {
+        sub,
+        sid,
+        kind,
+        scopes: scopes as Scope[],
+        ...(typeof tid === 'string' ? { tid } : {}),
+      };
     } catch (error) {
       if (error instanceof TokenError) throw error;
       const code = (error as { code?: string }).code;
