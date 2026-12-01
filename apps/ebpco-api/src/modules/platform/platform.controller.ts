@@ -1,7 +1,8 @@
 import {
   Body, CanActivate, Controller, ExecutionContext, Get, HttpStatus, Inject, Injectable,
-  Param, Patch, Post, Req, UseGuards,
+  Param, Patch, Post, Req, SetMetadata, UseGuards,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../common/problem/problem';
@@ -11,6 +12,24 @@ import { PlatformClaims, PlatformTokenService, mayWrite } from './platform-token
 
 export const PLATFORM_SERVICE = Symbol('EBPCO_PLATFORM_SERVICE');
 export const PLATFORM_TOKENS = Symbol('EBPCO_PLATFORM_TOKENS');
+
+/**
+ * The one route inside this controller that cannot require a platform token:
+ * the one that issues them.
+ *
+ * It needs its own marker because `@UseGuards()` with no arguments on a method
+ * does NOT clear a controller-level guard — Nest composes them, it does not
+ * override. That mistake made `POST /platform/auth/token` answer 401 to
+ * everyone, which is to say it made the entire console unusable, and nothing
+ * in the type system or the unit suite noticed. It took signing in.
+ *
+ * `@Public()` could not be reused: the controller itself carries it (to opt out
+ * of the global AuthenticationGuard, which verifies a different token family
+ * entirely), so a class-or-handler lookup would answer true for every route
+ * here and leave them all open.
+ */
+export const PLATFORM_PUBLIC = 'ebpco:platform-public';
+export const PlatformPublic = (): MethodDecorator => SetMetadata(PLATFORM_PUBLIC, true);
 
 interface PlatformRequest {
   headers: Record<string, string | string[] | undefined>;
@@ -35,9 +54,18 @@ interface PlatformRequest {
  */
 @Injectable()
 export class PlatformGuard implements CanActivate {
-  constructor(@Inject(PLATFORM_TOKENS) private readonly tokens: PlatformTokenService) {}
+  constructor(
+    @Inject(PLATFORM_TOKENS) private readonly tokens: PlatformTokenService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Handler only, never the class: the class is marked @Public() for the
+    // global guard, and reading that here would open every route.
+    if (this.reflector.get<boolean>(PLATFORM_PUBLIC, context.getHandler()) === true) {
+      return true;
+    }
+
     const request = context.switchToHttp().getRequest<PlatformRequest>();
     const header = request.headers['authorization'];
     const presented = typeof header === 'string' && header.startsWith('Bearer ')
@@ -119,12 +147,8 @@ export class PlatformController {
     @Inject(PLATFORM_TOKENS) private readonly tokens: PlatformTokenService,
   ) {}
 
-  /**
-   * Sign-in is the one route that cannot require a token, so the guard is
-   * overridden for it alone.
-   */
-  @Public()
-  @UseGuards()
+  /** Sign-in: the one route here that cannot require a platform token. */
+  @PlatformPublic()
   @Post('auth/token')
   async signIn(@Body() body: unknown): Promise<{ token: string; expiresIn: number; role: string }> {
     const parsed = signIn.safeParse(body);

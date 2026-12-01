@@ -91,6 +91,24 @@ async function adopt(db: SqlClient, slug: string, psgc: string, displayName: str
 
     // The ledger is the proof this is a real eBPCO database rather than an empty
     // one the script was pointed at by mistake.
+    //
+    // Checked for existence BEFORE being counted. Counting a table that is not
+    // there throws `relation "public.schema_migrations" does not exist`, which
+    // reads like a bug in this script rather than what it is: the database has
+    // nothing in it to adopt.
+    const ledgerExists = await tx.query<{ present: boolean }>(
+      `select exists (
+         select 1 from information_schema.tables
+          where table_schema = 'public' and table_name = 'schema_migrations'
+       ) as present`,
+    );
+    if (ledgerExists.rows[0]?.present !== true) {
+      throw new Error(
+        'public.schema_migrations does not exist, so there is no deployment here to adopt. ' +
+        'Point this at the database an existing eBPCO is already running against.',
+      );
+    }
+
     const ledger = await tx.query<{ n: number }>(
       'select count(*)::int as n from public.schema_migrations',
     );

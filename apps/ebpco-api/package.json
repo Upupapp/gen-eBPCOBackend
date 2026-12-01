@@ -30,7 +30,8 @@
     "sync:psgc": "ts-node --transpile-only scripts/sync-psgc.ts",
     "adopt:tenant": "ts-node --transpile-only scripts/adopt-existing-tenant.ts",
     "provision:tenant": "ts-node --transpile-only scripts/provision-tenant.ts",
-    "livetest": "sh scripts/live-test.sh"
+    "livetest": "sh scripts/live-test.sh",
+    "seed:platform-owner": "ts-node --transpile-only scripts/seed-platform-owner.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1121.0",

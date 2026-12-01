@@ -1,8 +1,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { StructuredLogger } from '../../common/logging/logger';
-import { enterTenant } from './tenant-context';
+import { runInTenant } from './tenant-context';
 import { TenantRecord, TenantRegistry, servesTraffic } from './tenant-registry';
+
+/**
+ * The same shape `tenants.slug` is constrained to.
+ *
+ * Applied to anything derived from a hostname, because a Host header is not a
+ * slug just because it has a dot in it.
+ */
+const SLUG_SHAPE = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
 
 /** The header the portals send, derived from their own hostname. */
 export const TENANT_HEADER = 'x-ebpco-tenant';
@@ -69,10 +77,13 @@ function slugFrom(request: FastifyRequest): string | null {
 
   const host = request.headers.host;
   if (typeof host === 'string') {
-    const label = host.split(':')[0]?.split('.')[0];
-    if (label !== undefined && label !== '' && label !== 'localhost') {
-      return label.toLowerCase();
-    }
+    const label = (host.split(':')[0]?.split('.')[0] ?? '').toLowerCase();
+    // Checked against the shape a slug actually has, which `localhost` and the
+    // first octet of an IP both fail. Without this, a dev proxy rewriting Host
+    // to 127.0.0.1 asked the registry for a municipality called "127" — and
+    // the answer, "There is no municipality registered as 127", is a baffling
+    // thing to show someone whose portal simply has no tenant.
+    if (SLUG_SHAPE.test(label)) return label;
   }
   return null;
 }
@@ -108,9 +119,28 @@ export function applyTenantResolution(
   registry: TenantRegistry,
   logger: StructuredLogger,
 ): void {
-  app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
+  // A CALLBACK hook, not an async one, and the request continues inside
+  // `runInTenant`. This is the difference between tenancy working and tenancy
+  // silently not applying at all.
+  //
+  // `enterWith` in an async hook sets the store for the hook's own async
+  // branch; Fastify then resumes the request from a context that never saw it,
+  // so `currentTenant()` is undefined by the time a repository runs and every
+  // query goes to `public` unscoped. It looked fine until a real request was
+  // served: `GET /lgu` for a real municipality answered 500, "relation
+  // lgu_settings does not exist", because `public` no longer holds it.
+  //
+  // Calling `done` INSIDE `runInTenant` is what carries the context forward:
+  // everything Fastify does next happens within that run.
+  app.addHook('onRequest', (request: FastifyRequest, reply: FastifyReply, done: () => void) => {
+    void resolve(request, reply, done);
+  });
+
+  async function resolve(
+    request: FastifyRequest, reply: FastifyReply, done: () => void,
+  ): Promise<void> {
     const path = request.url.split('?')[0] ?? '/';
-    if (matches(TENANT_FREE, path)) return;
+    if (matches(TENANT_FREE, path)) { done(); return; }
 
     // Before any tenant exists, this hook does nothing at all -- see
     // TenantRegistry.enabled(). That is what makes adding tenancy a no-op for a
@@ -128,7 +158,7 @@ export function applyTenantResolution(
       );
       return;
     }
-    if (!multiTenant) return;
+    if (!multiTenant) { done(); return; }
 
     const slug = slugFrom(request);
     if (slug === null) {
@@ -172,13 +202,17 @@ export function applyTenantResolution(
       return;
     }
 
-    // Bound BEFORE the status check, so that the paths which survive suspension
-    // still run with a scoped search path.
-    enterTenant({ id: tenant.id, slug: tenant.slug, schema: tenant.schema });
     request.tenant = tenant;
+    const context = { id: tenant.id, slug: tenant.slug, schema: tenant.schema };
 
-    if (servesTraffic(tenant.status)) return;
-    if (request.method === 'GET' && matches(SURVIVES_SUSPENSION, path)) return;
+    // Bound BEFORE the status check, so the paths that survive suspension still
+    // run with a scoped search path. `runInTenant(context, done)` is what makes
+    // the binding reach the handler at all -- see the hook above.
+    if (servesTraffic(tenant.status)) { runInTenant(context, done); return; }
+    if (request.method === 'GET' && matches(SURVIVES_SUSPENSION, path)) {
+      runInTenant(context, done);
+      return;
+    }
 
     if (tenant.status === 'provisioning') {
       problem(
@@ -197,5 +231,8 @@ export function applyTenantResolution(
       'The eBPCO service for this municipality is paused. Permits already issued remain ' +
         'valid and can still be verified. Please contact the Office of the Building Official.',
     );
-  });
+    // No `done()` on any refusal path above: the reply has been sent, and
+    // continuing the request would run the handler for a tenant that is not
+    // allowed to be served.
+  }
 }
