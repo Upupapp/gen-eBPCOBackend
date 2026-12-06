@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 
-import { MAX_CENTAVOS, MoneyError, centavos, formatPeso, parseCentavos, subtract, sum } from './money';
+import { MAX_CENTAVOS, MoneyError, centavos, formatPeso, parseCentavos, pesosToCentavos, subtract, sum } from './money';
 
 describe('constructing an amount', () => {
   it('accepts a whole, non-negative number of centavos', () => {
@@ -140,5 +140,27 @@ describe('display', () => {
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('the one peso parser (ED-27, ED-28)', () => {
+  it.each([
+    ['1,234.50', 123450], ['₱1,234.50', 123450], ['PHP 1234', 123400], ['P 12', 1200], ['0.5', 50], ['12.05', 1205],
+    [1234.5, 123450], ['  99 ', 9900],
+  ])('%p -> %p centavos', (input, expected) => {
+    expect(pesosToCentavos(input)).toBe(expected);
+  });
+
+  it.each(['12.345', '-5', 'abc', '', '1.2.3', null, Number.NaN])('refuses %p, never rounding', (input) => {
+    expect(pesosToCentavos(input)).toBeNull();
+  });
+
+  it('refuses an amount over the ceiling', () => {
+    expect(pesosToCentavos('100', 9_999)).toBeNull();
+    expect(pesosToCentavos('99.99', 9_999)).toBe(9_999);
+  });
+
+  it('reads back what the formatter writes', () => {
+    expect(pesosToCentavos(formatPeso(centavos(123_456_78)))).toBe(123_456_78);
   });
 });

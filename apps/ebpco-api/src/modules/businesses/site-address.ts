@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ProblemException } from '../../common/problem/problem';
-import { collapseText, textOrNull } from '../../common/standards/text';
+import { collapseText, foldText, textOrNull } from '../../common/standards/text';
 import type { LguSettingsService } from '../lgu-settings/application/lgu-settings.service';
 import { canonicalName } from '../lgu-settings/domain/address';
 import type { LguSettings } from '../lgu-settings/domain/lgu';
@@ -84,8 +84,28 @@ export function barangayOfLocation(location: string | null | undefined, barangay
   return null;
 }
 
-/** "Brgy. X" (lists, running text) or "Barangay X" (papers). */
+/**
+ * Whether a typed city is the LGU itself: its name in any case, spacing or
+ * punctuation, with or without "Municipality of"/"City of" or a trailing
+ * "City" ("Naga City" is the City of Naga). False when no LGU is set up.
+ */
+export function isTheLgu(city: string | null | undefined, places: Pick<SitePlaces, 'city'> | undefined): boolean {
+  if (places === undefined || places.city === '') return false;
+  const bare = (value: string): string => foldText(value).replace(/^(municipalityof|cityof)/u, '').replace(/city$/u, '');
+  return bare(city ?? '') === bare(places.city);
+}
+
+/**
+ * A barangay the national list already spells with the word ("Barangay 1
+ * (Pob.)", "Poblacion Barangay I", "Bgy. 10 - Cabugao"): printed as the list
+ * spells it, never "Barangay Barangay 1 (Pob.)". The same test as
+ * permit_owner() in migration 082.
+ */
+const NAMED_WITH_THE_WORD = /(?:^|\s)barangay(?:\s|$)|^(?:brgy|bgy|brg)\.?\s/iu;
+
+/** "Brgy. X" (lists, running text) or "Barangay X" (papers); a name that already says so, as it is. */
 export function barangayLabel(barangay: string, on: 'screen' | 'paper' = 'screen'): string {
+  if (NAMED_WITH_THE_WORD.test(barangay)) return barangay;
   return `${on === 'paper' ? 'Barangay' : 'Brgy.'} ${barangay}`;
 }
 

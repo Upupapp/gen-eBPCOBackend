@@ -1,5 +1,5 @@
 import type { SqlClient } from '../../../persistence/sql-client';
-import { barangayOfLocation, matchBarangay } from '../../businesses/site-address';
+import { barangayOfLocation, isTheLgu, matchBarangay } from '../../businesses/site-address';
 import { NationalList, nationalList } from '../../places/national-list';
 import { foldName } from '../domain/address';
 import { identify } from '../domain/lgu';
@@ -22,6 +22,10 @@ import { identify } from '../domain/lgu';
  *    in the LGU itself ("brgy. poblacion" -> "Poblacion");
  * 3. spells a business's city and province as the LGU's own when they are
  *    that name typed differently ("SAN JOSE" -> "San Jose").
+ *
+ * "In the LGU itself" is the write path's test (site-address.ts isTheLgu:
+ * "Naga City" is the City of Naga), and here also the province must be the
+ * LGU's or blank: a backfill changes only what it is sure of.
  *
  * Nothing is deleted or guessed: a row it cannot settle for sure stays as it
  * is, and the applications still without a site barangay are counted for an
@@ -57,6 +61,9 @@ export async function backfillLguPlaces(db: SqlClient, places: NationalList = na
       };
     }
     const barangays = places.barangays(lgu.psgcCode).map((barangay) => barangay.name);
+    const inTheLgu = (city: string | null, province: string | null): boolean =>
+      isTheLgu(city, { city: lgu.name })
+      && ((province ?? '').trim() === '' || foldName(province ?? '') === foldName(lgu.province.name));
 
     // ── 1. The site's barangay, from the location ─────────────────────────
     const unsited = await tx.query<{ id: string; location: string }>(
@@ -74,17 +81,18 @@ export async function backfillLguPlaces(db: SqlClient, places: NationalList = na
     )).rowCount;
 
     // ── 2. A delivery in the LGU: its barangay in the list's spelling ─────
-    const deliveries = await tx.query<{ id: string; barangay: string; city: string }>(
-      'select id, barangay, city from permit_deliveries',
+    // permit_deliveries is keyed by its application (070).
+    const deliveries = await tx.query<{ id: string; barangay: string; city: string; province: string | null }>(
+      'select application_id as id, barangay, city, province from permit_deliveries',
     );
     const respelled = deliveries.rows
-      .filter((row) => foldName(row.city) === foldName(lgu.name))
+      .filter((row) => inTheLgu(row.city, row.province))
       .map((row) => ({ id: row.id, from: row.barangay, to: matchBarangay(barangays, row.barangay) }))
       .filter((row): row is { id: string; from: string; to: string } => row.to !== null && row.to !== row.from);
     const deliveryBarangaysRespelled = respelled.length === 0 ? 0 : (await tx.query(
       `update permit_deliveries d set barangay = v.barangay
          from unnest($1::uuid[], $2::text[], $3::text[]) as v(id, was, barangay)
-        where d.id = v.id and d.barangay = v.was`,
+        where d.application_id = v.id and d.barangay = v.was`,
       [respelled.map((row) => row.id), respelled.map((row) => row.from), respelled.map((row) => row.to)],
     )).rowCount;
 
@@ -92,10 +100,11 @@ export async function backfillLguPlaces(db: SqlClient, places: NationalList = na
     const businesses = await tx.query<{ id: string; city: string | null; province: string | null }>(
       'select id, city, province from businesses',
     );
-    const respell = async (column: 'city' | 'province', name: string): Promise<number> => {
+    type BusinessPlace = (typeof businesses.rows)[number];
+    const respell = async (column: 'city' | 'province', name: string, isIt: (row: BusinessPlace) => boolean): Promise<number> => {
       if (name === '') return 0;
       const ids = businesses.rows
-        .filter((row) => row[column] !== null && row[column] !== name && foldName(row[column]) === foldName(name))
+        .filter((row) => row[column] !== null && row[column] !== name && isIt(row))
         .map((row) => row.id);
       if (ids.length === 0) return 0;
       return (await tx.query(
@@ -103,8 +112,9 @@ export async function backfillLguPlaces(db: SqlClient, places: NationalList = na
         [ids, name],
       )).rowCount;
     };
-    const businessCitiesRespelled = await respell('city', lgu.name);
-    const businessProvincesRespelled = await respell('province', lgu.province.name);
+    const businessCitiesRespelled = await respell('city', lgu.name, (row) => inTheLgu(row.city, row.province));
+    const businessProvincesRespelled = await respell('province', lgu.province.name,
+      (row) => foldName(row.province ?? '') === foldName(lgu.province.name));
 
     const left = await tx.query<{ n: number }>(LEFT_FOR_AN_OFFICER);
     return {

@@ -274,6 +274,9 @@
         "firstName": "Maria",
         "middleName": null,
         "lastName": "Santos",
+        "suffix": null,
+        "name": "Maria Santos",
+        "nameSort": "Santos, Maria",
         "mobileNumber": null,
         "street": null,
         "barangay": null,
@@ -302,6 +305,9 @@
         "firstName": "Maria Cristina",
         "middleName": null,
         "lastName": "Santos",
+        "suffix": null,
+        "name": "Maria Cristina Santos",
+        "nameSort": "Santos, Maria Cristina",
         "mobileNumber": null,
         "street": "12 Rizal Street",
         "barangay": "Poblacion Barangay I",
@@ -1093,7 +1099,8 @@
       "contentType": "application/json; charset=utf-8",
       "body": {
         "permitNumber": "FP-2026-000001",
-        "issuedDate": "2026-01-01T00:00:00.000Z"
+        "issuedDate": "2026-01-01T00:00:00.000Z",
+        "issuedOn": "2026-01-01"
       }
     },
     "applicant.applications.permit.beforeRelease": {
@@ -1107,6 +1114,7 @@
       "body": {
         "permitNumber": "FP-2026-000001",
         "issuedDate": "2026-01-01T00:00:00.000Z",
+        "issuedOn": "2026-01-01",
         "scope": "Perimeter fence, 42 linear metres, hollow block on reinforced concrete footing",
         "conditions": [
           "Maintain a 1.5m setback from the property line."
@@ -1389,6 +1397,7 @@
       "body": {
         "permitNumber": "FP-2026-000001",
         "issuedDate": "2026-01-01T00:00:00.000Z",
+        "issuedOn": "2026-01-01",
         "scope": "Perimeter fence, 42 linear metres, hollow block on reinforced concrete footing",
         "conditions": [
           "Maintain a 1.5m setback from the property line."

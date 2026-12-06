@@ -104,8 +104,12 @@ update applicants
 
 -- ── 4. Emails lower-cased (ED-11) ───────────────────────────────────────────
 -- Sign-in already compared email_normalised; the stored address now agrees.
-update accounts set email = email_normalised where email <> email_normalised;
-update access_requests set email = email_normalised where email <> email_normalised;
+-- Only where lower(trim(email)) IS that normalised address, so an address is
+-- never swapped for a different one.
+update accounts set email = email_normalised
+ where email <> email_normalised and lower(trim(email)) = email_normalised;
+update access_requests set email = email_normalised
+ where email <> email_normalised and lower(trim(email)) = email_normalised;
 update applicants
    set holder_facts = jsonb_set(holder_facts, '{email}', to_jsonb(lower(trim(holder_facts ->> 'email'))))
  where holder_facts ? 'email'

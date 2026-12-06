@@ -1,8 +1,8 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { normaliseOneBoxName } from '../../../common/standards/person-name';
 import { normalisePhMobile } from '../../../common/standards/phone';
-import { collapseText, foldText, textOrNull } from '../../../common/standards/text';
-import { matchBarangay, type SitePlaces } from '../../businesses/site-address';
+import { collapseText, textOrNull } from '../../../common/standards/text';
+import { isTheLgu, matchBarangay, type SitePlaces } from '../../businesses/site-address';
 import { manilaDate } from '../../../common/standards/manila-date';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
@@ -110,9 +110,7 @@ function view(row: Row): DeliveryView {
 
 /** The LGU's own name in any case or spacing, with or without "Municipality of"/"City of": the delivery stays in town. */
 function inTheLgu(city: string | null | undefined, places: SitePlaces | undefined): places is SitePlaces {
-  if (places === undefined || places.city === '') return false;
-  const bare = (value: string): string => foldText(value).replace(/^(municipalityof|cityof)/u, '').replace(/city$/u, '');
-  return bare(city ?? '') === bare(places.city);
+  return places !== undefined && isTheLgu(city, places);
 }
 
 /**

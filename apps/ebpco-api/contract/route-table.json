@@ -40,6 +40,7 @@
     "GET /notifications",
     "GET /payment-methods",
     "GET /payments/gcash/checkouts/:checkoutId",
+    "GET /public/status-map",
     "GET /ready",
     "GET /requirements/:permitType",
     "GET /staff/access-requests",

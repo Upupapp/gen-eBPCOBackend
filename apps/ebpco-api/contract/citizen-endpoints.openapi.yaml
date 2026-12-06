@@ -151,15 +151,42 @@ paths:
               type: object
               additionalProperties: false
               required: [firstName, lastName, email, mobileNumber, password]
+              description: |
+                Standards round (6 Dec 2026): names are trimmed, spaces collapsed, and a part
+                typed all lower is capitalised (mixed case is kept as typed); the email is
+                stored lower-cased.
               properties:
                 firstName: { type: string, minLength: 1, maxLength: 100 }
+                middleName:
+                  type: [string, 'null']
+                  maxLength: 100
+                  description: Optional. One letter is saved as an initial ("b" -> "B."). Empty or null means none.
                 lastName: { type: string, minLength: 1, maxLength: 100 }
+                suffix:
+                  type: [string, 'null']
+                  maxLength: 20
+                  description: Optional. Jr., Sr., II, III, IV or V (any case, with or without the period). Empty or null means none.
                 email: { type: string, format: email, maxLength: 320 }
                 mobileNumber:
                   type: string
-                  pattern: '^(09\\d{9}|\\+639\\d{9})$'
-                  description: 09XXXXXXXXX or +639XXXXXXXXX.
+                  description: |
+                    Any way a Philippine mobile is written -- `09XXXXXXXXX`, `+639XXXXXXXXX`,
+                    `639XXXXXXXXX`, `9XXXXXXXXX`, with spaces, dashes, dots or brackets. Stored and
+                    returned as `09XXXXXXXXX` (standards round, 6 Dec 2026). Anything else is a 400.
                 password: { type: string, minLength: 1, maxLength: 512 }
+                dateOfBirth:
+                  type: string
+                  format: date
+                  description: Optional. A real day (YYYY-MM-DD), after 1 January 1900, not in the future, and 18 or over on the Manila day.
+                sex: { type: string, enum: [Male, Female, 'Prefer not to say'] }
+                civilStatus: { type: string, enum: [Single, Married, Widowed, Separated, Divorced] }
+                nationality: { type: string, maxLength: 100, description: 'Optional. Any case of a listed nationality is saved in the list''s spelling ("filipino" -> "Filipino"); others are kept.' }
+                street: { type: string, minLength: 1, maxLength: 200, description: Optional. Spaces collapsed. }
+                barangay: { type: string, description: 'Optional. One of the configured LGU''s barangays (GET /lgu/barangays), any case or spacing; saved in the list''s spelling.' }
+                city: { type: string, description: 'Optional. The configured LGU''s own name (GET /lgu); anything else is a 400.' }
+                province: { type: string, description: 'Optional. The configured LGU''s own province (GET /lgu); anything else is a 400.' }
+                postalCode: { type: string, pattern: '^[0-9]{4}$' }
+                registeredAs: { type: string, enum: [residential, business, both] }
 
   /auth/token:
     post:
@@ -566,12 +593,13 @@ paths:
                       permit:
                         type: object
                         additionalProperties: false
-                        required: [permitNumber, permitType, businessName, issuedDate]
+                        required: [permitNumber, permitType, businessName, issuedDate, issuedOn]
                         properties:
                           permitNumber: { type: string }
                           permitType: { type: string }
                           businessName: { type: [string, 'null'] }
                           issuedDate: { type: string, format: date-time }
+                          issuedOn: { type: string, format: date, description: The Manila day it was issued; show this. }
                   - type: object
                     additionalProperties: false
                     required: [valid, reason, message]
@@ -757,6 +785,47 @@ paths:
           description: The file failed a malware check and was not stored.
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
 
+  /public/status-map:
+    get:
+      operationId: statusMap
+      summary: One key -> label -> colour map per status family (standards round, 6 Dec 2026)
+      description: |
+        Public and static. Every client shows a stored status through this map
+        and keeps no map of its own (ED-33). `colours` are names, not hex: each
+        client keeps its palette for grey, blue, amber, green and red. An
+        unknown key reads as itself, grey. `choices` labels the pick-up /
+        delivery keys (`receiveBy`) and the release methods (ED-17).
+      security: []
+      responses:
+        '200':
+          description: The map.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [colours, families, choices]
+                properties:
+                  colours: { type: array, items: { type: string, enum: [grey, blue, amber, green, red] } }
+                  families:
+                    type: object
+                    description: |
+                      application, applicantStatus, payment (with the derived "Rejected"),
+                      gcashCheckout, document, assessment, release, delivery, business,
+                      verification, accessRequest, recordClaim, staffAccount, citizenAccount;
+                      each maps a stored key to { label, colour }.
+                    additionalProperties:
+                      type: object
+                      additionalProperties:
+                        type: object
+                        required: [label, colour]
+                        properties:
+                          label: { type: string }
+                          colour: { type: string, enum: [grey, blue, amber, green, red] }
+                  choices:
+                    type: object
+                    properties:
+                      receiveBy: { type: object, additionalProperties: { type: string } }
+                      releaseMethod: { type: object, additionalProperties: { type: string } }
   /payment-methods:
     get:
       operationId: listPaymentMethods
@@ -894,10 +963,16 @@ components:
       additionalProperties: false
       required: [recipientName, recipientMobile, addressLine, barangay, city, province]
       properties:
-        recipientName: { type: string }
-        recipientMobile: { type: string, description: 09XXXXXXXXX or +639XXXXXXXXX }
+        recipientName: { type: string, description: 'One box; trimmed, spaces collapsed, an all-lower name capitalised.' }
+        recipientMobile: { type: string, description: 'Any way a Philippine mobile is written; stored and returned as 09XXXXXXXXX.' }
         addressLine: { type: string, description: House number and street, or purok }
-        barangay: { type: string }
+        barangay:
+          type: string
+          description: |
+            When `city` is the configured LGU itself (its name, with or without
+            "Municipality of"/"City of"), one of its barangays (GET
+            /lgu/barangays; any case, with or without "Brgy."), saved in the
+            list's spelling; anything else is a 422. Outside the LGU, as written.
         city: { type: string }
         province: { type: string }
         postalCode: { type: [string, 'null'], pattern: '^[0-9]{4}$' }
@@ -939,8 +1014,8 @@ components:
       properties:
         id: { type: string, format: uuid }
         permitNumber: { type: string }
-        dateIssued: { type: [string, 'null'], format: date }
-        orNumber: { type: [string, 'null'] }
+        dateIssued: { type: [string, 'null'], format: date, description: 'A real day. On the request an empty string is read as null.' }
+        orNumber: { type: [string, 'null'], description: 'Trimmed, spaces collapsed. On the request an empty string is read as null.' }
         status: { type: string, enum: [pending, confirmed, rejected] }
         note: { type: [string, 'null'], description: The officer's reason, when declined }
         createdAt: { type: string, format: date-time }
@@ -1016,15 +1091,23 @@ components:
           type: [string, 'null']
           minLength: 1
           maxLength: 100
-          description: Send `null` to clear. `""` is a 400, not a clear.
+          description: |
+            Send `null` to clear. Since the standards round (6 Dec 2026) the
+            middle name and the suffix are the two exceptions to the rule above:
+            for these two only, `""` also clears. For every other field `""` is a 400, not a clear.
         lastName: { type: string, minLength: 1, maxLength: 100 }
+        suffix:
+          type: [string, 'null']
+          maxLength: 20
+          description: Jr., Sr., II, III, IV or V (any case). `null` or `""` clears it.
         mobileNumber:
           type: string
-          pattern: '^(09\\d{9}|\\+639\\d{9})$'
           description: |
-            `09XXXXXXXXX` or `+639XXXXXXXXX`. **A bare `639XXXXXXXXX` is
-            REFUSED** -- reject it client-side rather than spending a round trip
-            on a 400. Changing this un-verifies the number.
+            Any way a Philippine mobile is written -- `09XXXXXXXXX`,
+            `+639XXXXXXXXX`, a bare `639XXXXXXXXX` (accepted since the standards
+            round, 6 Dec 2026), `9XXXXXXXXX`, with spaces or dashes. Stored as
+            `09XXXXXXXXX`. Changing it to a DIFFERENT number un-verifies it; the
+            same number written another way does not.
         street:
           type: [string, 'null']
           minLength: 1
@@ -1055,13 +1138,16 @@ components:
         firstName: { type: [string, 'null'] }
         middleName: { type: [string, 'null'] }
         lastName: { type: [string, 'null'] }
+        suffix: { type: [string, 'null'], description: 'Jr., Sr., II, III, IV or V; null for none (standards round, 6 Dec 2026).' }
+        name: { type: [string, 'null'], description: 'The display name, "Juan S. Dela Cruz Jr." Show this; never join the parts on a client.' }
+        nameSort: { type: [string, 'null'], description: 'The sorted name, "Dela Cruz, Juan S. Jr.", for lists and exports.' }
         mobileNumber: { type: [string, 'null'] }
         street: { type: [string, 'null'] }
         barangay: { type: [string, 'null'] }
         city: { type: [string, 'null'] }
         province: { type: [string, 'null'] }
         postalCode: { type: [string, 'null'] }
-        dateOfBirth: { type: [string, 'null'] }
+        dateOfBirth: { type: [string, 'null'], format: date }
         sex: { type: [string, 'null'], enum: [Male, Female, 'Prefer not to say', null] }
         civilStatus: { type: [string, 'null'], enum: [Single, Married, Widowed, Separated, Divorced, null] }
         nationality: { type: [string, 'null'] }
@@ -1093,6 +1179,7 @@ components:
         is. Everything else is the profile.
       required:
         [id, kind, email, emailVerifiedAt, firstName, middleName, lastName,
+         suffix, name, nameSort,
          mobileNumber, street, barangay, city, province, postalCode,
          dateOfBirth, sex, civilStatus, nationality,
          mobileVerifiedAt, mobileVerificationCleared]
@@ -1104,6 +1191,9 @@ components:
         firstName: { type: [string, 'null'] }
         middleName: { type: [string, 'null'] }
         lastName: { type: [string, 'null'] }
+        suffix: { type: [string, 'null'], description: 'Jr., Sr., II, III, IV or V; null for none (standards round, 6 Dec 2026).' }
+        name: { type: [string, 'null'], description: 'The display name, "Juan S. Dela Cruz Jr." Show this; never join the parts on a client.' }
+        nameSort: { type: [string, 'null'], description: 'The sorted name, "Dela Cruz, Juan S. Jr.", for lists and exports.' }
         mobileNumber: { type: [string, 'null'] }
         street: { type: [string, 'null'] }
         barangay: { type: [string, 'null'] }
@@ -1128,10 +1218,17 @@ components:
     Permit:
       type: object
       additionalProperties: false
-      required: [permitNumber, issuedDate, scope, conditions, release]
+      required: [permitNumber, issuedDate, issuedOn, scope, conditions, release]
       properties:
         permitNumber: { type: string, examples: ['FP-2026-000001'] }
-        issuedDate: { type: string, format: date-time }
+        issuedDate: { type: string, format: date-time, description: The instant it was issued. }
+        issuedOn:
+          type: string
+          format: date
+          description: |
+            The day it was issued, in Manila (YYYY-MM-DD). Show THIS as the date
+            of issue: an imported permit's instant is Manila midnight, which is
+            the previous day in UTC (standards round, 6 Dec 2026).
         scope:
           type: [string, 'null']
           description: What the permit covers. Null when the officer recorded none.
