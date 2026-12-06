@@ -56,6 +56,9 @@ export interface ApplicationRecord {
   readonly businessId: string | null;
   readonly businessName: string | null;
   readonly location: string | null;
+  /** The site's barangay (one of the LGU's) and street, as sent; null on older filings. */
+  readonly siteBarangay: string | null;
+  readonly siteStreet: string | null;
   readonly classification: string | null;
   readonly pledgedWorkingDays: number | null;
   readonly pledgeDueDate: string | null;
@@ -128,6 +131,10 @@ export function toApplicantView(record: ApplicationRecord): Record<string, unkno
     // Migration 067: residential or for a business, as the application says.
     applyingAs: applyingAsOf(record.form, record.businessId),
     location: record.location,
+    // The parts the location was built from, so a reopened draft fills the
+    // barangay select and street box without parsing the location text.
+    siteBarangay: record.siteBarangay,
+    siteStreet: record.siteStreet,
     // Which permit this renews/amends, if any -- a resumed draft needs this
     // back to re-select the right radio and prefill the claim field.
     renewsPermitNumber: record.renewsPermitNumber,

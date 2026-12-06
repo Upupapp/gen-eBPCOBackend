@@ -810,8 +810,10 @@ paths:
                     type: object
                     description: |
                       application, applicantStatus, payment (with the derived "Rejected"),
-                      gcashCheckout, document, assessment, release, delivery, business,
-                      verification, accessRequest, recordClaim, staffAccount, citizenAccount;
+                      gcashCheckout, document (the scan pipeline), documentReview (an officer's
+                      verdict on one document, documents.review_status; key "" = not yet
+                      reviewed), assessment, release, delivery, business, verification,
+                      accessRequest, recordClaim, staffAccount, citizenAccount;
                       each maps a stored key to { label, colour }.
                     additionalProperties:
                       type: object

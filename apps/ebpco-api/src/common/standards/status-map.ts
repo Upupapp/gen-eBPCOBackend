@@ -83,6 +83,22 @@ export const STATUS_MAP = {
     Cancelled: e('Cancelled', 'grey'),
     Expired: e('Expired', 'grey'),
   },
+  /**
+   * documents.review_status: the officer's verdict on one document (migration
+   * 027; not documents.status, the scan pipeline). The "" key is no review yet
+   * (the column is null): "Not yet reviewed", grey, never the green of done.
+   */
+  documentReview: {
+    '': e('Not yet reviewed', 'grey'),
+    Missing: e('Missing', 'amber'),
+    Uploaded: e('Uploaded', 'blue'),
+    Submitted: e('Submitted', 'blue'),
+    'Under Review': e('Under Review', 'blue'),
+    Accepted: e('Accepted', 'green'),
+    Rejected: e('Rejected', 'red'),
+    'Revision Required': e('Revision Required', 'amber'),
+    Expired: e('Expired', 'red'),
+  },
   /** documents.status. */
   document: {
     Pending: e('Pending', 'blue'),

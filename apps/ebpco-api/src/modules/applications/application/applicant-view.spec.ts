@@ -14,6 +14,8 @@ const record = (overrides: Partial<ApplicationRecord> = {}): ApplicationRecord =
   paymentVerifiedAt: null,
   form: {},
   location: 'Lot 7 Block 3, Barangay Bagumbayan',
+  siteBarangay: 'Bagumbayan',
+  siteStreet: 'Lot 7 Block 3',
   classification: null,
   pledgedWorkingDays: null,
   pledgeDueDate: null,
@@ -29,6 +31,14 @@ const record = (overrides: Partial<ApplicationRecord> = {}): ApplicationRecord =
   renewsPermitNumber: null,
   priorPermitClaim: null,
   ...overrides,
+});
+
+describe('the site parts', () => {
+  it('returns the barangay and street the location was built from, for a reopened draft', () => {
+    expect(toApplicantView(record())).toMatchObject({ siteBarangay: 'Bagumbayan', siteStreet: 'Lot 7 Block 3' });
+    expect(toApplicantView(record({ siteBarangay: null, siteStreet: null })))
+      .toMatchObject({ siteBarangay: null, siteStreet: null });
+  });
 });
 
 describe('no assessment means no amount, anywhere', () => {

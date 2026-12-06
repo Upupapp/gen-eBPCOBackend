@@ -352,4 +352,11 @@ describe('one status map per family (ED-33, ED-34, ED-17, EV-01)', () => {
     expect(Object.keys(CHOICE_LABELS.sex)).toEqual(['Male', 'Female', 'Prefer not to say']);
     expect(statusEntry('verification', 'rejected')).toEqual({ label: 'ID not accepted', colour: 'red' });
   });
+
+  it('has a family for the officer verdict on a document, every stored key of migration 027', () => {
+    expect(Object.keys(STATUS_MAP.documentReview).sort()).toEqual(['', 'Accepted', 'Expired', 'Missing', 'Rejected',
+      'Revision Required', 'Submitted', 'Under Review', 'Uploaded']);
+    expect(statusEntry('documentReview', '')).toEqual({ label: 'Not yet reviewed', colour: 'grey' });
+    expect(statusEntry('documentReview', 'Revision Required').colour).toBe('amber');
+  });
 });

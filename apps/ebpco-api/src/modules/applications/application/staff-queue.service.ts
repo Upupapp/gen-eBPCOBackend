@@ -113,6 +113,9 @@ export interface QueueRow {
    */
   readonly applicantHasPhoto: boolean;
   readonly location: string | null;
+  /** The site's barangay (one of the LGU's) and street; null on older filings. */
+  readonly siteBarangay: string | null;
+  readonly siteStreet: string | null;
   readonly submittedAt: string | null;
   readonly updatedAt: string;
   readonly version: number;
@@ -288,6 +291,8 @@ const QUEUE_SQL = `
     ${sortedNameSql('ap')} as applicant_name_sort,
     (acc.photo_key is not null) as applicant_has_photo,
     a.location,
+    a.site_barangay,
+    a.site_street,
     a.submitted_at,
     a.updated_at,
     -- The paging cursor's timestamp, to the microsecond PostgreSQL keeps. The
@@ -957,6 +962,8 @@ export class StaffQueueService {
       applicantNameSort: row['applicant_name_sort'] as string,
       applicantHasPhoto: row['applicant_has_photo'] === true,
       location: (row['location'] as string | null) ?? null,
+      siteBarangay: (row['site_barangay'] as string | null) ?? null,
+      siteStreet: (row['site_street'] as string | null) ?? null,
       submittedAt: submitted === null || submitted === undefined ? null : new Date(submitted as string).toISOString(),
       updatedAt: new Date(row['updated_at'] as string).toISOString(),
       version: wholeFrom('version', row['version'], parseCount),

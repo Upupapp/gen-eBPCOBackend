@@ -117,6 +117,20 @@ describe('filing an application', () => {
     expect(body.payment).toEqual({ status: 'Not Yet Available' });
   });
 
+  it('gives the site barangay and street back on every read, so a reopened draft needs no parsing', async () => {
+    const filed = await post('/applications', maria,
+      submission({ location: undefined, siteBarangay: 'Lumil', siteStreet: '12 Rizal St.' }));
+    expect(filed.statusCode).toBe(201);
+    const id = filed.json<{ id: string }>().id;
+
+    for (const view of [filed.json<Record<string, unknown>>(),
+      (await get(`/applications/${id}`, maria)).json<Record<string, unknown>>()]) {
+      expect(view).toMatchObject({
+        siteBarangay: 'Lumil', siteStreet: '12 Rizal St.', location: '12 Rizal St., Barangay Lumil, San Jose, Batangas',
+      });
+    }
+  });
+
   it('stores what the applicant typed, which it used to discard', async () => {
     // `form` reached the controller, was parsed, and was dropped. An officer
     // opening the application saw a permit type, a location and a stack of
