@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { plural } from '../standards/plural';
 
 /**
  * Zod's own validation texts, worded as zod 3 wrote them.
@@ -11,6 +12,9 @@ import { z } from 'zod';
  *
  * Only zod's fallbacks come from here. A `message` the code sets on a schema
  * or an `addIssue` still wins, as it always did.
+ *
+ * Standards round (6 Dec 2026, EV-22): counts read "1 character" / "3 characters"
+ * and "1 item", never "character(s)" or "element(s)".
  */
 export function zodV3Message(issue: z.core.$ZodRawIssue): string | undefined {
   const i = issue as unknown as Record<string, unknown>;
@@ -35,9 +39,9 @@ export function zodV3Message(issue: z.core.$ZodRawIssue): string | undefined {
       const inclusive = i['inclusive'] !== false;
       switch (i['origin']) {
         case 'array':
-          return `Array must contain ${exact ? 'exactly' : inclusive ? 'at least' : 'more than'} ${n} element(s)`;
+          return `Array must contain ${exact ? 'exactly' : inclusive ? 'at least' : 'more than'} ${plural(Number(n), 'item')}`;
         case 'string':
-          return `String must contain ${exact ? 'exactly' : inclusive ? 'at least' : 'over'} ${n} character(s)`;
+          return `String must contain ${exact ? 'exactly' : inclusive ? 'at least' : 'over'} ${plural(Number(n), 'character')}`;
         case 'number':
         case 'int':
         case 'bigint':
@@ -54,9 +58,9 @@ export function zodV3Message(issue: z.core.$ZodRawIssue): string | undefined {
       const inclusive = i['inclusive'] !== false;
       switch (i['origin']) {
         case 'array':
-          return `Array must contain ${exact ? 'exactly' : inclusive ? 'at most' : 'less than'} ${n} element(s)`;
+          return `Array must contain ${exact ? 'exactly' : inclusive ? 'at most' : 'less than'} ${plural(Number(n), 'item')}`;
         case 'string':
-          return `String must contain ${exact ? 'exactly' : inclusive ? 'at most' : 'under'} ${n} character(s)`;
+          return `String must contain ${exact ? 'exactly' : inclusive ? 'at most' : 'under'} ${plural(Number(n), 'character')}`;
         case 'number':
         case 'int':
           return `Number must be ${exact ? 'exactly' : inclusive ? 'less than or equal to' : 'less than'} ${n}`;

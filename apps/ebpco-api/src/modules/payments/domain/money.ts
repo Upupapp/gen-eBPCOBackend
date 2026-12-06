@@ -82,9 +82,39 @@ export function parseCentavos(value: unknown): Centavos {
   throw new MoneyError(`${JSON.stringify(value)} is not a whole number of centavos`);
 }
 
-/** For display only. Never used to compute anything. */
+/**
+ * For display only. Never used to compute anything. THE money format of this
+ * service (standards round, 6 Dec 2026): "₱1,234.00", as every screen and
+ * paper shows it -- never "PHP 1,234.00".
+ */
 export function formatPeso(amount: Centavos): string {
   const pesos = Math.floor(amount / 100);
   const remainder = amount % 100;
-  return `PHP ${pesos.toLocaleString('en-PH')}.${remainder.toString().padStart(2, '0')}`;
+  return `₱${pesos.toLocaleString('en-PH')}.${remainder.toString().padStart(2, '0')}`;
+}
+
+/**
+ * THE peso parser: an amount a person typed or a file holds, in pesos
+ * ("1,234.5", "₱1,234.50", "PHP 1234", 1234.5), to whole centavos. At most two
+ * decimals and at most `max` centavos; null when the text is not such an
+ * amount (never rounded: "1,234.567" is refused, not guessed).
+ */
+export function pesosToCentavos(value: unknown, max: number = MAX_CENTAVOS): Centavos | null {
+  let text: string;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    text = String(value);
+  } else if (typeof value === 'string') {
+    text = value;
+  } else {
+    return null;
+  }
+  const cleaned = text.trim().replace(/^(?:₱|php|p)\s*/iu, '').replace(/,/gu, '');
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/u.exec(cleaned);
+  if (!match) return null;
+  const whole = Number(match[1]);
+  const cents = Number((match[2] ?? '').padEnd(2, '0'));
+  const total = whole * 100 + cents;
+  if (!Number.isSafeInteger(total) || total > max) return null;
+  return centavos(total);
 }

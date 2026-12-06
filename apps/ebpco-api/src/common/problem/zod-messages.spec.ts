@@ -24,11 +24,11 @@ describe('zod messages', () => {
   });
 
   it('words lengths and bounds as before', () => {
-    expect(messages(z.string().min(3), 'ab')).toEqual(['String must contain at least 3 character(s)']);
-    expect(messages(z.string().max(2), 'abc')).toEqual(['String must contain at most 2 character(s)']);
-    expect(messages(z.string().length(4), 'abc')).toEqual(['String must contain exactly 4 character(s)']);
-    expect(messages(z.array(z.string()).min(1), [])).toEqual(['Array must contain at least 1 element(s)']);
-    expect(messages(z.array(z.string()).max(1), ['a', 'b'])).toEqual(['Array must contain at most 1 element(s)']);
+    expect(messages(z.string().min(3), 'ab')).toEqual(['String must contain at least 3 characters']);
+    expect(messages(z.string().max(2), 'abc')).toEqual(['String must contain at most 2 characters']);
+    expect(messages(z.string().length(4), 'abc')).toEqual(['String must contain exactly 4 characters']);
+    expect(messages(z.array(z.string()).min(1), [])).toEqual(['Array must contain at least 1 item']);
+    expect(messages(z.array(z.string()).max(1), ['a', 'b'])).toEqual(['Array must contain at most 1 item']);
     expect(messages(z.number().min(1), 0)).toEqual(['Number must be greater than or equal to 1']);
     expect(messages(z.number().positive(), 0)).toEqual(['Number must be greater than 0']);
     expect(messages(z.number().max(10), 11)).toEqual(['Number must be less than or equal to 10']);

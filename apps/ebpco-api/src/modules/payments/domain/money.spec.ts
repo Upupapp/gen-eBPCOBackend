@@ -126,9 +126,9 @@ describe('reading an amount from outside', () => {
 
 describe('display', () => {
   it('formats centavos as pesos without ever being used to compute', () => {
-    expect(formatPeso(centavos(1_260_250))).toBe('PHP 12,602.50');
-    expect(formatPeso(centavos(5))).toBe('PHP 0.05');
-    expect(formatPeso(centavos(0))).toBe('PHP 0.00');
+    expect(formatPeso(centavos(1_260_250))).toBe('₱12,602.50');
+    expect(formatPeso(centavos(5))).toBe('₱0.05');
+    expect(formatPeso(centavos(0))).toBe('₱0.00');
   });
 
   it('never loses a centavo in formatting', () => {
