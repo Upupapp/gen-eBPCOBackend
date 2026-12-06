@@ -258,6 +258,41 @@ describe('a verified citizen who changes their own name is checked again', () =>
     expect(await statusOf(citizen.token)).toBe('verified');
   });
 
+  it('stays verified for the same name re-sent as parts, with an accent, a period or "Ma." (no meaningful change)', async () => {
+    const citizen = await signUp('residential');
+    const admin = await administrator();
+    await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, {});
+    // As stored before the standards round: the suffix typed in the last
+    // name, a bare middle initial, no accent, "Ma." for Maria.
+    await db.query(
+      `update applicants set first_name = 'Ma. Rosa', middle_name = 'B', last_name = 'Pena Jr.', suffix = null
+        where account_id = $1`, [citizen.id]);
+
+    const resent = await send('PATCH', '/me', citizen.token,
+      { firstName: 'Maria Rosa', middleName: 'b', lastName: 'Peña', suffix: 'Jr.' });
+
+    expect(resent.statusCode).toBe(200);
+    expect(resent.json()).toMatchObject({ lastName: 'Peña', suffix: 'Jr.', middleName: 'B.' });
+    expect(await statusOf(citizen.token)).toBe('verified');
+  });
+
+  it('is checked again when a suffix is added, changed or removed (a legal-name change)', async () => {
+    const citizen = await signUp('residential');
+    const admin = await administrator();
+    await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, {});
+
+    await send('PATCH', '/me', citizen.token, { suffix: 'Jr.' });
+    expect(await statusOf(citizen.token)).toBe('unsubmitted');
+
+    await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, {});
+    await send('PATCH', '/me', citizen.token, { suffix: 'III' });
+    expect(await statusOf(citizen.token)).toBe('unsubmitted');
+
+    await send('POST', `/staff/citizens/${citizen.id}/verify`, admin.token, {});
+    await send('PATCH', '/me', citizen.token, { suffix: '' });
+    expect(await statusOf(citizen.token)).toBe('unsubmitted');
+  });
+
   it('stays verified when an officer corrects the name from the Citizens screen', async () => {
     const citizen = await signUp('residential');
     const admin = await administrator();

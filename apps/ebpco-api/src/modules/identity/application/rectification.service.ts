@@ -1,5 +1,6 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { normalisePhMobile } from '../../../common/standards/phone';
+import { sameLegalName } from '../../../common/standards/person-name';
 import { AuditService } from '../../compliance/application/audit.service';
 import { announceVerificationRequest } from './citizen-verification.service';
 import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
@@ -39,11 +40,6 @@ export type RectificationResult =
     readonly verificationReopened: 'pending' | 'unsubmitted' | null;
   }
   | { readonly ok: false; readonly reason: 'no-profile'; readonly detail: string };
-
-/** Case, spacing and a trailing blank are not a different name. */
-function nameKey(value: string | null | undefined): string {
-  return (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-}
 
 export class RectificationService {
   private readonly audit: AuditService;
@@ -158,13 +154,21 @@ export class RectificationService {
       // as verified under a name no officer ever checked -- the same reason
       // changing the number un-verifies the number below. Self-service only:
       // an officer correcting a typo from the Citizens screen is the check.
-      const nameChanged = (['firstName', 'middleName', 'lastName', 'suffix'] as const).some((key) => {
-        if (!has(key)) return false;
-        const previous = key === 'firstName' ? before.first_name
-          : key === 'middleName' ? before.middle_name
-            : key === 'lastName' ? before.last_name : before.suffix;
-        return nameKey(options[key]) !== nameKey(previous);
-      });
+      //
+      // Only a MEANINGFUL change reopens it (sameLegalName): case, spacing,
+      // accents (ñ = n), periods, "Ma." for Maria, or the same words re-sent
+      // in other parts ("Dela Cruz Jr." -> "Dela Cruz" + "Jr.") are the name
+      // the officer already checked. A word added, changed or removed, the
+      // suffix included, is a legal-name change the ID must show.
+      const pick = (key: 'firstName' | 'middleName' | 'lastName' | 'suffix', previous: string | null) =>
+        (has(key) ? options[key] : previous);
+      const nameChanged = !sameLegalName(
+        { first: before.first_name, middle: before.middle_name, last: before.last_name, suffix: before.suffix },
+        {
+          first: pick('firstName', before.first_name), middle: pick('middleName', before.middle_name),
+          last: pick('lastName', before.last_name), suffix: pick('suffix', before.suffix),
+        },
+      );
       let verificationReopened: 'pending' | 'unsubmitted' | null = null;
       if (options.byStaff !== true && nameChanged && before.verification_status === 'verified') {
         verificationReopened = before.has_id ? 'pending' : 'unsubmitted';

@@ -248,6 +248,33 @@ export function nameSearchWords(query: string | null | undefined): string[] {
     .filter((word) => word !== '');
 }
 
+interface LegalNameParts {
+  readonly first?: string | null | undefined;
+  readonly middle?: string | null | undefined;
+  readonly last?: string | null | undefined;
+  readonly suffix?: string | null | undefined;
+}
+
+/** A name's words for "is it the same legal name?": folded as for search, with "Ma." read as Maria. */
+function legalNameWords(parts: LegalNameParts): string[] {
+  return [parts.first, parts.middle, parts.last, parts.suffix]
+    .flatMap((part) => (part ?? '').split(/\s+/u))
+    .map((word) => (/^ma\.$/iu.test(word) ? 'maria' : word))
+    .flatMap((word) => nameSearchWords(word));
+}
+
+/**
+ * Whether two sets of name parts are the same legal name, the test for
+ * whether a verified citizen's ID must be checked again. The same: case,
+ * spacing, accents (ñ = n), periods ("B" / "B."), "Ma." for Maria, and the
+ * same words re-sent in different parts ("Dela Cruz Jr." as last name, or
+ * "Dela Cruz" + suffix "Jr."). Not the same: any word added, changed or
+ * removed, the suffix included (Jr. added, changed or dropped).
+ */
+export function sameLegalName(before: LegalNameParts, after: LegalNameParts): boolean {
+  return legalNameWords(before).join(' ') === legalNameWords(after).join(' ');
+}
+
 // ── The same formats in SQL, for names joined in a query (ED-05) ─────────────
 
 const part = (alias: string, column: string): string => `nullif(trim(${alias}.${column}), '')`;

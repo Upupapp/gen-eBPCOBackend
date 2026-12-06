@@ -113,9 +113,21 @@ beforeAll(async () => {
     `insert into generated_permits (application_id, permit_number, issued_date, generated_by)
      values ($1, 'bp 2019-0412', '2019-12-01T00:00:00+08:00', $2)`,
     [PART, OFFICER]);
+  // One citizen waiting for an officer, so "untouched" is not just the default.
+  await db.query(`update applicants set verification_status = 'pending' where id = $1`, [DOUBT]);
+  verificationBefore = await verifications();
 
   await migrate(db, ALL);
 });
+
+/** Every applicant's verification columns, as text, to compare before and after. */
+async function verifications(): Promise<string> {
+  const { rows } = await db.query<Record<string, unknown>>(
+    `select id, verification_status, verification_submitted_at, verification_decided_at, verification_decided_by
+       from applicants order by id`);
+  return JSON.stringify(rows);
+}
+let verificationBefore = '';
 
 afterAll(async () => {
   await db.close();
@@ -328,6 +340,14 @@ describe('082: the owner decisions, schema side', () => {
 });
 
 describe('083: names in capitals written in normal case (owner, ED-03)', () => {
+  it('never reopens a verification: 081 moved suffixes and 083 re-cased names, the same legal names', async () => {
+    expect(await verifications()).toBe(verificationBefore);
+    const { rows } = await db.query<{ id: string; verification_status: string }>(
+      'select id, verification_status from applicants');
+    const byId = new Map(rows.map((row) => [row.id, row.verification_status]));
+    expect([byId.get(JUAN), byId.get(HOLDER), byId.get(DOUBT)]).toEqual(['verified', 'verified', 'pending']);
+  });
+
   it('re-cases a name surely in capitals, keeping roman numerals, n-tilde safe', async () => {
     const { rows } = await db.query<{ id: string; first_name: string; middle_name: string | null; last_name: string }>(
       'select id, first_name, middle_name, last_name from applicants');

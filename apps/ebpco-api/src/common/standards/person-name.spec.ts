@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import {
   RECASE_ALL_CAPS, displayName, middleInitial, nameSearchWords, normaliseMiddle, normaliseNamePart,
-  normaliseOneBoxName, normalisePersonName, normaliseSuffix, officialName, sortedName, splitOneBoxName,
+  normaliseOneBoxName, normalisePersonName, normaliseSuffix, officialName, sameLegalName, sortedName, splitOneBoxName,
 } from './person-name';
 
 /**
@@ -120,5 +120,40 @@ describe('name search words (ED-07)', () => {
     expect(nameSearchWords('Dela Cruz, Juan S.')).toEqual(['dela', 'cruz', 'juan', 's']);
     expect(nameSearchWords('  Peña ')).toEqual(['pena']);
     expect(nameSearchWords('')).toEqual([]);
+  });
+});
+
+describe('the same legal name (when a verified citizen is checked again)', () => {
+  const juan = { first: 'Juan', middle: 'Santos', last: 'Dela Cruz', suffix: 'Jr.' };
+
+  it.each([
+    ['case and spacing', { first: 'JUAN', middle: ' santos ', last: 'dela   cruz', suffix: 'JR.' }],
+    ['the suffix typed in the last name', { first: 'Juan', middle: 'Santos', last: 'Dela Cruz Jr.', suffix: null }],
+    ['the middle name moved into the first', { first: 'Juan Santos', middle: null, last: 'Dela Cruz', suffix: 'Jr.' }],
+  ])('is the same name: %s', (_why, after) => {
+    expect(sameLegalName(juan, after)).toBe(true);
+  });
+
+  it('folds ñ, periods and "Ma."', () => {
+    expect(sameLegalName({ first: 'Niño', last: 'Peña' }, { first: 'Nino', last: 'Pena' })).toBe(true);
+    expect(sameLegalName({ first: 'Rosa', middle: 'B', last: 'Reyes' }, { first: 'Rosa', middle: 'B.', last: 'Reyes' }))
+      .toBe(true);
+    expect(sameLegalName({ first: 'Ma. Luisa', last: 'Reyes' }, { first: 'Maria Luisa', last: 'Reyes' })).toBe(true);
+  });
+
+  it.each([
+    ['a different first name', { ...juan, first: 'Jose' }],
+    ['a different middle name', { ...juan, middle: 'Bautista' }],
+    ['a different last name', { ...juan, last: 'Santos' }],
+    ['a suffix changed', { ...juan, suffix: 'III' }],
+    ['a suffix removed', { ...juan, suffix: null }],
+    ['a middle name removed', { ...juan, middle: null }],
+  ])('is a different name: %s', (_why, after) => {
+    expect(sameLegalName(juan, after)).toBe(false);
+  });
+
+  it('counts a suffix added as a different name', () => {
+    expect(sameLegalName({ first: 'Juan', last: 'Dela Cruz' }, { first: 'Juan', last: 'Dela Cruz', suffix: 'Jr.' }))
+      .toBe(false);
   });
 });
