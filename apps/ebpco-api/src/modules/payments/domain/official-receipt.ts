@@ -36,7 +36,7 @@ export async function receiptAlreadyUsed(
   const found = await db.query<{ reference_number: string }>(
     `select a.reference_number
        from payments p join applications a on a.id = p.application_id
-      where upper(trim(p.official_receipt_number)) = upper(trim($1))
+      where p.official_receipt_number_key = upper(regexp_replace($1, '[^A-Za-z0-9]', '', 'g'))
         and ($2::uuid is null or p.id <> $2)
       limit 1`,
     [officialReceiptNumber, exceptPaymentId],

@@ -1,6 +1,7 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 import { wordingOf } from '../../lgu-settings/domain/lgu';
+import { displayNameSql } from '../../../common/standards/person-name';
 import { AuditService } from '../../compliance/application/audit.service';
 import { holdsSuperAdmin } from '../../identity/application/super-admin-guard';
 import { IN_PROGRESS_STATUSES } from '../../businesses/in-progress-statuses';
@@ -104,7 +105,7 @@ export class ArchiveService {
       archived_at: Date | null; archive_remarks: string | null; by_name: string | null;
     }>(
       `select a.id, a.reference_number, a.permit_type, a.lifecycle_status, a.archived_at, a.archive_remarks,
-              trim(concat_ws(' ', ap.first_name, ap.last_name)) as applicant, ${WHO} as by_name
+              ${displayNameSql('ap')} as applicant, ${WHO} as by_name
          from applications a
          left join applicants ap on ap.id = a.applicant_id
          left join accounts by_account on by_account.id = a.archived_by
@@ -125,7 +126,7 @@ export class ArchiveService {
       roles: string[] | null; removed_at: Date | null; removed_reason: string | null; by_name: string | null;
     }>(
       `select a.id, a.kind, a.email, a.full_name, a.removed_at, a.removed_reason,
-              trim(concat_ws(' ', ap.first_name, ap.last_name)) as citizen,
+              ${displayNameSql('ap')} as citizen,
               array(select r.role from account_roles r where r.account_id = a.id) as roles,
               ${WHO} as by_name
          from accounts a
@@ -156,7 +157,7 @@ export class ArchiveService {
       by_name: string | null; reason: string | null; reference: string | null; logged: boolean;
     }>(
       `select a.id, a.erased_at,
-              trim(concat_ws(' ', ap.first_name, ap.last_name)) as citizen,
+              ${displayNameSql('ap')} as citizen,
               req.by_name, req.reason, req.reference,
               exists (select 1 from audit_events e
                        where e.action = 'account.erased' and e.subject_id = a.id::text) as logged
@@ -198,7 +199,7 @@ export class ArchiveService {
       archived_at: Date | null; archive_reason: string | null; by_name: string | null;
     }>(
       `select b.id, b.name, b.registration_number, b.archived_at, b.archive_reason,
-              trim(concat_ws(' ', ap.first_name, ap.last_name)) as owner, ${WHO} as by_name
+              ${displayNameSql('ap')} as owner, ${WHO} as by_name
          from businesses b
          left join applicants ap on ap.id = b.owner_applicant_id
          left join accounts by_account on by_account.id = b.archived_by

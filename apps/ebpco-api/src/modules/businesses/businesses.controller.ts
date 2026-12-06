@@ -1,4 +1,9 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Req } from '@nestjs/common';
+import {
+  businessNameField, businessStreetField, fixedCityField, fixedPlace, fixedProvinceField,
+  registrationOnRecord, registrationTakenDetail, sameNameWarnings,
+} from './business-standards';
+import { identifierKey } from '../../common/standards/identifier';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../common/problem/problem';
@@ -31,15 +36,17 @@ import { filedUnder, registrationDateField, registrationNumberField } from './re
  * it was not honoured, and would believe it had registered a business in
  * someone else's name.
  */
+// Standards round (6 Dec 2026): name and street trimmed and spaces
+// collapsed, city/province always the configured LGU's own (`business-standards.ts`).
 const businessShape = z.object({
-  name: z.string().min(1).max(200),
+  name: businessNameField,
   category: z.enum(BUSINESS_CATEGORIES),
-  street: z.string().min(1).max(200),
+  street: businessStreetField,
   // One of the configured LGU's barangays, checked after parsing
   // (LguSettingsService.withBarangay) and stored as the PSGC spells it.
   barangay: z.string().trim().min(1).max(120),
-  city: z.string().min(1).max(120),
-  province: z.string().min(1).max(120),
+  city: fixedCityField,
+  province: fixedProvinceField,
   registrationNumber: registrationNumberField,
   dateRegistered: registrationDateField,
 }).strict();
@@ -59,14 +66,14 @@ const businessShape = z.object({
  * (`staff-businesses.controller.ts`, with a reason on the record).
  */
 const businessUpdateShape = z.object({
-  name: z.string().min(1).max(200),
+  name: businessNameField,
   category: z.enum(BUSINESS_CATEGORIES),
-  street: z.string().min(1).max(200),
+  street: businessStreetField,
   // One of the configured LGU's barangays, checked after parsing
   // (LguSettingsService.withBarangay) and stored as the PSGC spells it.
   barangay: z.string().trim().min(1).max(120),
-  city: z.string().min(1).max(120),
-  province: z.string().min(1).max(120),
+  city: fixedCityField,
+  province: fixedProvinceField,
   registrationNumber: registrationNumberField.optional(),
   dateRegistered: registrationDateField.optional(),
 }).strict();
@@ -134,6 +141,8 @@ export class BusinessesController {
   ): Promise<Record<string, unknown>> {
     const accountId = accountOf(request);
     const input = await this.lgu.withBarangay(parse(businessShape, body));
+    // ED-13: the city and province are the configured LGU's own, whatever was sent.
+    const place = fixedPlace(await this.lgu.configured());
 
     const applicant = await this.db.query<{ id: string }>(
       'select id from applicants where account_id = $1', [accountId],
@@ -146,6 +155,17 @@ export class BusinessesController {
       );
     }
 
+    // ED-29: the same registration number (compared by key) is not
+    // registered twice. ED-08: the same owner and the same name is a warning.
+    const holder = await registrationOnRecord(this.db, input.registrationNumber, { ownerApplicantId: applicantId });
+    if (holder !== null) {
+      throw new ProblemException(
+        ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT,
+        registrationTakenDetail(holder, wordingOf(await this.lgu.current()).office.obo),
+      );
+    }
+    const warnings = await sameNameWarnings(this.db, { ownerApplicantId: applicantId, name: input.name });
+
     // The owner comes from the token, never from the body. A `ownerApplicantId`
     // field would be an endpoint for registering a business in someone else's
     // name.
@@ -157,11 +177,11 @@ export class BusinessesController {
                  registration_number, to_char(date_registered, 'YYYY-MM-DD') as date_registered, status`,
       [
         applicantId, input.name, input.category, input.street, input.barangay,
-        input.city, input.province, input.registrationNumber, input.dateRegistered,
+        place.city, place.province, input.registrationNumber, input.dateRegistered,
       ],
     );
 
-    return onTheWire((inserted.rows as unknown as Record<string, unknown>[])[0] ?? {});
+    return { ...onTheWire((inserted.rows as unknown as Record<string, unknown>[])[0] ?? {}), warnings };
   }
 
   /**
@@ -180,14 +200,26 @@ export class BusinessesController {
   ): Promise<Record<string, unknown>> {
     const accountId = accountOf(request);
     const input = await this.lgu.withBarangay(parse(businessUpdateShape, body));
+    const place = fixedPlace(await this.lgu.configured());
 
-    const owned = await this.db.query<{ id: string }>(
-      `select b.id from businesses b
+    const owned = await this.db.query<{ id: string; owner_applicant_id: string }>(
+      `select b.id, b.owner_applicant_id from businesses b
          join applicants ap on ap.id = b.owner_applicant_id
         where b.id = $1 and ap.account_id = $2`,
       [businessId, accountId],
     );
     if (owned.rows[0] === undefined) throw ProblemException.notFound('No such business.');
+    const ownerApplicantId = owned.rows[0].owner_applicant_id;
+    if (input.registrationNumber !== undefined) {
+      const holder = await registrationOnRecord(this.db, input.registrationNumber,
+        { ownerApplicantId, exceptBusinessId: businessId });
+      if (holder !== null) {
+        throw new ProblemException(
+          ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT,
+          registrationTakenDetail(holder, wordingOf(await this.lgu.current()).office.obo),
+        );
+      }
+    }
 
     const correctsRegistration = input.registrationNumber !== undefined || input.dateRegistered !== undefined;
     if (correctsRegistration) {
@@ -196,7 +228,7 @@ export class BusinessesController {
            from businesses where id = $1`, [businessId],
       );
       const changes = (input.registrationNumber !== undefined
-          && input.registrationNumber !== current.rows[0]?.registration_number)
+          && identifierKey(input.registrationNumber) !== identifierKey(current.rows[0]?.registration_number))
         || (input.dateRegistered !== undefined && input.dateRegistered !== current.rows[0]?.date_registered);
       if (changes && await filedUnder(this.db, businessId)) {
         const lgu = wordingOf(await this.lgu.current());
@@ -217,11 +249,12 @@ export class BusinessesController {
         where id = $1
         returning id, name, category, street, barangay, city, province,
                   registration_number, to_char(date_registered, 'YYYY-MM-DD') as date_registered, status`,
-      [businessId, input.name, input.category, input.street, input.barangay, input.city, input.province,
+      [businessId, input.name, input.category, input.street, input.barangay, place.city, place.province,
        input.registrationNumber ?? null, input.dateRegistered ?? null],
     );
+    const warnings = await sameNameWarnings(this.db, { ownerApplicantId, name: input.name, exceptBusinessId: businessId });
 
-    return onTheWire((updated.rows as unknown as Record<string, unknown>[])[0] ?? {});
+    return { ...onTheWire((updated.rows as unknown as Record<string, unknown>[])[0] ?? {}), warnings };
   }
 
   /**

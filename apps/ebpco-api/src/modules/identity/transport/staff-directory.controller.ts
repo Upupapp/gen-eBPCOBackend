@@ -1,6 +1,8 @@
 import {
   Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Req,
 } from '@nestjs/common';
+import { resolveStaffName, staffNameParts } from '../../../common/standards/fields';
+import { emailField } from '../../../common/standards/email';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../../common/problem/problem';
@@ -25,10 +27,13 @@ const roleShape = z.string().refine(isStaffRole, {
 });
 
 const createShape = z.object({
-  email: z.string().trim().email().max(320),
+  email: emailField,
   // The officer's own name, shown on every decision they make. Optional only
-  // because accounts made before names were recorded exist.
+  // because accounts made before names were recorded exist. Standards round
+  // (6 Dec 2026): or the four parts, joined into it ("Nina B. Ocampo Jr.");
+  // never an email address.
   fullName: z.string().trim().min(2).max(200).optional(),
+  ...staffNameParts,
   // An account with no roles is legitimate: created now, assigned when the
   // officer's posting is confirmed. It simply has no staff scope until then.
   roles: z.array(roleShape).max(10).default([]),
@@ -43,12 +48,21 @@ const disableShape = z.object({
 }).strict();
 
 const patchShape = z.object({
-  email: z.string().trim().email().max(320).optional(),
+  email: emailField.optional(),
   // The name shown on the officer's decisions. Correctable, unlike the address.
   fullName: z.string().trim().min(2).max(200).optional(),
-}).strict().refine((body) => body.email !== undefined || body.fullName !== undefined, {
+  ...staffNameParts,
+}).strict().refine((body) => body.email !== undefined || body.fullName !== undefined
+  || body.firstName !== undefined || body.lastName !== undefined, {
   message: 'Nothing to change: send fullName.',
 });
+
+/** The one stored staff name (ED-04): normalised, joined from parts, never an email; 422 otherwise. */
+function staffName(input: Parameters<typeof resolveStaffName>[0]): string | undefined {
+  const result = resolveStaffName(input);
+  if ('problem' in result) throw ProblemException.validation([result.problem]);
+  return result.name;
+}
 
 function parse<T>(shape: z.ZodType<T>, value: unknown): T {
   const result = shape.safeParse(value);
@@ -186,10 +200,11 @@ export class StaffDirectoryController {
     @Req() request: AuthenticatedRequest, @Body() body: unknown,
   ): Promise<Record<string, unknown>> {
     const input = parse(createShape, body);
+    const fullName = staffName(input);
     const actor = await actorOf(request, this.directory);
     const result = await this.directory.create({
       email: input.email,
-      ...(input.fullName === undefined ? {} : { fullName: input.fullName }),
+      ...(fullName === undefined ? {} : { fullName }),
       roles: input.roles,
       actor: actor.accountId,
       actorRole: actor.role,
@@ -229,9 +244,13 @@ export class StaffDirectoryController {
         + 're-verification that has not been built. Delete the account and create the new address instead.',
       );
     }
+    const fullName = staffName(input);
+    if (fullName === undefined) {
+      throw ProblemException.validation([{ pointer: '/fullName', message: 'Nothing to change: send fullName.' }]);
+    }
     const actor = await actorOf(request, this.directory);
     const result = await this.directory.rename({
-      id: userId, fullName: input.fullName!, actor: actor.accountId, actorRole: actor.role,
+      id: userId, fullName, actor: actor.accountId, actorRole: actor.role,
     });
     if (!result.ok) refuse(result);
     return { ...result.user };

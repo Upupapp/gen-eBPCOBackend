@@ -1,6 +1,14 @@
 import {
   Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Query, Req, Res,
 } from '@nestjs/common';
+import { optionalMiddleName, optionalSuffix, requiredNamePart } from '../../../common/standards/fields';
+import { emailField } from '../../../common/standards/email';
+import { optionalPhMobileField } from '../../../common/standards/phone';
+import { textOrNull } from '../../../common/standards/text';
+import {
+  businessNameField, businessStreetField, fixedCityField, fixedPlace, fixedProvinceField,
+} from '../../businesses/business-standards';
+import { siteBarangayField, siteOf, sitePatchOf, sitePlacesFor } from '../../businesses/site-address';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 
@@ -95,40 +103,45 @@ function callerOf(request: AuthenticatedRequest): Caller {
 }
 
 const onBehalfShape = z.object({
+  // Standards round (6 Dec 2026): normalised name parts with the suffix,
+  // the email lower-cased, the mobile stored 09XXXXXXXXX ("+63 9XX XXX XXXX"
+  // accepted; blank or "Not provided" is none).
   applicant: z.object({
-    firstName: z.string().min(1).max(80),
+    firstName: requiredNamePart,
     /** Kept on a new applicant record (migration 036), same as self-service sign-up; not part of the returning-name check. */
-    middleName: z.string().max(80).optional(),
-    lastName: z.string().min(1).max(80),
+    middleName: optionalMiddleName,
+    lastName: requiredNamePart,
+    suffix: optionalSuffix,
     // Required, and the schema is why: `applicants.account_id` is NOT NULL and
     // an account needs a unique address. A walk-in with no email cannot be
     // filed for until that constraint changes — which is a schema decision.
-    email: z.string().trim().email().max(320),
-    mobileNumber: z.string().min(7).max(20).optional(),
+    email: emailField,
+    mobileNumber: optionalPhMobileField,
     /**
      * The applicant's OWN address (migration 036) — where the office writes
      * to them, distinct from the business's address below. The intake form
      * asked for it and then dropped it; now it is kept on a NEW applicant
      * record. An existing applicant's address is theirs to change.
      */
-    street: z.string().max(200).optional(),
+    street: z.string().max(200).optional().transform((value) => textOrNull(value) ?? undefined),
     // One of the configured LGU's barangays, checked after parsing.
     barangay: z.string().trim().min(1).max(120).optional(),
   }).strict(),
   // One or the other, never both: `business` registers a new one, `businessId`
   // names an existing one already owned by this applicant.
   business: z.object({
-    name: z.string().min(1).max(200),
+    name: businessNameField,
     // The real, current `businesses.category` vocabulary (migration 041) —
     // this had drifted to an older six-value list missing
     // Construction/Transport/Agriculture, so an officer assisting a walk-in
     // citizen who wanted exactly one of those three could never file it.
     category: z.enum(BUSINESS_CATEGORIES),
-    street: z.string().min(1).max(200),
-    // One of the configured LGU's barangays, checked after parsing.
+    street: businessStreetField,
+    // One of the configured LGU's barangays, checked after parsing; the city
+    // and province are the LGU's own whatever is sent (fixedPlace, ED-13).
     barangay: z.string().trim().min(1).max(120),
-    city: z.string().min(1).max(120),
-    province: z.string().min(1).max(120),
+    city: fixedCityField,
+    province: fixedProvinceField,
     registrationNumber: registrationNumberField,
     dateRegistered: registrationDateField,
   }).strict().optional(),
@@ -139,6 +152,14 @@ const onBehalfShape = z.object({
   /** The permit this renews, when it predates eBPCO and so is not on file. Self-reported, never verified; use this or renewsPermitNumber, never both. */
   priorPermitClaim: z.string().min(1).max(60).nullable().optional(),
   location: z.string().max(400).optional(),
+  /**
+   * Standards round (6 Dec 2026, ED-12): the site's barangay, one of the
+   * LGU's own ("Brgy."/any case accepted), and its street/purok text. Sent,
+   * they build `location` ("street, Barangay X, <LGU>, <province>"); a
+   * client that sends only `location` still works.
+   */
+  siteBarangay: siteBarangayField.nullable().optional(),
+  siteStreet: z.string().max(300).nullable().optional(),
   form: z.record(z.string(), z.unknown()).optional(),
   /** Files at Draft instead of Submitted — see Submission.saveAsDraft's own doc comment. */
   saveAsDraft: z.boolean().optional(),
@@ -149,6 +170,15 @@ const onBehalfShape = z.object({
 
 const patchShape = z.object({
   location: z.string().max(400).nullable().optional(),
+  /**
+   * Standards round (6 Dec 2026, ED-12): the site's barangay, one of the
+   * LGU's own ("Brgy."/any case accepted), and its street/purok text. Sent,
+   * they build `location` ("street, Barangay X, <LGU>, <province>"); a
+   * client that sends only `location` still works.
+   */
+  siteBarangay: siteBarangayField.nullable().optional(),
+  siteStreet: z.string().max(300).nullable().optional(),
+
   permitType: z.string().min(1).max(80).optional(),
   applicationAction: z.enum(['New', 'Renewal', 'Amendment']).optional(),
   businessId: z.string().uuid().nullable().optional(),
@@ -228,8 +258,12 @@ export class StaffApplicationsController {
     const input = {
       ...parsed,
       applicant: await this.lgu.checkAddress(parsed.applicant, '/applicant'),
-      business: parsed.business === undefined ? undefined : await this.lgu.withBarangay(parsed.business, '/business'),
+      business: parsed.business === undefined ? undefined : {
+        ...(await this.lgu.withBarangay(parsed.business, '/business')), ...fixedPlace(await this.lgu.configured()),
+      },
     };
+    // The site barangay is one of the LGU's (422 at /siteBarangay otherwise).
+    const site = siteOf(input, await sitePlacesFor(this.lgu, input));
     // Required, as on the self-service path: an officer at a counter whose
     // response is lost retries, and a second permit application for the same
     // walk-in is a second reference number the LGU has to explain.
@@ -239,8 +273,9 @@ export class StaffApplicationsController {
       caller: callerOf(request),
       applicant: {
         firstName: input.applicant.firstName,
-        middleName: input.applicant.middleName?.trim() || null,
+        middleName: input.applicant.middleName ?? null,
         lastName: input.applicant.lastName,
+        suffix: input.applicant.suffix ?? null,
         email: input.applicant.email,
         mobileNumber: input.applicant.mobileNumber ?? null,
         street: input.applicant.street?.trim() || null,
@@ -253,7 +288,7 @@ export class StaffApplicationsController {
       submission: {
         permitType: input.permitType,
         applicationAction: input.applicationAction,
-        location: input.location ?? null,
+        ...site,
         form: input.form ?? {},
       },
       saveAsDraft: input.saveAsDraft ?? false,
@@ -264,6 +299,12 @@ export class StaffApplicationsController {
       if (result.reason === 'key-reused') {
         throw new ProblemException(
           ProblemType.conflict, 'That key was used for a different request',
+          HttpStatus.CONFLICT, result.detail,
+        );
+      }
+      if (result.reason === 'registration-taken') {
+        throw new ProblemException(
+          ProblemType.conflict, 'The resource is not in a state that permits this',
           HttpStatus.CONFLICT, result.detail,
         );
       }
@@ -356,7 +397,7 @@ export class StaffApplicationsController {
     // explicit `undefined` is not the same as an absent key, and passing one
     // through would make "field omitted" indistinguishable from "field cleared".
     const patch: EditableFields = {
-      ...(parsed.location === undefined ? {} : { location: parsed.location }),
+      ...sitePatchOf(parsed, await sitePlacesFor(this.lgu, parsed)),
       ...(parsed.permitType === undefined ? {} : { permitType: parsed.permitType }),
       ...(parsed.applicationAction === undefined ? {} : { applicationAction: parsed.applicationAction }),
       ...(parsed.businessId === undefined ? {} : { businessId: parsed.businessId }),

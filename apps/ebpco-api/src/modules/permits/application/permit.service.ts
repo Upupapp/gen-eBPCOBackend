@@ -1,4 +1,7 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { looksLikeEmail } from '../../../common/standards/email';
+import { manilaDate } from '../../../common/standards/manila-date';
+import { normaliseOneBoxName } from '../../../common/standards/person-name';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
 import { issuingOfficeFor, issuingOfficeKeyFor } from '../../applications/domain/issuing-office';
@@ -32,7 +35,7 @@ export interface PermitOwner {
 }
 
 export type GenerateResult =
-  | ({ readonly ok: true; readonly permitNumber: string; readonly issuedDate: string } & PermitOwner)
+  | ({ readonly ok: true; readonly permitNumber: string; readonly issuedDate: string; readonly issuedOn: string } & PermitOwner)
   | {
       readonly ok: false;
       readonly reason: 'not-found' | 'not-approved' | 'not-paid' | 'already-generated' | 'invalid';
@@ -166,19 +169,31 @@ export class PermitService {
       const issuedDate = this.clock();
       const expiresOn = options.expiresOn?.trim()
         || (row.validity_months === null ? null : await validUntil(tx, issuedDate, row.validity_months));
-      if (expiresOn !== null && expiresOn <= issuedDate.toISOString().slice(0, 10)) {
+      // Today in Manila (ED-22): a permit issued at 07:00 Manila time was
+      // compared with yesterday's UTC date.
+      if (expiresOn !== null && expiresOn <= manilaDate(issuedDate)) {
         return {
           ok: false, reason: 'invalid',
           detail: 'The permit must be valid until a date after today, the day it is issued.',
         };
       }
+      // ED-04 (standards round): a person's name is printed, never an email
+      // address. A portal that pre-filled the officer's sign-in email (an
+      // account with no name on record) gets the office's signatory from the
+      // LGU settings instead, else the officer's own name, or none -- the
+      // permit then says nothing rather than an address. Permits already
+      // issued are not touched.
       const officeKey = issuingOfficeKeyFor(row.permit_type);
-      let approvingOfficial = options.approvingOfficial?.trim() || settings.signatories[officeKey].name.trim() || null;
+      const sent = normaliseOneBoxName(options.approvingOfficial) || null;
+      let approvingOfficial = (sent !== null && !looksLikeEmail(sent) ? sent : null)
+        || normaliseOneBoxName(settings.signatories[officeKey].name) || null;
+      if (approvingOfficial !== null && looksLikeEmail(approvingOfficial)) approvingOfficial = null;
       if (approvingOfficial === null) {
         const self = await tx.query<{ name: string | null }>(
           `select nullif(trim(full_name), '') as name from accounts where id = $1`, [officer.accountId],
         );
-        approvingOfficial = self.rows[0]?.name ?? null;
+        const own = self.rows[0]?.name ?? null;
+        approvingOfficial = own !== null && !looksLikeEmail(own) ? own : null;
       }
       const approvingOffice = options.approvingOffice?.trim() || issuingOfficeFor(row.permit_type, settings.offices);
       const prefix = PERMIT_NUMBER_PREFIXES[row.permit_type] ?? FALLBACK_PREFIX;
@@ -216,7 +231,7 @@ export class PermitService {
         afterState: { permitNumber, scope: scope.trim(), conditions, expiresOn, approvingOfficial, approvingOffice },
       }, tx);
 
-      return { ok: true, permitNumber, issuedDate: issuedDate.toISOString(), ...owner };
+      return { ok: true, permitNumber, issuedDate: issuedDate.toISOString(), issuedOn: manilaDate(issuedDate), ...owner };
     });
   }
 
@@ -357,7 +372,9 @@ export class PermitService {
                 releasing_officer = $3, released_at = $4,
                 id_presented = $6, authorization_reference = $7
           where application_id = $5`,
-        [method, claimantName.trim(), officer.accountId, releasedAt, applicationId, idPresented, authorization],
+        // The one-box name normaliser (ED-06): trimmed, spaces collapsed,
+        // an all-lower name title-cased, mixed case kept as typed.
+        [method, normaliseOneBoxName(claimantName), officer.accountId, releasedAt, applicationId, idPresented, authorization],
       );
 
       await this.audit.append({
@@ -366,7 +383,7 @@ export class PermitService {
         subjectId: applicationId,
         outcome: 'allowed',
         actorAccountId: officer.accountId,
-        afterState: { claimantName: claimantName.trim(), method, idPresented, authorization },
+        afterState: { claimantName: normaliseOneBoxName(claimantName), method, idPresented, authorization },
       }, tx);
 
       return { ok: true, releasedAt: releasedAt.toISOString() };

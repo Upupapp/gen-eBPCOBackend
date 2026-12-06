@@ -45,6 +45,9 @@ import { occupancyValueProblem } from '../domain/occupancy';
 
 export interface EditableFields {
   readonly location?: string | null;
+  /** The site's barangay and street/purok (ED-12), resent with `location`. */
+  readonly siteBarangay?: string | null;
+  readonly siteStreet?: string | null;
   readonly permitType?: string;
   readonly applicationAction?: 'New' | 'Renewal' | 'Amendment';
   readonly businessId?: string | null;
@@ -83,6 +86,8 @@ type PlainField = Exclude<keyof EditableFields, 'renewsPermitNumber' | 'priorPer
 
 const COLUMN_OF: Readonly<Record<PlainField, string>> = {
   location: 'location',
+  siteBarangay: 'site_barangay',
+  siteStreet: 'site_street',
   permitType: 'permit_type',
   applicationAction: 'application_action',
   businessId: 'business_id',
@@ -104,6 +109,8 @@ interface StateRow {
   has_order_of_payment: boolean;
   has_permit: boolean;
   location: string | null;
+  site_barangay: string | null;
+  site_street: string | null;
   permit_type: string;
   application_action: string;
   business_id: string | null;
@@ -114,7 +121,7 @@ interface StateRow {
 }
 
 const STATE = `
-  select a.id, a.lifecycle_status, a.archived_at, a.location, a.permit_type,
+  select a.id, a.lifecycle_status, a.archived_at, a.location, a.site_barangay, a.site_street, a.permit_type,
          a.application_action, a.business_id, a.form, a.applicant_id,
          a.renews_permit_id, a.prior_permit_claim,
          exists (select 1 from orders_of_payment o where o.application_id = a.id) as has_order_of_payment,
@@ -246,6 +253,8 @@ export class RecordsService {
       // that say nothing happened — which is how a trail stops being read.
       const currentOf: Record<PlainField, unknown> = {
         location: before.location,
+        siteBarangay: before.site_barangay,
+        siteStreet: before.site_street,
         permitType: before.permit_type,
         applicationAction: before.application_action,
         businessId: before.business_id,

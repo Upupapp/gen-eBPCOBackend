@@ -1,3 +1,4 @@
+import { endOfManilaDay } from '../../../common/standards/manila-date';
 import { applyingAsOf } from '../domain/applying-as';
 import {
   LifecycleStatus,
@@ -187,8 +188,9 @@ function paymentStatusOf(record: ApplicationRecord, now: Date): string {
   const dueDate = record.orderOfPayment?.dueDate ?? null;
   // End of the due DAY, not the start of it. An applicant paying on the last
   // day has not missed the deadline, and telling them they have is both wrong
-  // and the sort of wrong that produces a complaint at a counter.
-  if (dueDate !== null && now > new Date(`${dueDate}T23:59:59.999Z`)) return 'Overdue';
+  // and the sort of wrong that produces a complaint at a counter. The due day
+  // ends at Manila midnight (EV-04), not 08:00 the next morning (UTC).
+  if (dueDate !== null && now > endOfManilaDay(dueDate)) return 'Overdue';
 
   // Assessed but unpaid, or not yet assessed. The vocabulary does not
   // distinguish them; the presence of `orderOfPayment` does.

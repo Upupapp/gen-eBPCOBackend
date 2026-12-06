@@ -115,7 +115,7 @@ export class AccessRequestService {
           select 1 from access_requests
            where email_normalised = $3 and status = 'pending')
        returning id`,
-      [input.fullName.trim(), input.email.trim(), normalised, input.mobile.trim(),
+      [input.fullName.trim(), normalised, normalised, input.mobile.trim(),
        input.officePosition.trim(), input.requestedLevel, input.justification.trim()],
     );
 
@@ -283,7 +283,7 @@ export class AccessRequestService {
         // request and the approver read it before deciding; dropping it here
         // was why every officer saw their own email address in the portal's
         // topbar.
-        [accountId, request.email, request.email_normalised, unusablePasswordHash(), this.clock(),
+        [accountId, request.email_normalised, request.email_normalised, unusablePasswordHash(), this.clock(),
          request.full_name],
       );
       for (const role of approval.roles) {

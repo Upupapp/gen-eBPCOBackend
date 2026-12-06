@@ -29,6 +29,7 @@ import { CALENDAR_REPOSITORY } from '../compliance/application/calendar.reposito
 import { WorkflowConfigService } from './application/workflow-config.service';
 import { WorkflowController } from './transport/workflow.controller';
 import { PublicPermitsController } from './transport/public-permits.controller';
+import { PublicStatusMapController } from './transport/public-status-map.controller';
 import { StaffNotificationService } from '../notifications/application/staff-notification.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { StepGuard } from './application/step-guard';
@@ -150,6 +151,7 @@ export { CALENDAR_REPOSITORY };
     StaffEvaluationsController,
     WorkflowController,
     PublicPermitsController,
+    PublicStatusMapController,
     // Compliance code, registered here because the calendar token it needs is
     // provided by this module. Moving the token would mean ComplianceModule
     // importing ApplicationsModule, and ComplianceModule is @Global and already

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { isRealDay, manilaDate } from '../../common/standards/manila-date';
+import { isPlaceholder } from '../../common/standards/text';
 
 import { SqlClient } from '../../persistence/sql-client';
 
@@ -15,6 +17,11 @@ import { SqlClient } from '../../persistence/sql-client';
  */
 export function registrationNumberProblem(value: string): string | null {
   const number = value.trim();
+  // A placeholder is not a number (ED-37): say so, rather than "5 to 40 characters".
+  if (number === '' || isPlaceholder(number)) {
+    return 'Enter the DTI, SEC or CDA registration number from the certificate. '
+      + 'A placeholder such as "PENDING" or "N/A" is not a registration number.';
+  }
   if (number.length < 5 || number.length > 40) {
     return 'Enter the DTI, SEC or CDA registration number exactly as it appears on the certificate (5 to 40 characters).';
   }
@@ -29,11 +36,12 @@ export function registrationNumberProblem(value: string): string | null {
 
 /** Registered on a real day, and not in the future. */
 export function registrationDateProblem(value: string, today: Date = new Date()): string | null {
-  const day = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== value) {
+  if (!isRealDay(value)) {
     return 'Enter the registration date as it appears on the certificate.';
   }
-  if (value > today.toISOString().slice(0, 10)) return 'The registration date cannot be in the future.';
+  // "Today" is the Manila day (ED-22): a certificate dated today is accepted
+  // between Manila midnight and 08:00, when the UTC date is still yesterday.
+  if (value > manilaDate(today)) return 'The registration date cannot be in the future.';
   return null;
 }
 

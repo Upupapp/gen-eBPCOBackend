@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Req } from '@nestjs/common';
+import { RECEIVE_BY } from '../../../common/standards/status-map';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../../common/problem/problem';
@@ -13,6 +14,7 @@ import { stepRefused } from './staff-teams.controller';
 import { DeliveryRefusal, DeliveryService, DeliveryView } from '../../permits/application/delivery.service';
 import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 import { LguWording, wordingOf } from '../../lgu-settings/domain/lgu';
+import { sitePlacesOf } from '../../businesses/site-address';
 
 /**
  * Permit delivery (migration 070), over HTTP.
@@ -44,7 +46,7 @@ const addressShape = z.object({
 }).strict();
 
 const chooseShape = z.object({
-  receiveBy: z.enum(['pickup', 'delivery']),
+  receiveBy: z.enum(RECEIVE_BY),
   address: addressShape.nullable().optional(),
 }).strict();
 
@@ -148,6 +150,7 @@ export class CitizenDeliveryController {
     const input = parse(chooseShape, body);
     const outcome = await this.deliveries.choose({
       applicationId: id, actor: caller, receiveBy: input.receiveBy, address: input.address ?? null,
+      places: sitePlacesOf(await this.lgu.current()),
     });
     if (!outcome.ok) refuse(outcome);
     return citizenView(await this.statusOf(caller, id), outcome.delivery, await this.wording());
@@ -178,6 +181,7 @@ export class StaffDeliveryController {
     private readonly queue: StaffQueueService,
     private readonly steps: StepGuard,
     private readonly logger: StructuredLogger,
+    private readonly lgu: LguSettingsService,
   ) {}
 
   private async visible(caller: Caller, applicationId: string): Promise<void> {
@@ -212,6 +216,7 @@ export class StaffDeliveryController {
     const input = parse(chooseShape, body);
     const outcome = await this.deliveries.choose({
       applicationId: id, actor: caller, receiveBy: input.receiveBy, address: input.address ?? null,
+      places: sitePlacesOf(await this.lgu.current()),
     });
     if (!outcome.ok) refuse(outcome);
     return { receiveBy: outcome.delivery === null ? 'pickup' : 'delivery', delivery: outcome.delivery };

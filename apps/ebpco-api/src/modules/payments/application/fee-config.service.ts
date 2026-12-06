@@ -1,4 +1,5 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { manilaDate } from '../../../common/standards/manila-date';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
 import { FEE_LINES, FeeLine } from '../domain/order-of-payment';
@@ -45,8 +46,10 @@ export type ConfigResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly reason: string; readonly detail: string };
 
+// The Manila day (ED-22): a schedule taking effect "1 January" is in force
+// from Manila midnight, not from 08:00 when the UTC date turns.
 function isoDate(at: Date): string {
-  return at.toISOString().slice(0, 10);
+  return manilaDate(at);
 }
 
 export class FeeConfigService {

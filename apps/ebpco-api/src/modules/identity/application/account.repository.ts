@@ -57,6 +57,12 @@ export interface ApplicantProfile {
   /** Optional in fact, not just in type: many people do not use one. */
   readonly middleName: string | null;
   readonly lastName: string;
+  /**
+   * Standards round (6 Dec 2026, migration 080): Jr., Sr., II, III, IV, V (or
+   * as typed), never inside the last name. Optional on the type so a caller
+   * that predates it (seeds, the counter) keeps compiling; null = none.
+   */
+  readonly suffix?: string | null;
   readonly mobileNumber: string | null;
   /**
    * Where the office writes to this applicant about an application (migration
@@ -104,6 +110,4 @@ export interface ApplicantProfile {
  * two accounts exist that every applicant would consider the same, and that is
  * an account-takeover vector rather than a nicety.
  */
-export function normaliseEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
+export { normaliseEmail } from '../../../common/standards/email';

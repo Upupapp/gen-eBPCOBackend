@@ -4,8 +4,14 @@
  * reason in words a records officer can act on. The database checks
  * (duplicates, the holder, the permit type) are the import service's.
  */
+import { normaliseMiddle, normaliseNamePart, normaliseSuffix } from '../../../common/standards/person-name';
+import { normalisePhMobile } from '../../../common/standards/phone';
+import { pesosToCentavos } from '../../payments/domain/money';
 import { BUSINESS_CATEGORIES } from '../../businesses/business-categories';
 import { canonicalName } from '../../lgu-settings/domain/address';
+
+/** The largest imported amount: ₱99,999,999.99. */
+const MAX_IMPORTED_CENTAVOS = 9_999_999_999;
 
 export type ImportKind = 'permits' | 'businesses';
 
@@ -87,7 +93,10 @@ export interface CheckedPermit {
   readonly location: string | null;
   readonly scopeOfWork: string | null;
   readonly orNumber: string | null;
+  /** Pesos, as the register wrote it (kept for clients that read it). */
   readonly amountPaid: number | null;
+  /** The same amount in whole centavos (standards round, ED-27): money is centavos everywhere. */
+  readonly amountPaidCentavos: number | null;
   readonly issuedBy: string | null;
   readonly lotTct: string | null;
   readonly relatedPermitNo: string | null;
@@ -145,15 +154,24 @@ function person(raw: {
   if (birthAsWritten !== null && (birthDate === null || birthDate > today)) {
     problems.push(`the birth date "${birthAsWritten}" is not a date written YYYY-MM-DD`);
   }
-  const email = text(raw.email, 200);
+  const email = text(raw.email, 200)?.toLowerCase() ?? null;
   if (email !== null && !EMAIL.test(email)) problems.push(`"${email}" is not an email address`);
   const mobile = text(raw.mobile, 30);
   if (mobile !== null && mobile.replace(/\D/g, '').length < 10) problems.push(`"${mobile}" is not a mobile number`);
   if (surname === null || given === null || barangay === null) return null;
+  // Standards round (6 Dec 2026): the name parts normalised like every other
+  // save (trimmed; typed all lower -> Title Case; ALL CAPS kept until the
+  // owner decides), the suffix one of Jr./Sr./II-V, the email lower-cased, a
+  // mobile stored 09XXXXXXXXX when it is one (else kept as written).
+  const middle = text(raw.middle, 100);
+  const suffix = text(raw.suffix, 10);
   return {
-    surname, given, middle: text(raw.middle, 100), suffix: text(raw.suffix, 10), barangay,
+    surname: normaliseNamePart(surname), given: normaliseNamePart(given),
+    middle: middle === null ? null : normaliseMiddle(middle),
+    suffix: suffix === null ? null : normaliseSuffix(suffix), barangay,
     birthDate: birthDate !== null && birthDate <= today ? birthDate : null,
-    mobile, email: email !== null && EMAIL.test(email) ? email : null,
+    mobile: mobile === null ? null : normalisePhMobile(mobile) ?? mobile,
+    email: email !== null && EMAIL.test(email) ? email : null,
   };
 }
 
@@ -197,9 +215,14 @@ export function checkPermitRow(
     problems.push('"valid until" is before the date issued');
   }
 
+  // ED-27: one peso parser (money.ts) -- at most two decimals, at most
+  // ₱99,999,999.99 -- kept as centavos beside the pesos.
   const amountAsWritten = text(row.amountPaid, 30);
-  const amount = amountAsWritten === null ? null : Number(amountAsWritten.replace(/[₱,\s]|php/gi, ''));
-  if (amount !== null && (!Number.isFinite(amount) || amount < 0)) problems.push(`the amount paid "${amountAsWritten}" is not an amount`);
+  const amountCentavos = amountAsWritten === null ? null : pesosToCentavos(amountAsWritten, MAX_IMPORTED_CENTAVOS);
+  if (amountAsWritten !== null && amountCentavos === null) {
+    problems.push(`the amount paid "${amountAsWritten}" is not an amount in pesos with at most two decimals`);
+  }
+  const amount = amountCentavos === null ? null : amountCentavos / 100;
 
   const holder = person({
     surname: row.surname, given: row.givenName, middle: row.middleName, suffix: row.suffix,
@@ -215,7 +238,8 @@ export function checkPermitRow(
       person: holder, permitType, permitNumber, dateIssued, validUntil,
       businessName: text(row.businessName, 200), businessRegNo: text(row.businessRegNo, 60),
       location: text(row.location, 300), scopeOfWork: text(row.scopeOfWork, 500),
-      orNumber: text(row.orNumber, 40), amountPaid: amount, issuedBy: text(row.issuedBy, 120),
+      orNumber: text(row.orNumber, 40), amountPaid: amount, amountPaidCentavos: amountCentavos,
+      issuedBy: text(row.issuedBy, 120),
       lotTct: text(row.lotTct, 120), relatedPermitNo: text(row.relatedPermitNo, 40),
       registerRef: text(row.registerRef, 120), remarks: text(row.remarks, 500),
     },
@@ -265,7 +289,7 @@ export function checkBusinessRow(row: BusinessRow, today: string, place: Registe
   };
 }
 
-/** How a holder's name reads, with the suffix the applicant record has no column for. */
+/** How a holder's name reads (as the register wrote it, with the suffix). */
 export function nameAsWritten(p: Pick<RowPerson, 'surname' | 'given' | 'middle' | 'suffix'>): string {
   return [p.given, p.middle, p.surname, p.suffix].filter((part) => part !== null && part !== '').join(' ');
 }

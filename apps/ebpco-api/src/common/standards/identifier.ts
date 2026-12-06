@@ -7,7 +7,7 @@
  * letters and digits only, upper case, and EVERY lookup and duplicate check
  * compares keys: "BP 2019-0412", "bp2019-0412" and "BP-2019-0412" are one
  * number. The SQL twin is `upper(regexp_replace(value, '[^A-Za-z0-9]', '', 'g'))`
- * (migration 078's generated columns), and the two must stay identical.
+ * (migration 080's generated columns), and the two must stay identical.
  */
 
 /** Letters and digits only, upper case; null when nothing is left. */

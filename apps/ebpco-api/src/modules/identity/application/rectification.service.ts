@@ -1,4 +1,5 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { normalisePhMobile } from '../../../common/standards/phone';
 import { AuditService } from '../../compliance/application/audit.service';
 import { announceVerificationRequest } from './citizen-verification.service';
 import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
@@ -71,6 +72,8 @@ export class RectificationService {
     firstName?: string | undefined;
     middleName?: string | null | undefined;
     lastName?: string | undefined;
+    /** Standards round (6 Dec 2026): its own part; null clears it. */
+    suffix?: string | null | undefined;
     mobileNumber?: string | undefined;
     /**
      * Where the office writes about an application (migration 036).
@@ -90,10 +93,10 @@ export class RectificationService {
 
     return this.db.transaction(async (tx) => {
       const existing = await tx.query<{
-        first_name: string; middle_name: string | null; last_name: string; mobile_number: string | null;
-        verification_status: string; has_id: boolean;
+        first_name: string; middle_name: string | null; last_name: string; suffix: string | null;
+        mobile_number: string | null; verification_status: string; has_id: boolean;
       }>(
-        `select ap.first_name, ap.middle_name, ap.last_name, acc.mobile_number,
+        `select ap.first_name, ap.middle_name, ap.last_name, ap.suffix, acc.mobile_number,
                 ap.verification_status, (ap.id_front_key is not null) as has_id
            from applicants ap
            join accounts acc on acc.id = ap.account_id
@@ -126,6 +129,7 @@ export class RectificationService {
       consider('first_name', 'firstName', options.firstName);
       consider('middle_name', 'middleName', options.middleName);
       consider('last_name', 'lastName', options.lastName);
+      consider('suffix', 'suffix', options.suffix);
       consider('street', 'street', options.street);
       consider('barangay', 'barangay', options.barangay);
       consider('city', 'city', options.city);
@@ -154,10 +158,11 @@ export class RectificationService {
       // as verified under a name no officer ever checked -- the same reason
       // changing the number un-verifies the number below. Self-service only:
       // an officer correcting a typo from the Citizens screen is the check.
-      const nameChanged = (['firstName', 'middleName', 'lastName'] as const).some((key) => {
+      const nameChanged = (['firstName', 'middleName', 'lastName', 'suffix'] as const).some((key) => {
         if (!has(key)) return false;
         const previous = key === 'firstName' ? before.first_name
-          : key === 'middleName' ? before.middle_name : before.last_name;
+          : key === 'middleName' ? before.middle_name
+            : key === 'lastName' ? before.last_name : before.suffix;
         return nameKey(options[key]) !== nameKey(previous);
       });
       let verificationReopened: 'pending' | 'unsubmitted' | null = null;
@@ -209,8 +214,11 @@ export class RectificationService {
       //
       // Pending challenges go too. One outstanding against the old number
       // would otherwise be confirmable afterwards and would verify the NEW one.
+      // Compared as numbers, not as text: the same number sent back in the
+      // stored 09XXXXXXXXX shape after it was kept as "+639..." is not a new
+      // number and must not cost the citizen their verification.
       const changingNumber = options.mobileNumber !== undefined
-        && options.mobileNumber !== before.mobile_number;
+        && normalisePhMobile(options.mobileNumber) !== normalisePhMobile(before.mobile_number);
 
       if (changingNumber) {
         await tx.query(
@@ -223,6 +231,11 @@ export class RectificationService {
             where account_id = $1 and channel = 'mobile'`,
           [accountId],
         );
+      } else if (options.mobileNumber !== undefined && options.mobileNumber !== before.mobile_number) {
+        // The same number, stored in an older shape: rewritten as 09XXXXXXXXX,
+        // its verification kept.
+        await tx.query('update accounts set mobile_number = $1, updated_at = $2 where id = $3',
+          [options.mobileNumber, now, accountId]);
       }
 
       // Audited because §16(d) is a right, and a controller has to be able to

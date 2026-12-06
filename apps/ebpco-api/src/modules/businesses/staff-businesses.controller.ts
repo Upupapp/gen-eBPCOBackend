@@ -1,6 +1,14 @@
 import {
   Body, Controller, Get, Headers, HttpCode, HttpStatus, Inject, Param, Patch, Post, Query, Req,
 } from '@nestjs/common';
+import { displayNameSql, sortedNameSql } from '../../common/standards/person-name';
+import {
+  businessNameField, businessStreetField, fixedCityField, fixedPlace, fixedProvinceField,
+  registrationOnRecord, registrationTakenDetail,
+} from './business-standards';
+import { emailField } from '../../common/standards/email';
+import { normalisePersonName, splitOneBoxName, type SplitName } from '../../common/standards/person-name';
+import { optionalPhMobileField } from '../../common/standards/phone';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../common/problem/problem';
@@ -71,7 +79,8 @@ const SELECT = `
          to_char(b.date_registered, 'YYYY-MM-DD') as date_registered,
          b.status, b.created_at,
          ap.id as owner_applicant_id,
-         ap.first_name || ' ' || ap.last_name as owner_name,
+         ${displayNameSql('ap')} as owner_name,
+         ${sortedNameSql('ap')} as owner_name_sort,
          acc.id as owner_account_id,
          acc.email as owner_email,
          acc.mobile_number as owner_mobile_number,
@@ -87,7 +96,7 @@ const SELECT = `
 interface BusinessRow {
   id: string; name: string; category: string; street: string; barangay: string;
   city: string; province: string; registration_number: string; date_registered: string;
-  status: string; created_at: Date; owner_applicant_id: string; owner_name: string;
+  status: string; created_at: Date; owner_applicant_id: string; owner_name: string; owner_name_sort: string;
   owner_account_id: string; owner_email: string; owner_mobile_number: string | null;
   owner_has_photo: boolean; application_count: number;
   import_id: string | null; source_ref: string | null; record_holder_id: string | null;
@@ -119,6 +128,7 @@ function onTheWire(row: BusinessRow): Record<string, unknown> {
       // have no account until an officer links them to one.
       accountId: row.owner_is_holder ? null : row.owner_account_id,
       name: row.owner_name,
+      nameSort: row.owner_name_sort,
       email: row.owner_is_holder ? null : row.owner_email,
       mobileNumber: row.owner_is_holder ? null : row.owner_mobile_number,
       isRecordHolder: row.owner_is_holder,
@@ -163,14 +173,14 @@ function callerOf(request: AuthenticatedRequest): Caller {
  * is its own action below rather than a field here.
  */
 const businessUpdateShape = z.object({
-  name: z.string().min(1).max(200),
+  name: businessNameField,
   category: z.enum(BUSINESS_CATEGORIES),
-  street: z.string().min(1).max(200),
+  street: businessStreetField,
   // One of the configured LGU's barangays, checked after parsing
   // (LguSettingsService.withBarangay) and stored as the PSGC spells it.
   barangay: z.string().trim().min(1).max(120),
-  city: z.string().min(1).max(120),
-  province: z.string().min(1).max(120),
+  city: fixedCityField,
+  province: fixedProvinceField,
   // The office may correct the registration facts at any time (TC-24): it
   // is who an owner asks once an application has been filed. Recorded with
   // the before and after, like any other correction to the record.
@@ -191,25 +201,53 @@ const announcementShape = z.object({
   audience: z.enum(['all', 'active']),
 }).strict();
 
+/** The owner's parts from the four fields, or from `ownerName` split on the server (ED-02); 422 when neither names a person. */
+function ownerNameOf(owner: {
+  firstName?: string | undefined; middleName?: string | null | undefined; lastName?: string | undefined;
+  suffix?: string | null | undefined; ownerName?: string | undefined;
+}): SplitName {
+  const parts = normalisePersonName({
+    first: owner.firstName ?? '', middle: owner.middleName ?? null, last: owner.lastName ?? '', suffix: owner.suffix ?? null,
+  });
+  const named = parts.first !== '' && parts.last !== ''
+    ? { ...parts, unsure: false }
+    : splitOneBoxName(owner.ownerName ?? '');
+  if (named.first === '' || named.last === '') {
+    throw ProblemException.validation([{
+      pointer: owner.ownerName !== undefined ? '/owner/ownerName' : '/owner/lastName',
+      message: 'Enter the owner\'s first and last name.',
+    }]);
+  }
+  return named;
+}
+
 const registrationShape = z.object({
+  // Standards round (6 Dec 2026, ED-01/02/03/09/11): the owner's four name
+  // parts, normalised; or `ownerName` in one box, split HERE on the server
+  // (never at the first space on a client). The mobile is stored
+  // 09XXXXXXXXX ("+63 9XX XXX XXXX" accepted; a placeholder like "Not
+  // provided" is no number), the email lower-cased.
   owner: z.object({
-    firstName: z.string().min(1).max(80),
-    lastName: z.string().min(1).max(80),
+    firstName: z.string().max(80).optional(),
+    middleName: z.string().max(80).nullable().optional(),
+    lastName: z.string().max(80).optional(),
+    suffix: z.string().max(20).nullable().optional(),
+    ownerName: z.string().max(200).optional(),
     // Required, and the schema is why: `applicants.account_id` is NOT NULL and
     // an account needs a unique address. An owner with no email cannot be
     // registered until that constraint changes -- which is a schema decision.
-    email: z.string().trim().email().max(320),
-    mobileNumber: z.string().min(7).max(20).optional(),
+    email: emailField,
+    mobileNumber: optionalPhMobileField,
   }).strict(),
   business: z.object({
-    name: z.string().min(1).max(200),
+    name: businessNameField,
     category: z.enum(BUSINESS_CATEGORIES),
-    street: z.string().min(1).max(200),
+    street: businessStreetField,
     // One of the configured LGU's barangays, checked after parsing
     // (LguSettingsService.withBarangay) and stored as the PSGC spells it.
     barangay: z.string().trim().min(1).max(120),
-    city: z.string().min(1).max(120),
-    province: z.string().min(1).max(120),
+    city: fixedCityField,
+    province: fixedProvinceField,
     registrationNumber: registrationNumberField,
     dateRegistered: registrationDateField,
   }).strict(),
@@ -319,16 +357,19 @@ export class StaffBusinessesController {
       );
     }
     const input = result.data;
+    const owner = ownerNameOf(input.owner);
 
     const created = await this.registration.create({
       caller: callerOf(request),
       owner: {
-        firstName: input.owner.firstName,
-        lastName: input.owner.lastName,
+        firstName: owner.first,
+        middleName: owner.middle === '' ? null : owner.middle,
+        lastName: owner.last,
+        suffix: owner.suffix === '' ? null : owner.suffix,
         email: input.owner.email,
         mobileNumber: input.owner.mobileNumber ?? null,
       },
-      business: await this.lgu.withBarangay(input.business, '/business'),
+      business: { ...(await this.lgu.withBarangay(input.business, '/business')), ...fixedPlace(await this.lgu.configured()) },
       idempotencyKey: key.data,
     });
 
@@ -336,6 +377,12 @@ export class StaffBusinessesController {
       if (created.reason === 'key-reused') {
         throw new ProblemException(
           ProblemType.conflict, 'That key was used for a different request',
+          HttpStatus.CONFLICT, created.detail,
+        );
+      }
+      if (created.reason === 'registration-taken') {
+        throw new ProblemException(
+          ProblemType.conflict, 'The resource is not in a state that permits this',
           HttpStatus.CONFLICT, created.detail,
         );
       }
@@ -354,6 +401,9 @@ export class StaffBusinessesController {
       ownerNextStep: created.accountCreated
         ? 'The owner sets a password through account recovery before they can sign in online.'
         : null,
+      // ED-02: a one-box name split by a guess an officer should check.
+      ownerNameUnsure: owner.unsure,
+      warnings: created.warnings ?? [],
     };
   }
 
@@ -486,13 +536,26 @@ export class StaffBusinessesController {
       );
     }
     const input = await this.lgu.withBarangay(result.data);
+    const place = fixedPlace(await this.lgu.configured());
 
-    const existing = await this.db.query<{ id: string; registration_number: string; date_registered: string }>(
-      `select id, registration_number, to_char(date_registered, 'YYYY-MM-DD') as date_registered
+    const existing = await this.db.query<{
+      id: string; registration_number: string; date_registered: string; owner_applicant_id: string;
+    }>(
+      `select id, registration_number, to_char(date_registered, 'YYYY-MM-DD') as date_registered, owner_applicant_id
          from businesses where id = $1`, [businessId],
     );
     const before = existing.rows[0];
     if (before === undefined) throw ProblemException.notFound('No such business.');
+    if (input.registrationNumber !== undefined) {
+      const holder = await registrationOnRecord(this.db, input.registrationNumber,
+        { ownerApplicantId: before.owner_applicant_id, exceptBusinessId: businessId });
+      if (holder !== null) {
+        throw new ProblemException(
+          ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT,
+          registrationTakenDetail(holder),
+        );
+      }
+    }
 
     const updated = await this.db.query<BusinessRow>(
       `update businesses
@@ -502,7 +565,7 @@ export class StaffBusinessesController {
               updated_at = now()
         where id = $1
         returning id`,
-      [businessId, input.name, input.category, input.street, input.barangay, input.city, input.province,
+      [businessId, input.name, input.category, input.street, input.barangay, place.city, place.province,
        input.registrationNumber ?? null, input.dateRegistered ?? null],
     );
     const numberChanged = input.registrationNumber !== undefined && input.registrationNumber !== before.registration_number;

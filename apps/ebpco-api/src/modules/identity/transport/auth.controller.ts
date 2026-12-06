@@ -5,7 +5,8 @@ import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../../common/problem/problem';
-import { ACCOUNT_REPOSITORY, AccountRepository } from '../application/account.repository';
+import { ACCOUNT_REPOSITORY, AccountRepository, type ApplicantProfile } from '../application/account.repository';
+import { displayName, sortedName } from '../../../common/standards/person-name';
 import { IdentityService } from '../application/identity.service';
 import { ErasureService } from '../../compliance/application/erasure.service';
 import { StaffAccessService } from '../application/staff-access.service';
@@ -23,6 +24,11 @@ import { UploadRoute } from '../../../common/http/upload-route';
 import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 import { EVALUATION_STAGES } from '../../applications/domain/evaluation-stages';
 import { teamsOf } from '../../applications/domain/teams';
+import { nationalityField, optionalMiddleName, optionalSuffix, requiredNamePart } from '../../../common/standards/fields';
+import { emailField } from '../../../common/standards/email';
+import { phMobileField } from '../../../common/standards/phone';
+import { collapsedText } from '../../../common/standards/text';
+import { birthDateProblem, manilaToday } from '../../../common/standards/manila-date';
 
 /**
  * The identity endpoints.
@@ -48,20 +54,34 @@ const credentials = z.object({
   totp: z.string().regex(/^\d{6}$/, 'must be six digits').optional(),
 });
 
+/**
+ * Standards round (6 Dec 2026): names are normalised here (trimmed, spaces
+ * collapsed, a part typed all lower re-cased; mixed case kept), the suffix is
+ * its own field, the email is lower-cased, the mobile number is stored
+ * 09XXXXXXXXX however it was typed, and the date of birth is a real day, not
+ * in the future, and 18 or over (the clients' own sign-up rule, now checked
+ * here too).
+ */
+const signUpBirthDate = z.string().superRefine((value, ctx) => {
+  const problem = birthDateProblem(value, manilaToday(), { minimumAge: 18 });
+  if (problem !== null) ctx.addIssue({ code: 'custom', message: problem });
+});
+
 const registration = z.object({
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
-  email: z.string().trim().email().max(320),
-  mobileNumber: z.string().regex(/^(09\d{9}|\+639\d{9})$/, 'must be 09XXXXXXXXX or +639XXXXXXXXX'),
+  firstName: requiredNamePart,
+  lastName: requiredNamePart,
+  suffix: optionalSuffix,
+  email: emailField,
+  mobileNumber: phMobileField,
   password: z.string().min(1).max(512),
   // Migration 038. Optional, not required: the mobile client's live request
   // still sends exactly the five fields above, and `.strict()` below rejects
   // an UNKNOWN field, never an omitted optional one, so that keeps working
   // unchanged.
-  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD').optional(),
+  dateOfBirth: signUpBirthDate.optional(),
   sex: z.enum(['Male', 'Female', 'Prefer not to say']).optional(),
   civilStatus: z.enum(['Single', 'Married', 'Widowed', 'Separated', 'Divorced']).optional(),
-  nationality: z.string().min(1).max(100).optional(),
+  nationality: nationalityField.optional(),
   // Migration 036, added here 2026-09-19. The web portal's registration form
   // has asked Step 2 for all six of these — house number/street, barangay,
   // city, province, postal code, plus middle name on Step 1 — since before
@@ -73,8 +93,8 @@ const registration = z.object({
   // screen afterward, with no error anywhere along the way. Optional here
   // for the same reason dateOfBirth/etc. are: the mobile client's request
   // still sends none of this and must keep registering cleanly.
-  middleName: z.string().min(1).max(100).optional(),
-  street: z.string().min(1).max(200).optional(),
+  middleName: optionalMiddleName,
+  street: collapsedText(1, 200).optional(),
   // Checked against the configured LGU after parsing (`LguSettingsService
   // .checkAddress`): a barangay of it, and its own city and province.
   barangay: z.string().trim().min(1).max(120).optional(),
@@ -105,19 +125,21 @@ const registration = z.object({
  * that never happened.
  */
 const rectification = z.object({
-  firstName: z.string().min(1).max(100).optional(),
+  firstName: requiredNamePart.optional(),
   // Nullable as well as optional, and the two mean different things: absent
   // leaves the field alone, null clears it. A citizen who has no middle name,
   // or who typed one by mistake, must be able to say so -- a right to correct
   // that cannot remove is half a right.
-  middleName: z.string().min(1).max(100).nullable().optional(),
-  lastName: z.string().min(1).max(100).optional(),
-  mobileNumber: z.string()
-    .regex(/^(09\d{9}|\+639\d{9})$/, 'must be 09XXXXXXXXX or +639XXXXXXXXX').optional(),
+  middleName: optionalMiddleName,
+  lastName: requiredNamePart.optional(),
+  // Standards round: the suffix (Jr., Sr., II, III, IV, V) is its own part;
+  // null clears it, like the middle name.
+  suffix: optionalSuffix,
+  mobileNumber: phMobileField.optional(),
   // The address the office writes to (migration 036). `street`, not `address`:
   // `businesses` already calls this street, and a second spelling of one idea
   // inside one service is the defect D-10 spent a migration undoing.
-  street: z.string().min(1).max(200).nullable().optional(),
+  street: collapsedText(1, 200).nullable().optional(),
   // Checked against the configured LGU after parsing, as on registration.
   barangay: z.string().trim().min(1).max(120).nullable().optional(),
   city: z.string().trim().min(1).max(120).nullable().optional(),
@@ -125,9 +147,16 @@ const rectification = z.object({
   postalCode: z.string().regex(/^[0-9]{4}$/, 'a Philippine ZIP is four digits')
     .nullable().optional(),
 }).strict().refine(
-  (value) => Object.keys(value).length > 0,
+  (value) => Object.values(value).some((field) => field !== undefined),
   { message: 'name at least one field to correct' },
 );
+
+/** The display and sorted name of an applicant profile; null for none. */
+function nameShapes(profile: ApplicantProfile | null | undefined): { name: string | null; nameSort: string | null } {
+  if (profile === null || profile === undefined) return { name: null, nameSort: null };
+  const parts = { first: profile.firstName, middle: profile.middleName, last: profile.lastName, suffix: profile.suffix ?? null };
+  return { name: displayName(parts), nameSort: sortedName(parts) };
+}
 
 const registerEmailVerificationRequest = z.object({ email: z.string().trim().email().max(320) }).strict();
 const registerEmailVerificationConfirm = z.object({
@@ -371,6 +400,7 @@ export class AuthController {
       password: input.password,
       firstName: input.firstName,
       lastName: input.lastName,
+      suffix: input.suffix,
       mobileNumber: input.mobileNumber,
       dateOfBirth: input.dateOfBirth,
       sex: input.sex,
@@ -600,6 +630,10 @@ export class MeController {
       firstName: profile?.firstName ?? null,
       middleName: profile?.middleName ?? null,
       lastName: profile?.lastName ?? null,
+      // Standards round (6 Dec 2026): the suffix, and the name in the two
+      // standard shapes ("Juan S. Dela Cruz Jr." / "Dela Cruz, Juan S. Jr.").
+      suffix: profile?.suffix ?? null,
+      ...nameShapes(profile),
       mobileNumber: profile?.mobileNumber ?? null,
       street: profile?.street ?? null,
       barangay: profile?.barangay ?? null,
@@ -718,6 +752,10 @@ export class MeController {
       firstName: profile?.firstName ?? null,
       middleName: profile?.middleName ?? null,
       lastName: profile?.lastName ?? null,
+      // Standards round (6 Dec 2026): the suffix, and the name in the two
+      // standard shapes ("Juan S. Dela Cruz Jr." / "Dela Cruz, Juan S. Jr.").
+      suffix: profile?.suffix ?? null,
+      ...nameShapes(profile),
       mobileNumber: profile?.mobileNumber ?? null,
       // Where the office writes about an application. Null means NOT RECORDED
       // -- never a blank the citizen chose to leave.

@@ -1,4 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import { paymentDisplayStatus } from '../domain/payment-status';
+import { displayNameSql, sortedNameSql } from '../../../common/standards/person-name';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../../common/problem/problem';
@@ -144,16 +146,18 @@ export class StaffPaymentsController {
     const result = await this.db.query<{
       id: string; application_id: string; reference_number: string; application_reference: string;
       amount_centavos: string; method: string; status: string; submitted_at: Date;
-      applicant_name: string; official_receipt_number: string | null; proof_document_id: string | null;
+      applicant_name: string; applicant_name_sort: string; official_receipt_number: string | null; proof_document_id: string | null;
       business_name: string | null; applicant_has_photo: boolean;
-      verified_at: Date | null; verified_by_name: string | null;
+      verified_at: Date | null; verified_by_name: string | null; rejected_at: Date | null;
     }>(
       `select p.id, p.application_id, p.reference_number, a.reference_number as application_reference,
               p.amount_centavos, p.method, p.status, p.submitted_at,
-              ap.first_name || ' ' || ap.last_name as applicant_name, p.official_receipt_number,
+              ${displayNameSql('ap')} as applicant_name, ${sortedNameSql('ap')} as applicant_name_sort,
+              p.official_receipt_number,
               p.proof_document_id, b.name as business_name,
               (acc.photo_key is not null) as applicant_has_photo,
-              p.verified_at, coalesce(nullif(trim(v.full_name), ''), v.email) as verified_by_name
+              p.verified_at, coalesce(nullif(trim(v.full_name), ''), v.email) as verified_by_name,
+              p.rejected_at
          from payments p
          join applications a on a.id = p.application_id
          join applicants ap on ap.id = a.applicant_id
@@ -176,6 +180,7 @@ export class StaffPaymentsController {
         applicationReference: row.application_reference,
         referenceNumber: row.reference_number,
         applicantName: row.applicant_name,
+        applicantNameSort: row.applicant_name_sort,
         // Carried on the row itself so the queue can name who paid and for
         // what without joining it to the application list client-side. That
         // join failed for every payment whose application a cashier cannot
@@ -185,6 +190,8 @@ export class StaffPaymentsController {
         amountCentavos: parseCentavos(String(row.amount_centavos)),
         method: row.method,
         status: row.status,
+        // ED-34: a rejected proof reads Rejected, not Not Yet Available.
+        displayStatus: paymentDisplayStatus(row.status, row.rejected_at),
         submittedAt: new Date(row.submitted_at).toISOString(),
         officialReceiptNumber: row.official_receipt_number,
         proofDocumentId: row.proof_document_id,

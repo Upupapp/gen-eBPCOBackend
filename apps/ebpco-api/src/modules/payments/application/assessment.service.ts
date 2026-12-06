@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { manilaDate } from '../../../common/standards/manila-date';
 
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
@@ -353,8 +354,10 @@ export class AssessmentService {
   }
 }
 
+// A DATE column read back as a Date (midnight in the server's zone): its
+// Manila day is the day stored whether the server runs in UTC or in Manila.
 function isoDate(value: Date): string {
-  return value.toISOString().slice(0, 10);
+  return manilaDate(value);
 }
 
 /** A stable digest of a request body, for idempotency replay detection. */

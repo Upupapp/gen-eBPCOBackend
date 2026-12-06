@@ -1,3 +1,4 @@
+import { manilaDate } from '../../../common/standards/manila-date';
 /**
  * The RA 11032 processing pledge, computed in exactly one place.
  *
@@ -73,8 +74,7 @@ export interface Pledge {
 
 /** Philippine local date, as 'YYYY-MM-DD'. */
 export function phDate(at: Date): string {
-  const shifted = new Date(at.getTime() + PH_UTC_OFFSET_MINUTES * 60_000);
-  return shifted.toISOString().slice(0, 10);
+  return manilaDate(at);
 }
 
 function addDays(isoDate: string, days: number): string {

@@ -1,6 +1,8 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 import { wordingOf } from '../../lgu-settings/domain/lgu';
+import { displayName, displayNameSql } from '../../../common/standards/person-name';
+import { identifierKey } from '../../../common/standards/identifier';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../domain/application';
 import { MatchStrength, PersonFacts, compare, surnameKey } from '../domain/name-key';
@@ -130,17 +132,18 @@ const toBusiness = (r: BusinessRow): EarlierBusiness => ({
 });
 
 interface HolderRow {
-  id: string; first_name: string; middle_name: string | null; last_name: string; barangay: string | null;
+  id: string; first_name: string; middle_name: string | null; last_name: string; suffix: string | null; barangay: string | null;
   date_of_birth: string | null; holder_facts: { suffix?: string | null; mobile?: string | null; email?: string | null } | null;
   import_ref: string | null;
 }
 const HOLDER_SQL = `
-  select h.id, h.first_name, h.middle_name, h.last_name, h.barangay, h.date_of_birth, h.holder_facts, i.ref as import_ref
+  select h.id, h.first_name, h.middle_name, h.last_name, h.suffix, h.barangay,
+         to_char(h.date_of_birth, 'YYYY-MM-DD') as date_of_birth, h.holder_facts, i.ref as import_ref
     from applicants h left join record_imports i on i.id = h.created_by_import`;
 
 const holderView = (h: HolderRow): HolderView => ({
   id: h.id,
-  name: [h.first_name, h.middle_name, h.last_name, h.holder_facts?.suffix].filter((p) => p).join(' '),
+  name: [h.first_name, h.middle_name, h.last_name, h.suffix ?? h.holder_facts?.suffix].filter((p) => p).join(' '),
   barangay: h.barangay, birthDate: h.date_of_birth,
   mobile: h.holder_facts?.mobile ?? null, email: h.holder_facts?.email ?? null, importRef: h.import_ref,
 });
@@ -152,6 +155,7 @@ const holderFacts = (h: HolderRow): PersonFacts => ({
 
 interface CitizenRow {
   applicant_id: string; account_id: string; first_name: string; middle_name: string | null; last_name: string;
+  suffix?: string | null;
   barangay: string | null; date_of_birth: string | null; email: string; mobile_number: string | null;
   verification_status: string;
 }
@@ -172,8 +176,8 @@ export class RecordHolderService {
 
   private async citizen(tx: SqlClient, where: 'applicant' | 'account', id: string): Promise<CitizenRow | null> {
     const { rows } = await tx.query<CitizenRow>(
-      `select ap.id as applicant_id, ac.id as account_id, ap.first_name, ap.middle_name, ap.last_name, ap.barangay,
-              ap.date_of_birth, ac.email, ac.mobile_number, ap.verification_status
+      `select ap.id as applicant_id, ac.id as account_id, ap.first_name, ap.middle_name, ap.last_name, ap.suffix, ap.barangay,
+              to_char(ap.date_of_birth, 'YYYY-MM-DD') as date_of_birth, ac.email, ac.mobile_number, ap.verification_status
          from applicants ap join accounts ac on ac.id = ap.account_id
         where ${where === 'applicant' ? 'ap.id' : 'ac.id'} = $1
           and not ap.record_holder and ac.kind = 'applicant' and ac.erased_at is null`,
@@ -265,7 +269,7 @@ export class RecordHolderService {
     const mobile = (holder.holder_facts?.mobile ?? '').replace(/\D/g, '').slice(-10);
     const { rows } = await this.db.query<CitizenRow>(
       `select ap.id as applicant_id, ac.id as account_id, ap.first_name, ap.middle_name, ap.last_name, ap.barangay,
-              ap.date_of_birth, ac.email, ac.mobile_number, ap.verification_status
+              to_char(ap.date_of_birth, 'YYYY-MM-DD') as date_of_birth, ac.email, ac.mobile_number, ap.verification_status
          from applicants ap join accounts ac on ac.id = ap.account_id
         where not ap.record_holder and ac.kind = 'applicant' and ac.erased_at is null and ac.removed_at is null
           and not exists (select 1 from record_match_dismissals d where d.holder_id = $5 and d.applicant_id = ap.id)
@@ -285,7 +289,7 @@ export class RecordHolderService {
     }).sort((a, b) => (a.strength === b.strength ? 0 : a.strength === 'strong' ? -1 : 1)).slice(0, 20);
     let linkedTo: { applicantId: string; name: string } | null = null;
     const linkedOwner = await this.db.query<{ id: string; name: string }>(
-      `select ap.id, trim(ap.first_name || ' ' || ap.last_name) as name from applicants ap
+      `select ap.id, ${displayNameSql('ap')} as name from applicants ap
         where ap.id in (select applicant_id from applications where record_holder_id = $1 and applicant_id <> $1
                         union select owner_applicant_id from businesses where record_holder_id = $1 and owner_applicant_id <> $1)
         limit 1`, [holderId]);
@@ -306,7 +310,7 @@ export class RecordHolderService {
   }): Promise<{ ok: true; permits: number; businesses: number } | RecordHolderRefusal> {
     return this.db.transaction(async (tx) => {
       const holder = await tx.query<{ id: string; name: string }>(
-        `select id, trim(first_name || ' ' || last_name) as name from applicants where id = $1 and record_holder for update`,
+        `select id, ${displayNameSql('applicants')} as name from applicants where id = $1 and record_holder for update`,
         [options.holderId]);
       if (holder.rows[0] === undefined) return { ok: false, reason: 'not-found', detail: 'No such record holder.' };
       const citizen = await this.citizen(tx, 'applicant', options.applicantId);
@@ -458,7 +462,7 @@ export class RecordHolderService {
       id: string; permit_number: string; date_issued: string | null; or_number: string | null;
       status: ClaimView['status']; note: string | null; created_at: Date; decided_at: Date | null;
     }>(
-      `select id, permit_number, date_issued, or_number, status, note, created_at, decided_at
+      `select id, permit_number, to_char(date_issued, 'YYYY-MM-DD') as date_issued, or_number, status, note, created_at, decided_at
          from record_claims where account_id = $1 order by created_at desc`, [accountId]);
     return rows.map((r) => ({
       id: r.id, permitNumber: r.permit_number, dateIssued: r.date_issued, orNumber: r.or_number,
@@ -487,21 +491,24 @@ export class RecordHolderService {
       return { ok: false, reason: 'too-many', detail: `You have 10 claims waiting. ${lgu.TheLgu} will answer those first.` };
     }
     const already = await this.db.query(
-      `select 1 from record_claims where account_id = $1 and status = 'pending' and lower(permit_number) = lower($2)`,
-      [options.accountId, permitNumber]);
+      `select 1 from record_claims
+        where account_id = $1 and status = 'pending'
+          and upper(regexp_replace(permit_number, '[^A-Za-z0-9]', '', 'g')) = $2`,
+      [options.accountId, identifierKey(permitNumber)]);
     if (already.rows.length > 0) {
       const lgu = wordingOf(await this.lgu.current());
       return { ok: false, reason: 'decided', detail: `You already claimed this permit; ${lgu.theLgu} will answer it.` };
     }
     const record = await this.db.query<{ id: string }>(
       `select a.id from generated_permits g join applications a on a.id = g.application_id
-        where lower(g.permit_number) = lower($1) and a.import_id is not null and g.archived_at is null limit 1`, [permitNumber]);
+        where g.permit_number_key = $1 and a.import_id is not null and g.archived_at is null limit 1`,
+      [identifierKey(permitNumber)]);
     const { rows } = await this.db.query<{ id: string }>(
       `insert into record_claims (account_id, permit_number, date_issued, or_number, application_id, created_at)
-       values ($1,$2,$3,$4,$5,$6) returning id`,
+       values ($1,$2,$3::date,$4,$5,$6) returning id`,
       [options.accountId, permitNumber, options.dateIssued, options.orNumber?.trim() || null,
        record.rows[0]?.id ?? null, this.clock()]);
-    const name = [citizen.first_name, citizen.last_name].join(' ');
+    const name = displayName({ first: citizen.first_name, middle: citizen.middle_name, last: citizen.last_name, suffix: citizen.suffix ?? null });
     await this.db.query(
       `insert into staff_notifications (account_id, type, application_id, routed_to_role, title, body, deep_link)
        select distinct on (a.id) a.id, 'record-claimed', null, r.role, 'Earlier permit claimed',
@@ -536,7 +543,10 @@ export class RecordHolderService {
     const { rows } = await this.db.query<{
       id: string; account_id: string; permit_number: string; date_issued: string | null; or_number: string | null;
       application_id: string | null; status: ClaimView['status']; note: string | null; created_at: Date; decided_at: Date | null;
-    }>('select * from record_claims where id = $1', [claimId]);
+    }>(
+      `select id, account_id, permit_number, to_char(date_issued, 'YYYY-MM-DD') as date_issued, or_number,
+              application_id, status, note, created_at, decided_at
+         from record_claims where id = $1`, [claimId]);
     const claim = rows[0];
     if (claim === undefined) return null;
     const citizen = await this.citizen(this.db, 'account', claim.account_id);
@@ -556,7 +566,7 @@ export class RecordHolderService {
           agrees: {
             dateIssued: claim.date_issued === null ? null : claim.date_issued === p.date_issued,
             orNumber: claim.or_number === null || p.or_number === null
-              ? null : claim.or_number.trim().toLowerCase() === p.or_number.trim().toLowerCase(),
+              ? null : identifierKey(claim.or_number) === identifierKey(p.or_number),
           },
           match: match === null ? null : { strength: match.strength, reasons: match.reasons },
         };

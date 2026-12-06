@@ -1,4 +1,8 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { identifierKey } from '../../../common/standards/identifier';
+import { displayNameSql, sortedNameSql } from '../../../common/standards/person-name';
+import { personSearchCondition } from '../../../common/standards/search';
+import { manilaDateOf } from '../../../common/standards/manila-date';
 import { ApplyingAs, applyingAsOf, propertyOwnerOf } from '../domain/applying-as';
 import { exactInteger } from '../../../persistence/numeric-parsing';
 import { EvaluationService } from './evaluation.service';
@@ -99,6 +103,8 @@ export interface QueueRow {
   /** The lot owner a residential application names, when the applicant is not the owner. */
   readonly propertyOwner: string | null;
   readonly applicantName: string;
+  /** "Dela Cruz, Juan S. Jr.": the name in sorted form, for lists (ED-05). */
+  readonly applicantNameSort: string;
   /**
    * Whether the applicant's account has a profile photo on file. The FLAG,
    * never the bytes or a URL: the Admin Portal fetches the photo through
@@ -278,7 +284,8 @@ const QUEUE_SQL = `
     a.classification,
     b.name as business_name,
     a.business_id as applying_business_id,
-    ap.first_name || ' ' || ap.last_name as applicant_name,
+    ${displayNameSql('ap')} as applicant_name,
+    ${sortedNameSql('ap')} as applicant_name_sort,
     (acc.photo_key is not null) as applicant_has_photo,
     a.location,
     a.submitted_at,
@@ -450,15 +457,20 @@ export class StaffQueueService {
     if (filters.submittedFrom !== undefined) where.push(`a.submitted_at >= ${bind(filters.submittedFrom)}`);
     if (filters.submittedTo !== undefined) where.push(`a.submitted_at <= ${bind(filters.submittedTo)}`);
     if (filters.search !== undefined && filters.search.trim() !== '') {
-      // Escaped, because an officer searching for a business called "100%
-      // Fresh" must not silently match everything.
-      const term = `%${filters.search.trim().replace(/([%_\\])/g, '\\$1')}%`;
-      const t = bind(term);
-      // An imported record is looked up by the number on the paper permit.
-      where.push(`(a.reference_number ilike ${t} or b.name ilike ${t}
-                   or (ap.first_name || ' ' || ap.last_name) ilike ${t}
-                   or (a.import_id is not null and exists (
-                         select 1 from generated_permits g where g.application_id = a.id and g.permit_number ilike ${t})))`);
+      // Standards round (6 Dec 2026, ED-07): every word must match the
+      // applicant's full name, the reference number or the business name
+      // ("Juan Dela Cruz", "Dela Cruz, Juan", "juan s. dela cruz" all find
+      // Juan Santos Dela Cruz Jr.). An imported record is also looked up by
+      // the number on the paper permit, compared by key (ED-29).
+      const words = personSearchCondition(filters.search, {
+        nameParts: ['ap.first_name', 'ap.middle_name', 'ap.last_name', 'ap.suffix'],
+        otherText: ['a.reference_number', 'b.name'],
+      }, bind);
+      const key = identifierKey(filters.search);
+      const permitNumber = key === null ? 'false' : `(a.import_id is not null and exists (
+                         select 1 from generated_permits g where g.application_id = a.id
+                            and g.permit_number_key like ${bind(`%${key}%`)}))`;
+      where.push(`(${words ?? 'false'} or ${permitNumber})`);
     }
 
     // Keyset, not offset. An officer working a queue is changing the very rows
@@ -647,7 +659,7 @@ export class StaffQueueService {
         // the name (TC-02): an auditor asks who did it AND in what capacity.
         this.db.query(
           `select t.from_status, t.to_status, t.occurred_at, t.office, t.remarks,
-                  coalesce(nullif(trim(acc.full_name), ''), ap2.first_name || ' ' || ap2.last_name, acc.email) as actor_name,
+                  coalesce(nullif(trim(acc.full_name), ''), nullif(${displayNameSql('ap2')}, ''), acc.email) as actor_name,
                   acc.kind as actor_kind,
                   array(select r.role from account_roles r where r.account_id = acc.id) as actor_roles,
                   array(select s.stage from staff_evaluation_stages s where s.account_id = acc.id) as actor_stages
@@ -942,6 +954,7 @@ export class StaffQueueService {
       applyingAs: applyingAsOf(row['form'], (row['applying_business_id'] as string | null) ?? null),
       propertyOwner: propertyOwnerOf(row['form']),
       applicantName: row['applicant_name'] as string,
+      applicantNameSort: row['applicant_name_sort'] as string,
       applicantHasPhoto: row['applicant_has_photo'] === true,
       location: (row['location'] as string | null) ?? null,
       submittedAt: submitted === null || submitted === undefined ? null : new Date(submitted as string).toISOString(),
@@ -970,7 +983,7 @@ export class StaffQueueService {
         importRef: (row['import_ref'] as string | null) ?? null,
         permitNumber: (row['imported_permit_number'] as string | null) ?? null,
         dateIssued: submitted === null || submitted === undefined
-          ? null : new Date(new Date(submitted as string).getTime() + 8 * 3600_000).toISOString().slice(0, 10),
+          ? null : manilaDateOf(submitted as string),
         holderName: ((row['form'] as { imported?: { holderName?: string } } | null)?.imported?.holderName) ?? null,
         holderId: row['record_holder_id'] as string,
         registerRef: (row['source_ref'] as string | null) ?? null,

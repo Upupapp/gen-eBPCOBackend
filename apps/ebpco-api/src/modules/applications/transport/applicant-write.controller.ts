@@ -1,4 +1,6 @@
 import { Body, Controller, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
+import { siteBarangayField, siteOf, sitePatchOf, sitePlacesFor } from '../../businesses/site-address';
+import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 import { z } from 'zod';
 
 import { FieldError, ProblemException, ProblemType } from '../../../common/problem/problem';
@@ -38,6 +40,14 @@ const submissionShape = z.object({
   priorPermitClaim: z.string().min(1).max(60).nullable().optional(),
   businessId: z.string().uuid().nullable().optional(),
   location: z.string().max(500).nullable().optional(),
+  /**
+   * Standards round (6 Dec 2026, ED-12): the site's barangay, one of the
+   * LGU's own ("Brgy."/any case accepted), and its street/purok text. Sent,
+   * they build `location` ("street, Barangay X, <LGU>, <province>"); a
+   * client that sends only `location` still works.
+   */
+  siteBarangay: siteBarangayField.nullable().optional(),
+  siteStreet: z.string().max(300).nullable().optional(),
   documentIds: z.array(z.string().uuid()).max(60).optional(),
   // Open by shape, bounded by size. The field SET is permit-type-specific and
   // has not been supplied (M-10); the structural limits below do not depend on
@@ -66,6 +76,14 @@ const draftPatchShape = z.object({
   priorPermitClaim: z.string().min(1).max(60).nullable().optional(),
   businessId: z.string().uuid().nullable().optional(),
   location: z.string().max(500).nullable().optional(),
+  /**
+   * Standards round (6 Dec 2026, ED-12): the site's barangay, one of the
+   * LGU's own ("Brgy."/any case accepted), and its street/purok text. Sent,
+   * they build `location` ("street, Barangay X, <LGU>, <province>"); a
+   * client that sends only `location` still works.
+   */
+  siteBarangay: siteBarangayField.nullable().optional(),
+  siteStreet: z.string().max(300).nullable().optional(),
   form: z.record(z.string(), z.unknown()).optional(),
   documentIds: z.array(z.string().uuid()).max(60).optional(),
 }).strict();
@@ -166,6 +184,7 @@ export class ApplicantWriteController {
     private readonly instructions: InstructionResponseService,
     private readonly documents: DocumentService,
     private readonly logger: StructuredLogger,
+    private readonly lgu: LguSettingsService,
   ) {}
 
   @Post('applications')
@@ -195,7 +214,8 @@ export class ApplicantWriteController {
         permitType: input.permitType,
         applicationAction: input.applicationAction,
         businessId: input.businessId ?? null,
-        location: input.location ?? null,
+        // One of the LGU's barangays (422 at /siteBarangay otherwise).
+        ...siteOf(input, await sitePlacesFor(this.lgu, input)),
         renewsPermitNumber: input.renewsPermitNumber ?? null,
         priorPermitClaim: input.priorPermitClaim ?? null,
         documentIds: input.documentIds ?? [],
@@ -278,7 +298,7 @@ export class ApplicantWriteController {
         ...(input.renewsPermitNumber === undefined ? {} : { renewsPermitNumber: input.renewsPermitNumber }),
         ...(input.priorPermitClaim === undefined ? {} : { priorPermitClaim: input.priorPermitClaim }),
         ...(input.businessId === undefined ? {} : { businessId: input.businessId }),
-        ...(input.location === undefined ? {} : { location: input.location }),
+        ...sitePatchOf(input, await sitePlacesFor(this.lgu, input)),
         ...(input.form === undefined ? {} : { form: input.form }),
       },
       ...(input.documentIds === undefined ? {} : { documentIds: input.documentIds }),

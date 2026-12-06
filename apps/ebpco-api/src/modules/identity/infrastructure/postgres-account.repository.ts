@@ -68,7 +68,9 @@ export class PostgresAccountRepository implements AccountRepository {
            disabled_at       = excluded.disabled_at,
            updated_at        = now()`,
         [
-          account.id, account.kind, account.email, normaliseEmail(account.email),
+          // Standards round (6 Dec 2026): the stored address is the
+          // lower-cased one too, so it reads the same on every record.
+          account.id, account.kind, normaliseEmail(account.email), normaliseEmail(account.email),
           account.passwordHash, profile?.mobileNumber ?? null,
           account.emailVerifiedAt, account.mobileVerifiedAt,
           account.disabledAt, account.createdAt,
@@ -94,12 +96,13 @@ export class PostgresAccountRepository implements AccountRepository {
           `insert into applicants (id, account_id, first_name, middle_name, last_name,
                                    street, barangay, city, province, postal_code,
                                    date_of_birth, sex, civil_status, nationality,
-                                   registered_as, verification_status)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                                   registered_as, verification_status, suffix)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13, $14, $15, $16, $17)
            on conflict (account_id) do update set
              first_name    = excluded.first_name,
              middle_name   = coalesce(excluded.middle_name,   applicants.middle_name),
              last_name     = excluded.last_name,
+             suffix        = coalesce(excluded.suffix,        applicants.suffix),
              street        = coalesce(excluded.street,        applicants.street),
              barangay      = coalesce(excluded.barangay,      applicants.barangay),
              city          = coalesce(excluded.city,          applicants.city),
@@ -114,7 +117,8 @@ export class PostgresAccountRepository implements AccountRepository {
            profile.dateOfBirth, profile.sex, profile.civilStatus, profile.nationality,
            // Migration 067: on the insert only -- the conflict branch above
            // leaves both alone, so a later save never un-verifies an account.
-           profile.registeredAs ?? null, profile.awaitsVerification === true ? 'unsubmitted' : 'verified'],
+           profile.registeredAs ?? null, profile.awaitsVerification === true ? 'unsubmitted' : 'verified',
+           profile.suffix ?? null],
         );
       }
 
@@ -174,15 +178,15 @@ export class PostgresAccountRepository implements AccountRepository {
 
   async profileOf(accountId: string): Promise<ApplicantProfile | null> {
     const result = await this.db.query<{
-      first_name: string; middle_name: string | null; last_name: string;
+      first_name: string; middle_name: string | null; last_name: string; suffix: string | null;
       mobile_number: string | null; street: string | null; barangay: string | null;
       city: string | null; province: string | null; postal_code: string | null;
       date_of_birth: string | null; sex: string | null; civil_status: string | null;
       nationality: string | null;
     }>(
-      `select ap.first_name, ap.middle_name, ap.last_name, acc.mobile_number,
+      `select ap.first_name, ap.middle_name, ap.last_name, ap.suffix, acc.mobile_number,
               ap.street, ap.barangay, ap.city, ap.province, ap.postal_code,
-              ap.date_of_birth, ap.sex, ap.civil_status, ap.nationality
+              to_char(ap.date_of_birth, 'YYYY-MM-DD') as date_of_birth, ap.sex, ap.civil_status, ap.nationality
          from applicants ap
          join accounts acc on acc.id = ap.account_id
         where ap.account_id = $1`,
@@ -194,6 +198,7 @@ export class PostgresAccountRepository implements AccountRepository {
       firstName: row.first_name,
       middleName: row.middle_name,
       lastName: row.last_name,
+      suffix: row.suffix,
       street: row.street,
       barangay: row.barangay,
       city: row.city,

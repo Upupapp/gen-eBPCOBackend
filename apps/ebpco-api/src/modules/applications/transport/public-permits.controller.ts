@@ -1,4 +1,6 @@
 import { Controller, Get, HttpCode, HttpStatus, Inject, Param } from '@nestjs/common';
+import { identifierKey } from '../../../common/standards/identifier';
+import { manilaDate } from '../../../common/standards/manila-date';
 
 import { ProblemException } from '../../../common/problem/problem';
 import { SQL_CLIENT } from '../../../persistence/persistence.module';
@@ -50,8 +52,9 @@ export class PublicPermitsController {
          join applications a on a.id = g.application_id
          left join businesses b on b.id = a.business_id
          left join permit_releases r on r.application_id = g.application_id
-        where upper(g.permit_number) = $1 and g.archived_at is null`,
-      [number],
+        where g.permit_number_key = $1 and g.archived_at is null`,
+      // By key (ED-29): "BP 2019-0412" finds BP2019-0412.
+      [identifierKey(number)],
     );
     const row = found.rows[0];
     if (row === undefined || row.archived_at !== null) {
@@ -62,6 +65,9 @@ export class PublicPermitsController {
       permitType: row.permit_type,
       businessName: row.business_name ?? row.imported_business,
       issuedDate: row.issued_date.toISOString(),
+      // The day it was issued, in Manila (ED-24): the date a person reads.
+      // issuedDate stays the instant (an imported permit's is Manila midnight).
+      issuedOn: manilaDate(row.issued_date),
       // Issued on paper before eBPCO and carried in from the LGU's
       // register: a real permit, but not one eBPCO printed.
       issuedBeforeEbpco: row.imported,

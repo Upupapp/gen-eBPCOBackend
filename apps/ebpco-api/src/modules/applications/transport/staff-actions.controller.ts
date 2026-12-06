@@ -589,7 +589,7 @@ export class StaffActionsController {
     });
     this.noteFollowOn('permit', applicationId, chain);
     return {
-      permitNumber: result.permitNumber, issuedDate: result.issuedDate,
+      permitNumber: result.permitNumber, issuedDate: result.issuedDate, issuedOn: result.issuedOn,
       // The owner as the permit now names them, kept as issued (migration 073).
       ownerName: result.ownerName, ownerAddress: result.ownerAddress, ownerContact: result.ownerContact,
       lifecycleStatus: chain.status,

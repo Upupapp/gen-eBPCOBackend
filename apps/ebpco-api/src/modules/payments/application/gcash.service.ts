@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { manilaDate } from '../../../common/standards/manila-date';
 
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
@@ -98,9 +99,6 @@ const CHECKOUT = `select c.id, c.application_id, c.order_of_payment_id, c.amount
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const digestOf = (token: string): string => createHash('sha256').update(token, 'utf8').digest('hex');
-
-/** The date in the Philippines, which is when the applicant paid. */
-const manilaDate = (at: Date): string => new Date(at.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 
 const pesos = (amountCentavos: number): number => amountCentavos / 100;
 

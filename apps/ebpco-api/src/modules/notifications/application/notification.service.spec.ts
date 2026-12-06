@@ -114,7 +114,7 @@ describe('the outbox holds only things that happened', () => {
     await lifecycle.transition({ applicationId: APPLICATION, caller: officer, to: 'Received' });
 
     const entry = (await notifications.feed(APPLICANT_ACCOUNT)).entries[0];
-    expect(entry?.title).toBe('Received by the OBO');
+    expect(entry?.title).toBe('Received by the Office of the Building Official');
     expect(entry?.body).toContain('Processing has started');
   });
 

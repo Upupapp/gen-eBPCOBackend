@@ -1,4 +1,9 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { normaliseOneBoxName } from '../../../common/standards/person-name';
+import { normalisePhMobile } from '../../../common/standards/phone';
+import { collapseText, foldText, textOrNull } from '../../../common/standards/text';
+import { matchBarangay, type SitePlaces } from '../../businesses/site-address';
+import { manilaDate } from '../../../common/standards/manila-date';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
 import { deepLinkFor, entryFor } from '../../notifications/domain/catalog';
@@ -65,7 +70,6 @@ export const CONFIRMATION_WINDOW_DAYS = 7;
 /** Where the choice can no longer change: the permit is with the courier, out, or the application is over. */
 const PAST_CHOOSING = ['Out for Delivery', 'Released', 'Completed', 'Rejected', 'Cancelled', 'Expired'];
 
-const MOBILE = /^(09\d{9}|\+639\d{9})$/;
 
 interface Row {
   status: DeliveryStatus; recipient_name: string; recipient_mobile: string; address_line: string;
@@ -81,9 +85,6 @@ const SELECT = `
          to_char(delivered_on, 'YYYY-MM-DD') as delivered_on, proof_reference, received_at, closed_at, close_note,
          returned_at, return_reason
     from permit_deliveries`;
-
-/** The Philippine date (UTC+8), as YYYY-MM-DD. */
-const manilaDate = (at: Date): string => new Date(at.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 
 const addDays = (date: string, days: number): string => {
   const d = new Date(`${date}T00:00:00Z`);
@@ -107,16 +108,32 @@ function view(row: Row): DeliveryView {
   };
 }
 
-/** Why an address cannot be used, in the citizen's words, or null. */
-export function addressProblem(address: DeliveryAddress): string | null {
+/** The LGU's own name in any case or spacing, with or without "Municipality of"/"City of": the delivery stays in town. */
+function inTheLgu(city: string | null | undefined, places: SitePlaces | undefined): places is SitePlaces {
+  if (places === undefined || places.city === '') return false;
+  const bare = (value: string): string => foldText(value).replace(/^(municipalityof|cityof)/u, '').replace(/city$/u, '');
+  return bare(city ?? '') === bare(places.city);
+}
+
+/**
+ * Why an address cannot be used, in the citizen's words, or null. `places`:
+ * the configured LGU's (site-address.ts sitePlaces), when there is one.
+ */
+export function addressProblem(address: DeliveryAddress, places?: SitePlaces): string | null {
   const blank = (value: string | null | undefined): boolean => (value ?? '').trim() === '';
   if ((address.recipientName ?? '').trim().length < 2) return 'Give the name of whoever will receive the permit.';
-  if (!MOBILE.test((address.recipientMobile ?? '').replace(/[\s-]/g, ''))) {
-    return 'Give a mobile number the courier can call (09XXXXXXXXX).';
+  // Any way a Philippine mobile is written (ED-09); stored as 09XXXXXXXXX.
+  if (normalisePhMobile(address.recipientMobile) === null) {
+    return 'Give a mobile number the courier can call, like 0917 123 4567.';
   }
   if ((address.addressLine ?? '').trim().length < 3) return 'Give the house number and street, or the purok.';
   if (blank(address.barangay) || blank(address.city) || blank(address.province)) {
     return 'Give the barangay, city or municipality, and province.';
+  }
+  // Inside the LGU the barangay is one of its own (ED-15); elsewhere it is
+  // whatever the citizen's own address says.
+  if (inTheLgu(address.city, places) && matchBarangay(places.barangays, address.barangay) === null) {
+    return `Choose the barangay from the list of ${places.city}'s barangays.`;
   }
   if (!blank(address.postalCode) && !/^[0-9]{4}$/.test(address.postalCode!.trim())) {
     return 'A Philippine ZIP code is four digits.';
@@ -146,11 +163,13 @@ export class DeliveryService {
    */
   async choose(options: {
     applicationId: string; actor: Caller; receiveBy: 'pickup' | 'delivery'; address: DeliveryAddress | null;
+    /** The configured LGU's places, so a delivery inside it names one of its barangays. */
+    places?: SitePlaces;
   }): Promise<{ ok: true; delivery: DeliveryView | null } | DeliveryRefusal> {
     const { applicationId, actor, receiveBy } = options;
     if (receiveBy === 'delivery') {
       if (options.address === null) return { ok: false, reason: 'invalid', detail: 'Give the delivery address.' };
-      const problem = addressProblem(options.address);
+      const problem = addressProblem(options.address, options.places);
       if (problem !== null) return { ok: false, reason: 'invalid', detail: problem };
     }
     return this.db.transaction(async (tx) => {
@@ -182,9 +201,17 @@ export class DeliveryService {
                  recipient_mobile = excluded.recipient_mobile, address_line = excluded.address_line,
                  barangay = excluded.barangay, city = excluded.city, province = excluded.province,
                  postal_code = excluded.postal_code, landmark = excluded.landmark, updated_at = excluded.updated_at`,
-          [applicationId, a.recipientName.trim(), a.recipientMobile.replace(/[\s-]/g, ''), a.addressLine.trim(),
-           a.barangay.trim(), a.city.trim(), a.province.trim(), a.postalCode?.trim() || null,
-           a.landmark?.trim() || null, this.clock()],
+          // Standards round (6 Dec 2026): the recipient's name through the
+          // one-box name normaliser (ED-06), the mobile as 09XXXXXXXXX (ED-09;
+          // migration 081 holds the column to that shape), a barangay of the
+          // LGU in its list's spelling (ED-15), spaces collapsed everywhere.
+          [applicationId, normaliseOneBoxName(a.recipientName), normalisePhMobile(a.recipientMobile),
+           collapseText(a.addressLine),
+           inTheLgu(a.city, options.places)
+             ? matchBarangay(options.places.barangays, a.barangay) ?? collapseText(a.barangay)
+             : collapseText(a.barangay),
+           collapseText(a.city), collapseText(a.province), a.postalCode?.trim() || null,
+           textOrNull(a.landmark), this.clock()],
         );
       }
       await this.audit.append({

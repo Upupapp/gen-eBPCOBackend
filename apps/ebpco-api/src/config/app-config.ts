@@ -284,7 +284,7 @@ const schema = z
     SMTP_SECURE: boolFromEnv(false),
     SMTP_USER: z.string().optional().transform((v) => v ?? ''),
     SMTP_PASS: z.string().optional().transform((v) => v ?? ''),
-    MAIL_FROM: z.string().optional().transform((v) => v ?? 'E-BPCO <no-reply@ebpco.local>'),
+    MAIL_FROM: z.string().optional().transform((v) => v ?? 'eBPCO <no-reply@ebpco.local>'),
     /**
      * Where mail for TEST accounts goes — accounts on the reserved `.test`
      * domain, which no real inbox can have (see test-inbox-mailer.ts). Unset,

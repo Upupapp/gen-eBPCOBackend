@@ -1,4 +1,5 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { registrationOnRecord, registrationTakenDetail } from '../../businesses/business-standards';
 import { lookup, remember, requestDigest } from '../../../persistence/idempotency';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../domain/application';
@@ -99,6 +100,9 @@ export interface Submission {
   readonly applicationAction: 'New' | 'Renewal' | 'Amendment';
   readonly businessId: string | null;
   readonly location: string | null;
+  /** The site's barangay (one of the LGU's) and street/purok (ED-12); null when not known. */
+  readonly siteBarangay?: string | null;
+  readonly siteStreet?: string | null;
   /**
    * The permit a Renewal or Amendment is about, as printed on the applicant's
    * copy. Null for a New application, and required for the other two — a
@@ -141,6 +145,8 @@ export interface DraftPatch {
   readonly priorPermitClaim?: string | null;
   readonly businessId?: string | null;
   readonly location?: string | null;
+  readonly siteBarangay?: string | null;
+  readonly siteStreet?: string | null;
   readonly form?: Record<string, unknown>;
 }
 
@@ -637,6 +643,8 @@ export class SubmissionService {
       if (priorPermitClaim !== undefined) set('prior_permit_claim', priorPermitClaim);
       if (patch.businessId !== undefined) set('business_id', patch.businessId);
       if (patch.location !== undefined) set('location', patch.location);
+      if (patch.siteBarangay !== undefined) set('site_barangay', patch.siteBarangay);
+      if (patch.siteStreet !== undefined) set('site_street', patch.siteStreet);
       if (patch.form !== undefined) set('form', JSON.stringify(patch.form));
       if (requiredDocuments !== undefined) set('required_documents', JSON.stringify(requiredDocuments));
 
@@ -733,10 +741,12 @@ export class SubmissionService {
       firstName: string; lastName: string; email: string; mobileNumber: string | null;
       /** Middle name and the applicant's own address (migration 036), kept on a NEW applicant record only. */
       middleName?: string | null; street?: string | null; barangay?: string | null;
+      /** Standards round (6 Dec 2026): the suffix, kept on a NEW applicant record only, like the middle name. */
+      suffix?: string | null;
     };
     business: NewBusiness | null;
     businessId: string | null;
-    submission: Pick<Submission, 'permitType' | 'applicationAction' | 'location' | 'form'>;
+    submission: Pick<Submission, 'permitType' | 'applicationAction' | 'location' | 'siteBarangay' | 'siteStreet' | 'form'>;
     renewsPermitNumber?: string | null;
     priorPermitClaim?: string | null;
     /** See `Submission.saveAsDraft`'s own doc comment — same relaxation, for a draft an officer is filing on a walk-in's behalf. */
@@ -840,7 +850,7 @@ export class SubmissionService {
           `insert into accounts (id, kind, email, email_normalised, password_hash, mobile_number,
                                  email_verified_at, created_at, created_by)
            values ($1,'applicant',$2,$3,$4,$5,$6,$7,$8)`,
-          [accountId, applicant.email.trim(), normalised, unusablePasswordHash(),
+          [accountId, normalised, normalised, unusablePasswordHash(),
            applicant.mobileNumber, proven ? this.clock() : null, this.clock(), caller.accountId],
         );
       } else if (proven && account?.email_verified_at === null) {
@@ -859,17 +869,25 @@ export class SubmissionService {
       if (applicantId === null) {
         applicantId = randomUUID();
         await tx.query(
-          `insert into applicants (id, account_id, first_name, middle_name, last_name, street, barangay, city, province)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          `insert into applicants (id, account_id, first_name, middle_name, last_name, street, barangay, city, province,
+                                   suffix)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           [applicantId, accountId, applicant.firstName.trim(), applicant.middleName?.trim() || null,
            applicant.lastName.trim(), applicant.street ?? null, applicant.barangay ?? null,
            applicant.street || applicant.barangay ? place?.name ?? null : null,
-           applicant.street || applicant.barangay ? place?.province.name ?? null : null],
+           applicant.street || applicant.barangay ? place?.province.name ?? null : null, applicant.suffix ?? null],
         );
       }
 
       let businessId = options.businessId;
       if (options.business !== null) {
+        // ED-29: one registration number (by key) is registered once.
+        const holder = await registrationOnRecord(tx, options.business.registrationNumber, { ownerApplicantId: applicantId });
+        if (holder !== null) {
+          throw new RefusedAfterWriting<OnBehalfResult>({
+            ok: false, reason: 'registration-taken', detail: registrationTakenDetail(holder),
+          });
+        }
         businessId = randomUUID();
         await tx.query(
           `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city,
@@ -976,7 +994,7 @@ export class SubmissionService {
     tx: SqlClient,
     options: {
       applicantId: string;
-      submission: Pick<Submission, 'permitType' | 'applicationAction' | 'location' | 'businessId' | 'form'>;
+      submission: Pick<Submission, 'permitType' | 'applicationAction' | 'location' | 'siteBarangay' | 'siteStreet' | 'businessId' | 'form'>;
       now: Date;
       filedBy: string;
       formValidatedAgainst: string | null;
@@ -1029,8 +1047,9 @@ export class SubmissionService {
       `insert into applications
          (reference_number, applicant_id, business_id, permit_type, application_action,
           location, lifecycle_status, classification, charter_entry_id, submitted_at, created_by,
-          form, form_validated_against, required_documents, renews_permit_id, prior_permit_claim)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+          form, form_validated_against, required_documents, renews_permit_id, prior_permit_claim,
+          site_barangay, site_street)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
        returning id`,
       [
         referenceNumber, applicantId, submission.businessId, submission.permitType,
@@ -1040,6 +1059,7 @@ export class SubmissionService {
         options.saveAsDraft ? null : now, filedBy,
         JSON.stringify(submission.form), options.formValidatedAgainst,
         JSON.stringify(requirements), options.renewsPermitId, options.priorPermitClaim,
+        submission.siteBarangay ?? null, submission.siteStreet ?? null,
       ],
     );
     return { applicationId: inserted.rows[0]?.id ?? '', referenceNumber,

@@ -207,6 +207,8 @@ export class IdentityService {
     password: string;
     firstName: string;
     lastName: string;
+    /** Standards round (6 Dec 2026): Jr., Sr., II, III, IV, V, its own part. */
+    suffix?: string | null | undefined;
     mobileNumber?: string | null;
     // `| undefined` explicitly, not just optional: `exactOptionalPropertyTypes`
     // is on, and the controller passes these straight through from a parsed
@@ -288,6 +290,7 @@ export class IdentityService {
         // RECORDED, same as before; a caller that does (the web portal) gets
         // what was actually typed, for the first time.
         middleName: input.middleName ?? null,
+        suffix: input.suffix ?? null,
         street: input.street ?? null,
         barangay: input.barangay ?? null,
         city: input.city ?? null,

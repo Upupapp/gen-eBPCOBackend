@@ -1,6 +1,9 @@
 import {
   Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, Post, Query, Req, Res,
 } from '@nestjs/common';
+import { optionalMiddleName, optionalSuffix, requiredNamePart } from '../../../common/standards/fields';
+import { phMobileField } from '../../../common/standards/phone';
+import { collapsedText } from '../../../common/standards/text';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 
@@ -40,17 +43,20 @@ const resetLinkShape = reasonShape();
 const rectifyShape = z.object({
   reason: z.string().min(5).max(500),
   changes: z.object({
-    firstName: z.string().min(1).max(100).optional(),
-    middleName: z.string().min(1).max(100).nullable().optional(),
-    lastName: z.string().min(1).max(100).optional(),
-    mobileNumber: z.string().regex(/^(09\d{9}|\+639\d{9})$/, 'must be 09XXXXXXXXX or +639XXXXXXXXX').optional(),
-    street: z.string().min(1).max(200).nullable().optional(),
+    // Standards round (6 Dec 2026): the same normalised parts as PATCH /me,
+    // the suffix its own part, the mobile stored 09XXXXXXXXX.
+    firstName: requiredNamePart.optional(),
+    middleName: optionalMiddleName,
+    lastName: requiredNamePart.optional(),
+    suffix: optionalSuffix,
+    mobileNumber: phMobileField.optional(),
+    street: collapsedText(1, 200).nullable().optional(),
     // Checked against the configured LGU after parsing (LguSettingsService.checkAddress).
     barangay: z.string().trim().min(1).max(120).nullable().optional(),
     city: z.string().trim().min(1).max(120).nullable().optional(),
     province: z.string().trim().min(1).max(120).nullable().optional(),
     postalCode: z.string().regex(/^[0-9]{4}$/, 'a Philippine ZIP is four digits').nullable().optional(),
-  }).strict().refine((value) => Object.keys(value).length > 0, { message: 'name at least one field to correct' }),
+  }).strict().refine((value) => Object.values(value).some((field) => field !== undefined), { message: 'name at least one field to correct' }),
 }).strict();
 
 const verifyShape = z.object({ note: z.string().max(500).nullable().optional() }).strict();

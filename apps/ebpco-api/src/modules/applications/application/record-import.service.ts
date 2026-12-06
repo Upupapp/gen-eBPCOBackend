@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { identifierKey } from '../../../common/standards/identifier';
+import { manilaToday } from '../../../common/standards/manila-date';
+import { barangayOfLocation, siteLocation, sitePlacesOf } from '../../businesses/site-address';
 
 import { SqlClient } from '../../../persistence/sql-client';
 import { AuditService } from '../../compliance/application/audit.service';
@@ -78,7 +81,7 @@ export class RecordImportService {
 
   private today(): string {
     // The Philippine date, not UTC's: a permit issued this morning is not "in the future".
-    return new Date(this.clock().getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+    return manilaToday(this.clock);
   }
 
   private async activePermitTypes(tx: SqlClient): Promise<string[]> {
@@ -242,9 +245,9 @@ export class RecordImportService {
 
     const { holderId, ownerId, kind } = await this.holderFor(tx, permit.person, importId, officer, lgu);
     const business = permit.businessRegNo === null ? null : await tx.query<{ id: string }>(
-      `select id from businesses where lower(registration_number) = lower($1) and owner_applicant_id = $2
+      `select id from businesses where registration_number_key = $1 and owner_applicant_id = $2
         order by created_at limit 1`,
-      [permit.businessRegNo, ownerId],
+      [identifierKey(permit.businessRegNo), ownerId],
     );
     const businessId = business?.rows[0]?.id ?? null;
 
@@ -252,21 +255,24 @@ export class RecordImportService {
       importId, row: row.rowNumber, registerRef: permit.registerRef,
       holderName: nameAsWritten(permit.person),
       businessName: permit.businessName, businessRegNo: permit.businessRegNo,
-      orNumber: permit.orNumber, amountPaid: permit.amountPaid,
+      orNumber: permit.orNumber, amountPaid: permit.amountPaid, amountPaidCentavos: permit.amountPaidCentavos,
       lotTct: permit.lotTct, relatedPermitNo: permit.relatedPermitNo, remarks: permit.remarks,
     };
     const year = permit.dateIssued.slice(0, 4);
     const inserted = await tx.query<{ id: string; reference_number: string }>(
       `insert into applications
          (reference_number, applicant_id, business_id, permit_type, application_action, location,
-          lifecycle_status, submitted_at, created_by, form, import_id, source_ref, record_holder_id)
+          lifecycle_status, submitted_at, created_by, form, import_id, source_ref, record_holder_id, site_barangay)
        values ('PRE-' || $1 || '-' || lpad(nextval('pre_ebpco_reference_seq')::text, 6, '0'),
-               $2, $3, $4, 'New', $5, 'Completed', $6, $7, $8, $9, $10, $11)
+               $2, $3, $4, 'New', $5, 'Completed', $6, $7, $8, $9, $10, $11, $12)
        returning id, reference_number`,
       [year, ownerId, businessId, permit.permitType,
-       permit.location ?? `${permit.person.barangay}, ${lgu.lgu.name}, ${lgu.lgu.province.name}`,
+       permit.location ?? siteLocation(null, permit.person.barangay, sitePlacesOf(lgu)),
        manilaMidnight(permit.dateIssued), officer.accountId, JSON.stringify({ imported }),
-       importId, permit.registerRef, holderId],
+       importId, permit.registerRef, holderId,
+       // ED-12: the site's barangay -- the register's own location when it
+       // names one for sure, else the holder's barangay the location falls back to.
+       permit.location === null ? permit.person.barangay : barangayOfLocation(permit.location, lgu.barangays)],
     );
     const applicationId = inserted.rows[0]!.id;
     // The owner as the register names them, kept on the permit (migration 073).
@@ -300,7 +306,9 @@ export class RecordImportService {
       `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city, province,
                                registration_number, date_registered, status, import_id, source_ref, record_holder_id)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [businessId, ownerId, business.businessName, business.category, business.street ?? 'Not in the register',
+      // No street in the register is no street (null, shown "—"), never a
+      // placeholder stored as data (ED-37; migration 080 dropped NOT NULL).
+      [businessId, ownerId, business.businessName, business.category, business.street,
        business.person.barangay, lgu.lgu.name, lgu.lgu.province.name, business.registrationNumber,
        business.dateRegistered, business.status, importId, business.registerRef, holderId],
     );
@@ -323,11 +331,11 @@ export class RecordImportService {
          join applications a on a.id = g.application_id
          left join record_imports i on i.id = a.import_id
          left join record_import_rows r on r.application_id = a.id
-        where lower(g.permit_number) = lower($1)
+        where g.permit_number_key = $1
           -- An undone import's permits are archived and free the number (074).
           and g.archived_at is null
         limit 1`,
-      [permitNumber],
+      [identifierKey(permitNumber)],
     );
     const on = rows[0];
     if (on === undefined) return null;
@@ -348,11 +356,11 @@ export class RecordImportService {
          from businesses b
          left join record_imports i on i.id = b.import_id
          left join record_import_rows r on r.business_id = b.id
-        where lower(b.registration_number) = lower($1)
+        where b.registration_number_key = $1
           and (b.import_id is null or b.archived_at is null)
         order by b.import_id nulls first
         limit 1`,
-      [registrationNumber],
+      [identifierKey(registrationNumber)],
     );
     const on = rows[0];
     if (on === undefined) return null;
@@ -372,7 +380,7 @@ export class RecordImportService {
    */
   private async findHolder(tx: SqlClient, person: RowPerson): Promise<HolderMatch | null> {
     const { rows } = await tx.query<{ id: string; middle_name: string | null; date_of_birth: string | null; merged_into: string | null }>(
-      `select id, middle_name, date_of_birth, merged_into from applicants
+      `select id, middle_name, to_char(date_of_birth, 'YYYY-MM-DD') as date_of_birth, merged_into from applicants
         where record_holder and name_key = $1 and barangay = $2
         order by created_at`,
       [nameKey({ surname: person.surname, given: person.given }), person.barangay],
@@ -401,12 +409,16 @@ export class RecordImportService {
     );
     await tx.query(
       `insert into applicants (id, account_id, first_name, middle_name, last_name, barangay, city, province,
-                               date_of_birth, verification_status, record_holder, name_key, holder_facts, created_by_import)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'unsubmitted',true,$10,$11,$12)`,
+                               date_of_birth, verification_status, record_holder, name_key, holder_facts, created_by_import,
+                               suffix)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9::date,'unsubmitted',true,$10,$11,$12,$13)`,
       [applicantId, accountId, person.given, person.middle, person.surname, person.barangay,
        lgu.lgu.name, lgu.lgu.province.name, person.birthDate,
        nameKey({ surname: person.surname, given: person.given }),
-       JSON.stringify({ suffix: person.suffix, mobile: person.mobile, email: person.email }), importId],
+       // The suffix has its own column now (migration 080); holder_facts
+       // keeps the register's copy beside the mobile and email.
+       JSON.stringify({ suffix: person.suffix, mobile: person.mobile, email: person.email }), importId,
+       person.suffix],
     );
     return { holderId: applicantId, ownerId: applicantId, kind: null };
   }

@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import {
+  registrationOnRecord, registrationTakenDetail, sameNameWarnings, type BusinessWarning,
+} from './business-standards';
 
 import { SqlClient } from '../../persistence/sql-client';
 import { lookup, remember, requestDigest } from '../../persistence/idempotency';
@@ -24,8 +27,11 @@ import { unusablePasswordHash } from '../identity/application/staff-directory.se
  */
 
 export interface NewBusinessOwner {
+  /** Normalised parts (standards round, 6 Dec 2026); the transport splits a one-box name on the server. */
   readonly firstName: string;
+  readonly middleName?: string | null;
   readonly lastName: string;
+  readonly suffix?: string | null;
   readonly email: string;
   readonly mobileNumber: string | null;
 }
@@ -49,8 +55,10 @@ export type StaffCreateBusinessResult =
       readonly applicantId: string;
       readonly accountCreated: boolean;
       readonly replayed: boolean;
+      /** ED-08: the same owner already has a business with the same name (not refused). */
+      readonly warnings?: readonly BusinessWarning[];
     }
-  | { readonly ok: false; readonly reason: 'staff-address' | 'key-reused'; readonly detail: string };
+  | { readonly ok: false; readonly reason: 'staff-address' | 'key-reused' | 'registration-taken'; readonly detail: string };
 
 export class StaffBusinessRegistrationService {
   private readonly audit: AuditService;
@@ -105,7 +113,7 @@ export class StaffBusinessRegistrationService {
         await tx.query(
           `insert into accounts (id, kind, email, email_normalised, password_hash, mobile_number, created_at, created_by)
            values ($1,'applicant',$2,$3,$4,$5,$6,$7)`,
-          [accountId, owner.email.trim(), normalised, unusablePasswordHash(),
+          [accountId, normalised, normalised, unusablePasswordHash(),
            owner.mobileNumber, this.clock(), caller.accountId],
         );
       }
@@ -120,10 +128,18 @@ export class StaffBusinessRegistrationService {
       if (applicantId === null) {
         applicantId = randomUUID();
         await tx.query(
-          'insert into applicants (id, account_id, first_name, last_name) values ($1,$2,$3,$4)',
-          [applicantId, accountId, owner.firstName.trim(), owner.lastName.trim()],
+          `insert into applicants (id, account_id, first_name, middle_name, last_name, suffix)
+           values ($1,$2,$3,$4,$5,$6)`,
+          [applicantId, accountId, owner.firstName, owner.middleName ?? null, owner.lastName, owner.suffix ?? null],
         );
       }
+
+      // ED-29: one registration number (by key) is registered once.
+      const holder = await registrationOnRecord(tx, business.registrationNumber, { ownerApplicantId: applicantId });
+      if (holder !== null) {
+        return { ok: false, reason: 'registration-taken', detail: registrationTakenDetail(holder) };
+      }
+      const warnings = await sameNameWarnings(tx, { ownerApplicantId: applicantId, name: business.name });
 
       const businessId = randomUUID();
       await tx.query(
@@ -151,7 +167,7 @@ export class StaffBusinessRegistrationService {
         accountId: caller.accountId, key: idempotencyKey,
         operation: 'business.registered-by-staff', digest, status: 201, body,
       });
-      return { ok: true, ...body, replayed: false };
+      return { ok: true, ...body, replayed: false, warnings };
     });
   }
 }

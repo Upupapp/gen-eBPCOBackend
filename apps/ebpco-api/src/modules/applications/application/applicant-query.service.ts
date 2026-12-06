@@ -1,4 +1,6 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { paymentDisplayStatus } from '../../payments/domain/payment-status';
+import { manilaDate } from '../../../common/standards/manila-date';
 import { CalendarRepository } from '../../compliance/application/calendar.repository';
 import { Classification, computePledge } from '../../compliance/domain/pledge-clock';
 import { parseCentavos } from '../../payments/domain/money';
@@ -13,7 +15,7 @@ import { hardCopiesOf } from './requirements.service';
 export type RenewalCheck =
   | {
       valid: true;
-      permit: { permitNumber: string; permitType: string; businessName: string | null; issuedDate: string };
+      permit: { permitNumber: string; permitType: string; businessName: string | null; issuedDate: string; issuedOn: string };
     }
   | { valid: false; reason: RenewalRefusal; message: string };
 
@@ -390,6 +392,8 @@ export class ApplicantQueryService {
       method: row.method,
       amountCentavos: parseCentavos(row.amount_centavos),
       status: row.status,
+      // What the row reads on screen (ED-34): a rejected proof says Rejected.
+      displayStatus: paymentDisplayStatus(row.status, row.rejected_at),
       submittedAt: row.submitted_at.toISOString(),
       verifiedAt: row.verified_at === null ? null : row.verified_at.toISOString(),
       officialReceiptNumber: row.official_receipt_number,
@@ -444,7 +448,7 @@ export class ApplicantQueryService {
   }
 
   async permit(accountId: string, applicationId: string): Promise<{
-    permitNumber: string; issuedDate: string; scope: string | null;
+    permitNumber: string; issuedDate: string; issuedOn: string; scope: string | null;
     conditions: readonly string[];
     expiresOn: string | null; approvingOfficial: string | null; approvingOffice: string | null;
     ownerName: string | null; ownerAddress: string | null; ownerContact: string | null;
@@ -479,6 +483,9 @@ export class ApplicantQueryService {
     return {
       permitNumber: row.permit_number,
       issuedDate: row.issued_date.toISOString(),
+      // ED-24: the Manila day it was issued, what a person reads (an imported
+      // permit's instant is Manila midnight, the previous day in UTC).
+      issuedOn: manilaDate(row.issued_date),
       scope: row.scope,
       conditions: row.conditions,
       // What the permit prints about itself (TC-04, TC-18): null on a permit
@@ -667,6 +674,7 @@ export class ApplicantQueryService {
         permitType: row.permit_type,
         businessName: row.business_name,
         issuedDate: row.issued_date.toISOString(),
+        issuedOn: manilaDate(row.issued_date),
       },
     };
   }

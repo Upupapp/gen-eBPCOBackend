@@ -1,4 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req } from '@nestjs/common';
+import { cleanIdentifier } from '../../../common/standards/identifier';
+import { isRealDay } from '../../../common/standards/manila-date';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../../common/problem/problem';
@@ -84,10 +86,16 @@ const claimsQueryShape = z.object({ status: z.enum(['pending', 'confirmed', 'rej
 const confirmShape = z.object({ note: z.string().trim().max(500).nullable().optional() }).strict();
 const declineShape = z.object({ note: z.string().trim().min(5).max(500) }).strict();
 
+/** A box left empty is null, not "" (ED-32). */
+const emptyIsNull = (value: unknown): unknown => (typeof value === 'string' && value.trim() === '' ? null : value);
+
 const claimShape = z.object({
-  permitNumber: z.string().trim().min(2).max(40),
-  dateIssued: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'write the date as YYYY-MM-DD').nullable().optional(),
-  orNumber: z.string().trim().max(40).nullable().optional(),
+  // Typed numbers trimmed and spaces collapsed (ED-32); compared by key (ED-29).
+  permitNumber: z.string().trim().min(2).max(40).transform((value) => cleanIdentifier(value) ?? value),
+  // A real day (migration 080 made the column a DATE): "2001-02-30" is refused, not stored.
+  dateIssued: z.preprocess(emptyIsNull, z.string().refine(isRealDay, 'write the date as YYYY-MM-DD').nullable().optional()),
+  orNumber: z.preprocess(emptyIsNull, z.string().trim().max(40).nullable().optional())
+    .transform((value) => (value === undefined || value === null ? value : cleanIdentifier(value))),
 }).strict();
 
 function parse<T>(shape: z.ZodType<T>, value: unknown): T {

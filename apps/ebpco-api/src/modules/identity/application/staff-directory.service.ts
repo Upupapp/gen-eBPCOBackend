@@ -191,7 +191,7 @@ export class StaffDirectoryService {
       await tx.query(
         `insert into accounts (id, kind, email, email_normalised, password_hash, full_name, created_at)
          values ($1, 'staff', $2, $3, $4, $5, $6)`,
-        [id, options.email.trim(), normalised, unusablePasswordHash(), fullName, this.clock()],
+        [id, normalised, normalised, unusablePasswordHash(), fullName, this.clock()],
       );
       for (const role of options.roles) {
         await tx.query('insert into account_roles (account_id, role) values ($1,$2)', [id, role]);
@@ -203,7 +203,7 @@ export class StaffDirectoryService {
         outcome: 'allowed',
         actorAccountId: options.actor,
         actorRole: options.actorRole,
-        afterState: { email: options.email.trim(), fullName, roles: options.roles },
+        afterState: { email: normalised, fullName, roles: options.roles },
       }, tx);
     });
 

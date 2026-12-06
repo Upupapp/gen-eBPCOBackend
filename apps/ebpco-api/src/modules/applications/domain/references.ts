@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { manilaYear } from '../../../common/standards/manila-date';
 
 /**
  * An application's reference number (QA finding TC-37, 2026-10-03).
@@ -50,5 +51,5 @@ export function manilaReferenceInstant(instant: string): string {
  * Manila year is the UTC year of the instant eight hours on.
  */
 export function manilaYearOf(at: Date): number {
-  return new Date(at.getTime() + 8 * 60 * 60 * 1000).getUTCFullYear();
+  return manilaYear(at);
 }

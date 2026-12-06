@@ -1,4 +1,5 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { displayNameSql } from '../../../common/standards/person-name';
 import {
   currentCorrelationId, currentSourceAddress, normaliseSourceAddress,
 } from '../../../common/correlation/correlation';
@@ -13,7 +14,7 @@ import { positionOf } from '../../applications/domain/teams';
  * corrected later is the name shown.
  */
 const ACTOR_COLUMNS = `
-  coalesce(nullif(trim(acc.full_name), ''), nullif(trim(ap.first_name || ' ' || ap.last_name), ''), acc.email) as actor_name,
+  coalesce(nullif(trim(acc.full_name), ''), nullif(${displayNameSql('ap')}, ''), acc.email) as actor_name,
   acc.kind as actor_kind,
   array(select r.role from account_roles r where r.account_id = acc.id) as actor_roles,
   array(select s.stage from staff_evaluation_stages s where s.account_id = acc.id) as actor_stages`;

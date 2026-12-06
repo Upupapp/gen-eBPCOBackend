@@ -1,4 +1,6 @@
 import { SqlClient } from '../../persistence/sql-client';
+import { plural } from '../standards/plural';
+import { manilaDate } from '../standards/manila-date';
 import { StructuredLogger } from '../logging/logger';
 import { Job } from './job-runner';
 import { AuditService } from '../../modules/compliance/application/audit.service';
@@ -113,7 +115,7 @@ export function notificationDispatchJob(
       // which meant a crash in between marked a notice delivered-planned while
       // recording no attempt — and nothing ever revisits a dispatched row.
       const attempts = await notifications.planPending(200);
-      const planned = attempts.length === 0 ? 'nothing new to plan' : `${attempts.length} attempt(s) planned`;
+      const planned = attempts.length === 0 ? 'nothing new to plan' : `${plural(attempts.length, 'attempt')} planned`;
 
       let pushLine = 'push NOT SENT — FCM is not configured';
       if (push.configured) {
@@ -270,7 +272,9 @@ export function overdueAssessmentJob(
             and not exists (
               select 1 from notifications n
                where n.application_id = o.application_id and n.type = 'payment-overdue')`,
-        [now],
+        // Today in Manila (ED-22/EV-04): a timestamp cast to a date uses the
+        // session's zone, which on the server is UTC, a day behind until 08:00.
+        [manilaDate(now)],
       );
 
       if (due.rows.length === 0) return 'nothing overdue';
@@ -314,7 +318,7 @@ export function overdueAssessmentJob(
         });
       }
 
-      return `${due.rows.length} Order(s) of Payment overdue; applicants notified`;
+      return `${plural(due.rows.length, 'Order', 'Orders')} of Payment overdue; applicants notified`;
     },
   };
 }
@@ -369,7 +373,7 @@ export function dataExportExpiryJob(dataExports: DataExportService): Job {
     leaseSeconds: 600,
     async run(): Promise<string> {
       const { expired } = await dataExports.sweepExpired();
-      return `${expired} export(s) expired and deleted`;
+      return `${plural(expired, 'export')} expired and deleted`;
     },
   };
 }

@@ -1,4 +1,6 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { displayName, sortedName } from '../../../common/standards/person-name';
+import { personSearchCondition } from '../../../common/standards/search';
 import { AuditService } from '../../compliance/application/audit.service';
 import { lookup, remember, requestDigest } from '../../../persistence/idempotency';
 import { TokenService } from './token.service';
@@ -62,7 +64,14 @@ import { IdentityService } from './identity.service';
 export interface CitizenListRow {
   readonly id: string;
   readonly firstName: string;
+  /** Standards round (6 Dec 2026): all four name parts, plus the display and sorted forms. */
+  readonly middleName: string | null;
   readonly lastName: string;
+  readonly suffix: string | null;
+  /** "Juan S. Dela Cruz Jr." */
+  readonly name: string;
+  /** "Dela Cruz, Juan S. Jr." -- the list is ordered by last, first, middle. */
+  readonly nameSort: string;
   readonly email: string;
   readonly emailVerified: boolean;
   readonly mobileVerified: boolean;
@@ -169,7 +178,7 @@ export type CitizenResetLinkResult =
   | CitizenRefusal;
 
 interface ListRow {
-  id: string; first_name: string; last_name: string; email: string;
+  id: string; first_name: string; middle_name: string | null; last_name: string; suffix: string | null; email: string;
   email_verified_at: Date | null; mobile_verified_at: Date | null; disabled_at: Date | null;
   has_photo: boolean; erased_at: Date | null; removed_at: Date | null;
   created_at: Date; business_count: number; application_count: number;
@@ -184,7 +193,7 @@ interface ListRow {
  * officer's browser by default.
  */
 const LIST_SELECT = `
-  select a.id, ap.first_name, ap.last_name, a.email,
+  select a.id, ap.first_name, ap.middle_name, ap.last_name, ap.suffix, a.email,
          a.email_verified_at, a.mobile_verified_at, a.disabled_at,
          (a.photo_key is not null) as has_photo, a.erased_at, a.removed_at, a.created_at,
          ap.verification_status, ap.verification_submitted_at, ap.registered_as,
@@ -202,7 +211,11 @@ function listRow(row: ListRow): CitizenListRow {
   return {
     id: row.id,
     firstName: row.first_name,
+    middleName: row.middle_name,
     lastName: row.last_name,
+    suffix: row.suffix,
+    name: displayName({ first: row.first_name, middle: row.middle_name, last: row.last_name, suffix: row.suffix }),
+    nameSort: sortedName({ first: row.first_name, middle: row.middle_name, last: row.last_name, suffix: row.suffix }),
     email: row.email,
     emailVerified: row.email_verified_at !== null,
     mobileVerified: row.mobile_verified_at !== null,
@@ -254,17 +267,14 @@ export class CitizenDirectoryService {
     if (options.accountVerification !== undefined) {
       where.push(`ap.verification_status = ${bind(options.accountVerification)}`);
     }
-    if (options.search !== undefined && options.search.trim() !== '') {
-      // Escaped, not merely parameterised — `%`/`_` are ILIKE wildcards
-      // wherever they come from, the same defect `staff-businesses
-      // .controller.ts`'s own `list()` was written to fix.
-      const escaped = options.search.trim().replace(/([\\%_])/g, '\\$1');
-      const term = bind(`%${escaped}%`);
-      where.push(
-        `(ap.first_name ilike ${term} escape '\\' or ap.last_name ilike ${term} escape '\\' `
-        + `or a.email ilike ${term} escape '\\' or a.mobile_number ilike ${term} escape '\\')`,
-      );
-    }
+    // Standards round (6 Dec 2026, ED-07/ED-09): a full name matches word by
+    // word ("Juan Dela Cruz", "Dela Cruz, Juan"), a mobile number on its last
+    // ten digits however it was typed or stored, an "@" the email.
+    const search = personSearchCondition(options.search, {
+      nameParts: ['ap.first_name', 'ap.middle_name', 'ap.last_name', 'ap.suffix'],
+      email: 'a.email', mobile: 'a.mobile_number',
+    }, bind);
+    if (search !== null) where.push(search);
 
     const clause = where.length > 0 ? `and ${where.join(' and ')}` : '';
     const page = Math.max(1, options.page);
@@ -281,7 +291,7 @@ export class CitizenDirectoryService {
     const limitParam = bind(pageSize);
     const offsetParam = bind(offset);
     const rows = await this.db.query<ListRow>(
-      `${LIST_SELECT} ${clause} order by ap.last_name, ap.first_name limit ${limitParam} offset ${offsetParam}`,
+      `${LIST_SELECT} ${clause} order by lower(ap.last_name), lower(ap.first_name), lower(coalesce(ap.middle_name, '')), a.id limit ${limitParam} offset ${offsetParam}`,
       values,
     );
 
@@ -355,7 +365,7 @@ export class CitizenDirectoryService {
       }>(
         `select a.mobile_number, a.disabled_reason, ap.middle_name, ap.street, ap.barangay,
                 ap.city, ap.province, ap.postal_code,
-                ap.date_of_birth,
+                to_char(ap.date_of_birth, 'YYYY-MM-DD') as date_of_birth,
                 ap.sex, ap.civil_status, ap.nationality
            from accounts a join applicants ap on ap.account_id = a.id
           where a.id = $1`,
@@ -733,7 +743,7 @@ export class CitizenDirectoryService {
     // fields as present-and-undefined, not as omitted keys.
     changes: {
       firstName?: string | undefined; middleName?: string | null | undefined;
-      lastName?: string | undefined; mobileNumber?: string | undefined;
+      lastName?: string | undefined; suffix?: string | null | undefined; mobileNumber?: string | undefined;
       street?: string | null | undefined; barangay?: string | null | undefined;
       city?: string | null | undefined; province?: string | null | undefined;
       postalCode?: string | null | undefined;
@@ -793,11 +803,12 @@ export class CitizenDirectoryService {
 
   private async snapshotForRectification(citizenId: string): Promise<Record<string, unknown>> {
     const rows = await this.db.query<{
-      first_name: string; middle_name: string | null; last_name: string; mobile_number: string | null;
+      first_name: string; middle_name: string | null; last_name: string; suffix: string | null;
+      mobile_number: string | null;
       street: string | null; barangay: string | null; city: string | null; province: string | null;
       postal_code: string | null;
     }>(
-      `select ap.first_name, ap.middle_name, ap.last_name, a.mobile_number,
+      `select ap.first_name, ap.middle_name, ap.last_name, ap.suffix, a.mobile_number,
               ap.street, ap.barangay, ap.city, ap.province, ap.postal_code
          from applicants ap join accounts a on a.id = ap.account_id
         where ap.account_id = $1`,

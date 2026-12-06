@@ -1,4 +1,5 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { displayNameSql, sortedNameSql } from '../../../common/standards/person-name';
 import { AuditService } from '../../compliance/application/audit.service';
 import { deepLinkFor, entryFor } from '../../notifications/domain/catalog';
 import { Caller } from '../domain/application';
@@ -60,6 +61,8 @@ export interface EvaluationQueueRow {
   readonly permitType: string;
   readonly lifecycleStatus: string;
   readonly applicantName: string;
+  /** "Dela Cruz, Juan S. Jr.": the name in sorted form, for lists (ED-05). */
+  readonly applicantNameSort: string;
   /** Whether the applicant's account has a profile photo — the flag only; see `QueueRow.applicantHasPhoto`. */
   readonly applicantHasPhoto: boolean;
   readonly businessId: string | null;
@@ -238,7 +241,7 @@ export class EvaluationService {
 
     const result = await this.db.query<{
       id: string; reference_number: string; permit_type: string; lifecycle_status: string;
-      submitted_at: Date | null; updated_at: Date; cursor_at: string; applicant_name: string; applicant_has_photo: boolean;
+      submitted_at: Date | null; updated_at: Date; cursor_at: string; applicant_name: string; applicant_name_sort: string; applicant_has_photo: boolean;
       business_id: string | null; business_name: string | null;
       required_documents: { code: string; required: boolean }[] | null;
       attached_documents: number;
@@ -247,7 +250,7 @@ export class EvaluationService {
       `select a.id, a.reference_number, a.permit_type, a.lifecycle_status,
               a.submitted_at, a.updated_at,
               to_char(a.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
-              ap.first_name || ' ' || ap.last_name as applicant_name,
+              ${displayNameSql('ap')} as applicant_name, ${sortedNameSql('ap')} as applicant_name_sort,
               (acc.photo_key is not null) as applicant_has_photo,
               a.business_id, b.name as business_name,
               a.required_documents,
@@ -285,6 +288,7 @@ export class EvaluationService {
         permitType: row.permit_type,
         lifecycleStatus: row.lifecycle_status,
         applicantName: row.applicant_name,
+        applicantNameSort: row.applicant_name_sort,
         applicantHasPhoto: row.applicant_has_photo === true,
         businessId: row.business_id,
         businessName: row.business_name,

@@ -1614,7 +1614,7 @@
             "type": "received-by-obo",
             "category": "applicationUpdates",
             "applicationId": "00000000-0000-4000-8000-000000000000",
-            "title": "Received by the OBO",
+            "title": "Received by the Office of the Building Official",
             "body": "The Office of the Building Official has received your application. Processing has started.",
             "deepLink": "/applications/00000000-0000-4000-8000-000000000000",
             "createdAt": "2026-01-01T00:00:00.000Z",

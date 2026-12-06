@@ -1,6 +1,9 @@
 import {
   Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req,
 } from '@nestjs/common';
+import { resolveStaffName, staffNameParts } from '../../../common/standards/fields';
+import { emailField } from '../../../common/standards/email';
+import { phMobileField } from '../../../common/standards/phone';
 import { z } from 'zod';
 
 import { ProblemException, ProblemType } from '../../../common/problem/problem';
@@ -28,10 +31,14 @@ function parse<T>(shape: z.ZodType<T>, value: unknown): T {
 // would be a level the API silently refuses.
 const LEVELS = ACCESS_LEVELS as readonly ['view', 'view-edit'];
 
+// Standards round (6 Dec 2026): the name normalised (or joined from its four
+// parts) and never an email, the email lower-cased, the mobile stored
+// 09XXXXXXXXX however it was typed.
 const requestShape = z.object({
-  fullName: z.string().min(1).max(200),
-  email: z.string().trim().email().max(320),
-  mobile: z.string().min(7).max(40),
+  fullName: z.string().max(200).optional(),
+  ...staffNameParts,
+  email: emailField,
+  mobile: phMobileField,
   officePosition: z.string().min(2).max(200),
   permitTypes: z.array(z.string().min(1).max(120)).min(1).max(30),
   requestedLevel: z.enum(LEVELS),
@@ -84,6 +91,11 @@ export class AccessRequestController {
   @HttpCode(HttpStatus.ACCEPTED)
   async raise(@Req() request: AuthenticatedRequest, @Body() body: unknown): Promise<void> {
     const input = parse(requestShape, body);
+    const named = resolveStaffName(input);
+    if ('problem' in named) throw ProblemException.validation([named.problem]);
+    if (named.name === undefined) {
+      throw ProblemException.validation([{ pointer: '/fullName', message: 'Enter the full name.' }]);
+    }
 
     // 202 on every path from here. A malformed body IS reported — that is the
     // caller's own input — but whether the address is known, already has an
@@ -91,7 +103,7 @@ export class AccessRequestController {
     // differently tells anyone who asks which addresses belong to LGU staff.
     // Same rule as /auth/register, for the same reason.
     await this.requests.raise({
-      fullName: input.fullName,
+      fullName: named.name,
       email: input.email,
       mobile: input.mobile,
       officePosition: input.officePosition,

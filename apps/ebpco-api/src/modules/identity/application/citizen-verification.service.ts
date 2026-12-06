@@ -1,4 +1,6 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { cleanIdentifier } from '../../../common/standards/identifier';
+import { displayNameSql } from '../../../common/standards/person-name';
 import { inspect } from '../../documents/domain/content-inspection';
 import { scrub } from '../../documents/domain/metadata-scrubber';
 import { MalwareScanner } from '../../documents/domain/malware-scanner';
@@ -188,7 +190,7 @@ export class CitizenVerificationService {
     const [front, back] = [stored[0]!, stored[1] ?? null];
 
     const before = await this.db.query<{ id_front_key: string | null; id_back_key: string | null; name: string }>(
-      `select id_front_key, id_back_key, trim(first_name || ' ' || last_name) as name
+      `select id_front_key, id_back_key, ${displayNameSql('applicants')} as name
          from applicants where account_id = $1`, [accountId],
     );
     await this.db.query(
@@ -198,7 +200,10 @@ export class CitizenVerificationService {
               verification_status = 'pending', verification_submitted_at = $8,
               verification_decided_at = null, verification_decided_by = null, verification_note = null
         where account_id = $1`,
-      [accountId, input.idType.trim(), input.idNumber.trim(), front.key, front.type,
+      // The ID number trimmed, spaces collapsed, letters in capitals (ED-32):
+      // "n01-12 345678 " and "N01-12 345678" are the same card.
+      [accountId, input.idType.trim(), (cleanIdentifier(input.idNumber) ?? input.idNumber.trim()).toUpperCase(),
+       front.key, front.type,
        back?.key ?? null, back?.type ?? null, this.clock()],
     );
     for (const old of [before.rows[0]?.id_front_key, before.rows[0]?.id_back_key]) {

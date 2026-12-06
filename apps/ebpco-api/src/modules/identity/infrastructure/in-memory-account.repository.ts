@@ -16,7 +16,8 @@ export class InMemoryAccountRepository implements AccountRepository {
   }
 
   save(account: Account, profile?: ApplicantProfile): Promise<void> {
-    this.byId.set(account.id, account);
+    // The stored address is the lower-cased one, as in Postgres (standards round).
+    this.byId.set(account.id, { ...account, email: normaliseEmail(account.email) });
     this.idByEmail.set(normaliseEmail(account.email), account.id);
     // Written here for the same reason the Postgres one writes it in its
     // transaction: an account saved without its profile is an account that

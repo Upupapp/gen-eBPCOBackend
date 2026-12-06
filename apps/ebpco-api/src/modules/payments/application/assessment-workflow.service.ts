@@ -1,4 +1,5 @@
 import { SqlClient } from '../../../persistence/sql-client';
+import { manilaDate } from '../../../common/standards/manila-date';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
 import { FEE_LINES, FeeLine } from '../domain/order-of-payment';
@@ -523,6 +524,7 @@ export class AssessmentWorkflowService {
   }
 }
 
+// The Manila day (ED-22), as fee-config.service picks the schedule in force.
 function isoDate(at: Date): string {
-  return at.toISOString().slice(0, 10);
+  return manilaDate(at);
 }
