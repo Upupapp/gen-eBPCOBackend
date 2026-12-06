@@ -375,7 +375,8 @@ const ownerOn = async (on: SqlClient, id: string): Promise<OwnerRow | undefined>
 describe('the owner a permit names, kept as issued (design review, 4 Nov 2026)', () => {
   const ISSUED: OwnerRow = {
     owner_name: 'Maria Reyes Santos',
-    owner_address: '12 Rizal St., Sabang, San Jose, Batangas',
+    // "Barangay X" on papers (standards round, 6 Dec 2026, migration 080).
+    owner_address: '12 Rizal St., Barangay Sabang, San Jose, Batangas',
     owner_contact: '09171234567',
   };
 

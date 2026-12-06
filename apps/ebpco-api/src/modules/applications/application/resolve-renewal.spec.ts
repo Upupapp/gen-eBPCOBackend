@@ -263,7 +263,7 @@ describe('renewalCheck — what the wizard is told before Continue', () => {
       valid: true,
       permit: {
         permitNumber: 'BP-2025-000015', permitType: 'Building Permit', businessName: 'Santos Bakery',
-        issuedDate: '2025-03-03T00:00:00.000Z',
+        issuedDate: '2025-03-03T00:00:00.000Z', issuedOn: '2025-03-03',
       },
     });
   });

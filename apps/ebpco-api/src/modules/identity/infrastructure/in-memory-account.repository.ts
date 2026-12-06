@@ -22,7 +22,8 @@ export class InMemoryAccountRepository implements AccountRepository {
     // Written here for the same reason the Postgres one writes it in its
     // transaction: an account saved without its profile is an account that
     // cannot act, and the shared contract suite holds both to that.
-    if (profile !== undefined) this.profiles.set(account.id, profile);
+    // The suffix reads back null when none was given, as PostgreSQL's column does.
+    if (profile !== undefined) this.profiles.set(account.id, { ...profile, suffix: profile.suffix ?? null });
     return Promise.resolve();
   }
 

@@ -136,7 +136,7 @@ describe('accounts', () => {
       // call did not supply them -- null meaning NOT RECORDED, which a
       // client must not render as a blank the citizen chose to leave empty.
       expect(profile).toEqual({
-        firstName: 'Maria', middleName: null, lastName: 'Santos',
+        firstName: 'Maria', middleName: null, lastName: 'Santos', suffix: null,
         mobileNumber: '09171234567',
         street: null, barangay: null, city: null, province: null, postalCode: null,
         dateOfBirth: null, sex: null, civilStatus: null, nationality: null,
