@@ -85,6 +85,14 @@ beforeAll(async () => {
      values ($1,'staff','records@lgu.gov.ph','records@lgu.gov.ph','scrypt$1$1$1$a$b')`, [officerId],
   );
   await db.query(`insert into account_roles (account_id, role) values ($1,'records-officer')`, [officerId]);
+  // The access assignment every real officer has (migration 032): since the
+  // 18 Nov review (3f21cd3) the detail read applies the forms allow-list, which
+  // fails CLOSED, so an officer with no assignment reaches nothing -- a 404 for
+  // reasons unrelated to this test. Same fixture as staff.e2e-spec.ts.
+  await db.query(`insert into staff_access (account_id, level, assigned_by) values ($1,'view-edit',$1)`, [officerId]);
+  await db.query(
+    `insert into staff_permit_access (account_id, permit_type, granted_by)
+     select $1, permit_type, $1 from permit_types`, [officerId]);
   officer = (await tokens.issueAccessToken({
     sub: officerId, sid: randomUUID(), kind: 'staff', scopes: [...scopesFor({ kind: 'staff', roles: ['records-officer'] })],
   })).token;

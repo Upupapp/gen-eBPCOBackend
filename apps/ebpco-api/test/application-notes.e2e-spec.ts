@@ -52,6 +52,14 @@ async function staffToken(role: StaffRole): Promise<string> {
     [id, `${role}-${id.slice(0, 8)}@lgu.gov.ph`],
   );
   await db.query('insert into account_roles (account_id, role) values ($1,$2)', [id, role]);
+  // The access assignment every real officer has (migration 032): since the
+  // 18 Nov review (3f21cd3) the detail read applies the forms allow-list, which
+  // fails CLOSED, so an officer with no assignment reaches nothing -- a 404 for
+  // reasons unrelated to this test. Same fixture as staff.e2e-spec.ts.
+  await db.query(`insert into staff_access (account_id, level, assigned_by) values ($1,'view-edit',$1)`, [id]);
+  await db.query(
+    `insert into staff_permit_access (account_id, permit_type, granted_by)
+     select $1, permit_type, $1 from permit_types`, [id]);
   const issued = await tokens.issueAccessToken({
     sub: id, sid: randomUUID(), kind: 'staff',
     scopes: [...scopesFor({ kind: 'staff', roles: [role] })],

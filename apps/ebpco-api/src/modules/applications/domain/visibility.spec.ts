@@ -57,6 +57,18 @@ describe('no staff role is blind', () => {
  * other, with no error naming the contradiction.
  */
 const ACCEPTED_CONTRADICTIONS: Readonly<Record<string, string>> = {
+  // Since migration 076 (c5471a6, 18 Nov): a reversal or refund before the
+  // permit sends the application back to Assessed. The move is made by
+  // PaymentService.undo inside the cashier's act on a PAYMENT (the payments
+  // screen), never picked from the cashier's queue, and the cashier READS
+  // every application (readableStatusesFor, owner ruling 29 Sep) -- so no 404.
+  // Widening the cashier's row filter instead would put For Approval and
+  // Approved work in the cashier's inbox (staff-recipients.ts), which is
+  // exactly what visibility.ts keeps the two tables apart to avoid.
+  'cashier: For Approval -> Assessed':
+    'made by PaymentService.undo on a payment; the cashier reads every application',
+  'cashier: Approved -> Assessed':
+    'made by PaymentService.undo on a payment; the cashier reads every application',
   // EMPTY, and it stayed that way by fixing a rule rather than by widening a
   // filter to match it.
   //
