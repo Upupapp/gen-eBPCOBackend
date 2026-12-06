@@ -585,6 +585,39 @@ describe('opening one application', () => {
     });
   });
 
+  it('reads payments and the permit as the citizen side does: displayStatus, date paid, bank reference, Manila day', async () => {
+    const id = await file('BP-1', 'Under Evaluation');
+    const orderId = randomUUID();
+    await db.query(
+      `insert into orders_of_payment (id, application_id, number, filing_centavos, processing_centavos,
+                                      architectural_centavos, structural_centavos, electrical_centavos,
+                                      others_centavos, total_centavos, fee_schedule_version, assessed_by)
+       values ($1,$2,'OP-1',50000,120000,0,512000,0,0,682000,'2026.1',$3)`,
+      [orderId, id, APPLICANT_ACCOUNT]);
+    await db.query(
+      `insert into payments (order_of_payment_id, application_id, reference_number, amount_centavos, method, status,
+                             submitted_at, submitted_by, rejection_reason, rejected_at, paid_on, bank_reference)
+       values ($1,$2,'BT-1',682000,'Bank Transfer','Not Yet Available','2026-12-01T01:00:00Z',$3,
+               'No such transfer.','2026-12-01T05:00:00Z','2026-11-30','BPI 2026-0001 23')`,
+      [orderId, id, APPLICANT_ACCOUNT]);
+    // 01:30 on 6 Dec in Manila is still 5 Dec in UTC.
+    await db.query(
+      `insert into generated_permits (application_id, permit_number, issued_date, generated_by)
+       values ($1,'FP-2026-000001','2026-12-05T17:30:00Z',$2)`,
+      [id, APPLICANT_ACCOUNT]);
+
+    const body = (await get(`/staff/applications/${id}`, await staffToken('evaluator'))).json<{
+      payments: Array<Record<string, unknown>>; permit: Record<string, unknown>;
+    }>();
+
+    expect(body.payments[0]).toMatchObject({
+      status: 'Not Yet Available', displayStatus: 'Rejected', paidOn: '2026-11-30', bankReference: 'BPI 2026-0001 23',
+    });
+    expect(body.payments[0]).not.toHaveProperty('rejectedAt');
+    expect(body.permit).toMatchObject({ issuedOn: '2026-12-06', issuedOnText: 'December 6, 2026' });
+    expect(body.permit).not.toHaveProperty('issuedAt');
+  });
+
   it('spells its fields the way the rest of the API does', async () => {
     // Postgres answers in snake_case and every other response here is
     // camelCase. Letting raw rows through made this the one endpoint a client

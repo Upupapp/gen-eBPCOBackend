@@ -34,6 +34,7 @@ export function fixedPlace(settings: Pick<ConfiguredLgu, 'lgu'>): { city: string
 
 export interface RegistrationHolder {
   readonly businessId: string;
+  readonly businessName: string;
   readonly sameOwner: boolean;
 }
 
@@ -45,23 +46,40 @@ export async function registrationOnRecord(
 ): Promise<RegistrationHolder | null> {
   const key = identifierKey(registrationNumber);
   if (key === null) return null;
-  const { rows } = await db.query<{ id: string; owner_applicant_id: string }>(
-    `select id, owner_applicant_id from businesses
+  const { rows } = await db.query<{ id: string; name: string; owner_applicant_id: string }>(
+    `select id, name, owner_applicant_id from businesses
       where registration_number_key = $1 and archived_at is null
         and ($2::uuid is null or id <> $2::uuid)
       order by created_at limit 1`,
     [key, options.exceptBusinessId ?? null],
   );
   const row = rows[0];
-  return row === undefined ? null : { businessId: row.id, sameOwner: row.owner_applicant_id === options.ownerApplicantId };
+  return row === undefined ? null : {
+    businessId: row.id, businessName: row.name, sameOwner: row.owner_applicant_id === options.ownerApplicantId,
+  };
 }
 
-/** The 409 detail for a registration number already on record (`office`: the OBO's name from the settings). */
-export function registrationTakenDetail(holder: RegistrationHolder, office = 'Office of the Building Official'): string {
+/**
+ * The 409 detail for a registration number already on record. Citizens are
+ * pointed at My Businesses (`office`: the OBO's name from the settings);
+ * staff at the business itself (any owner's: the office may open it), whose
+ * id also rides on the problem as `businessId`.
+ */
+export function registrationTakenDetail(
+  holder: RegistrationHolder, audience: 'citizen' | 'staff' = 'citizen', office = 'Office of the Building Official',
+): string {
+  if (audience === 'staff') {
+    return `This registration number is already on record for "${holder.businessName}". Open that business instead.`;
+  }
   return holder.sameOwner
     ? 'You already registered a business with this registration number. Open it from My Businesses instead.'
     : 'This registration number is already on record for another business. If the business is yours, ask the '
       + `${office}, or claim it under Records before eBPCO.`;
+}
+
+/** Problem extension members on a staff 409: the business already holding the number. */
+export function registrationTakenExtensions(holder: RegistrationHolder): Readonly<Record<string, unknown>> {
+  return { reason: 'registration-taken', businessId: holder.businessId, businessName: holder.businessName };
 }
 
 export interface BusinessWarning {

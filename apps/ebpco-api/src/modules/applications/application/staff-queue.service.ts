@@ -2,7 +2,8 @@ import { SqlClient } from '../../../persistence/sql-client';
 import { identifierKey } from '../../../common/standards/identifier';
 import { displayNameSql, sortedNameSql } from '../../../common/standards/person-name';
 import { personSearchCondition } from '../../../common/standards/search';
-import { manilaDateOf } from '../../../common/standards/manila-date';
+import { manilaDateOf, paperDate } from '../../../common/standards/manila-date';
+import { paymentDisplayStatus } from '../../payments/domain/payment-status';
 import { ApplyingAs, applyingAsOf, propertyOwnerOf } from '../domain/applying-as';
 import { exactInteger } from '../../../persistence/numeric-parsing';
 import { EvaluationService } from './evaluation.service';
@@ -617,7 +618,8 @@ export class StaffQueueService {
         this.db.query(
           `select p.id, p.reference_number, p.amount_centavos, p.method, p.status, p.submitted_at,
                   p.verified_at, p.official_receipt_number, p.proof_document_id,
-                  coalesce(nullif(trim(v.full_name), ''), v.email) as verified_by_name
+                  coalesce(nullif(trim(v.full_name), ''), v.email) as verified_by_name,
+                  p.rejected_at, to_char(p.paid_on, 'YYYY-MM-DD') as paid_on, p.bank_reference
              from payments p
              left join accounts v on v.id = p.verified_by
             where p.application_id = $1 order by p.submitted_at`, [applicationId]),
@@ -632,7 +634,8 @@ export class StaffQueueService {
         // `owner_*`: the Owner / Applicant block as the permit printed it when
         // it was generated (migration 073), not the profile as it is now.
         this.db.query(
-          `select permit_number, to_char(issued_date, 'YYYY-MM-DD') as issued_date, scope, conditions,
+          `select permit_number, to_char(issued_date, 'YYYY-MM-DD') as issued_date, issued_date as issued_at,
+                  scope, conditions,
                   to_char(expires_on, 'YYYY-MM-DD') as expires_on, approving_official, approving_office,
                   owner_name, owner_address, owner_contact
              from generated_permits where application_id = $1`, [applicationId]),
@@ -721,9 +724,22 @@ export class StaffQueueService {
       documents: many(documents),
       // Already shaped by the reader; `many` exists to camel-case raw rows.
       evaluations,
-      payments: many(payments),
+      // As the citizen's rows read (ED-25/ED-30/ED-34): displayStatus to show
+      // ("Rejected" for a rejected proof), the day paid, the bank's reference.
+      payments: (payments.rows).map(({ rejected_at: rejectedAt, ...payment }) => ({
+        ...camelKeys(payment),
+        displayStatus: paymentDisplayStatus(payment['status'] as string, (rejectedAt as Date | null) ?? null),
+      })),
       orderOfPayment: one(oop),
-      permit: one(permit),
+      // issuedOn: the Manila day (issuedDate is kept for older readers);
+      // issuedOnText: as the paper prints it, "December 6, 2026" (EV-21).
+      permit: (() => {
+        const first = permit.rows[0];
+        if (first === undefined) return null;
+        const { issued_at: issuedAt, ...rest } = first;
+        const issuedOn = manilaDateOf(issuedAt as Date | string | null);
+        return { ...camelKeys(rest), issuedOn, issuedOnText: issuedOn === null ? null : paperDate(issuedOn) };
+      })(),
       release: one(release),
       openInstructions: many(instructions),
       timeline: (timeline.rows).map((entry) => {

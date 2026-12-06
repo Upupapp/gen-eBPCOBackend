@@ -411,6 +411,22 @@ describe('registering a business at the counter', () => {
     expect(secondBody.applicantId).toBe(firstBody.applicantId);
   });
 
+  it('refuses a registration number already on record in staff words, naming the business it belongs to', async () => {
+    const response = await register({
+      owner: { ...WALK_IN.owner, email: 'someone.else@example.ph', mobileNumber: '09181112222' },
+      business: { ...WALK_IN.business, name: 'Another Shop', registrationNumber: ' bn 2026 9001 ' },
+    });
+
+    expect(response.statusCode).toBe(409);
+    const problem = response.json<{ detail: string; reason: string; businessId: string; businessName: string }>();
+    expect(problem.detail).toBe('This registration number is already on record for "Cruz Bakeshop". Open that business instead.');
+    expect(problem.detail).not.toMatch(/My Businesses/);
+    expect(problem).toMatchObject({ reason: 'registration-taken', businessName: 'Cruz Bakeshop' });
+    const holder = await db.query<{ id: string }>(
+      `select id from businesses where registration_number = 'BN-2026-9001'`);
+    expect(problem.businessId).toBe(holder.rows[0]?.id);
+  });
+
   it('replays the same result for a repeated Idempotency-Key rather than double-registering', async () => {
     const key = randomUUID();
     const owner = { ...WALK_IN.owner, email: 'idempotent.owner@example.ph' };
@@ -507,6 +523,30 @@ describe('staff editing and deactivating a business', () => {
     expect(response.json<{ name: string; category: string }>()).toMatchObject({
       name: 'Reyes Bakery and Cafe', category: 'Food Service',
     });
+  });
+
+  it('warns, as the citizen edit does, when the owner already has a business by that name', async () => {
+    const { businessId, applicantId } = await freshBusiness();
+    await db.query(
+      `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city, province,
+                               registration_number, date_registered)
+       values ($1, $2, 'Reyes Sari-Sari', 'Retail', '1 Rizal St.', 'Lumil', 'San Jose', 'Batangas', $3, '2024-01-01')`,
+      [randomUUID(), applicantId, `BN-${randomUUID().slice(0, 8)}`]);
+
+    const response = await edit(businessId, {
+      name: '  reyes   SARI-SARI ', category: 'Retail',
+      street: '9 Bonifacio Street', barangay: 'Calansayan', city: 'San Jose', province: 'Batangas',
+    });
+
+    expect(response.statusCode).toBe(200);
+    const warnings = response.json<{ warnings: Array<{ code: string; message: string }> }>().warnings;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ code: 'same-name' });
+    const quiet = await edit(businessId, {
+      name: 'Reyes Bakery Two', category: 'Retail',
+      street: '9 Bonifacio Street', barangay: 'Calansayan', city: 'San Jose', province: 'Batangas',
+    });
+    expect(quiet.json<{ warnings: unknown[] }>().warnings).toEqual([]);
   });
 
   it('never lets the government-assigned facts be rewritten through this route', async () => {

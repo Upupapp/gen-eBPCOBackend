@@ -305,7 +305,7 @@ export class StaffApplicationsController {
       if (result.reason === 'registration-taken') {
         throw new ProblemException(
           ProblemType.conflict, 'The resource is not in a state that permits this',
-          HttpStatus.CONFLICT, result.detail,
+          HttpStatus.CONFLICT, result.detail, undefined, result.extensions,
         );
       }
       if (result.reason === 'name-mismatch') {

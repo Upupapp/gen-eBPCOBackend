@@ -1,5 +1,5 @@
 import { SqlClient } from '../../../persistence/sql-client';
-import { registrationOnRecord, registrationTakenDetail } from '../../businesses/business-standards';
+import { registrationOnRecord, registrationTakenDetail, registrationTakenExtensions } from '../../businesses/business-standards';
 import { lookup, remember, requestDigest } from '../../../persistence/idempotency';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../domain/application';
@@ -180,7 +180,9 @@ export type OnBehalfResult =
       readonly returningApplicant: boolean;
       /** The address is confirmed — by a code just read back at the counter, or before. */
       readonly emailVerified: boolean }
-  | { readonly ok: false; readonly reason: string; readonly detail: string };
+  | { readonly ok: false; readonly reason: string; readonly detail: string;
+      /** On 'registration-taken': the problem's extension members (the business holding the number). */
+      readonly extensions?: Readonly<Record<string, unknown>> };
 
 /**
  * A refusal met AFTER the transaction has written something.
@@ -885,7 +887,8 @@ export class SubmissionService {
         const holder = await registrationOnRecord(tx, options.business.registrationNumber, { ownerApplicantId: applicantId });
         if (holder !== null) {
           throw new RefusedAfterWriting<OnBehalfResult>({
-            ok: false, reason: 'registration-taken', detail: registrationTakenDetail(holder),
+            ok: false, reason: 'registration-taken', detail: registrationTakenDetail(holder, 'staff'),
+            extensions: registrationTakenExtensions(holder),
           });
         }
         businessId = randomUUID();

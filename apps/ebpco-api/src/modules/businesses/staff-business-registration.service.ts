@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  registrationOnRecord, registrationTakenDetail, sameNameWarnings, type BusinessWarning,
+  registrationOnRecord, registrationTakenDetail, sameNameWarnings, type BusinessWarning, type RegistrationHolder,
 } from './business-standards';
 
 import { SqlClient } from '../../persistence/sql-client';
@@ -58,7 +58,8 @@ export type StaffCreateBusinessResult =
       /** ED-08: the same owner already has a business with the same name (not refused). */
       readonly warnings?: readonly BusinessWarning[];
     }
-  | { readonly ok: false; readonly reason: 'staff-address' | 'key-reused' | 'registration-taken'; readonly detail: string };
+  | { readonly ok: false; readonly reason: 'staff-address' | 'key-reused'; readonly detail: string }
+  | { readonly ok: false; readonly reason: 'registration-taken'; readonly detail: string; readonly holder: RegistrationHolder };
 
 export class StaffBusinessRegistrationService {
   private readonly audit: AuditService;
@@ -137,7 +138,7 @@ export class StaffBusinessRegistrationService {
       // ED-29: one registration number (by key) is registered once.
       const holder = await registrationOnRecord(tx, business.registrationNumber, { ownerApplicantId: applicantId });
       if (holder !== null) {
-        return { ok: false, reason: 'registration-taken', detail: registrationTakenDetail(holder) };
+        return { ok: false, reason: 'registration-taken', detail: registrationTakenDetail(holder, 'staff'), holder };
       }
       const warnings = await sameNameWarnings(tx, { ownerApplicantId: applicantId, name: business.name });
 

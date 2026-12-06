@@ -161,7 +161,7 @@ export class BusinessesController {
     if (holder !== null) {
       throw new ProblemException(
         ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT,
-        registrationTakenDetail(holder, wordingOf(await this.lgu.current()).office.obo),
+        registrationTakenDetail(holder, 'citizen', wordingOf(await this.lgu.current()).office.obo),
       );
     }
     const warnings = await sameNameWarnings(this.db, { ownerApplicantId: applicantId, name: input.name });
@@ -216,7 +216,7 @@ export class BusinessesController {
       if (holder !== null) {
         throw new ProblemException(
           ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT,
-          registrationTakenDetail(holder, wordingOf(await this.lgu.current()).office.obo),
+          registrationTakenDetail(holder, 'citizen', wordingOf(await this.lgu.current()).office.obo),
         );
       }
     }

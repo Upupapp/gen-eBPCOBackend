@@ -4,7 +4,7 @@ import {
 import { displayNameSql, sortedNameSql } from '../../common/standards/person-name';
 import {
   businessNameField, businessStreetField, fixedCityField, fixedPlace, fixedProvinceField,
-  registrationOnRecord, registrationTakenDetail,
+  registrationOnRecord, registrationTakenDetail, registrationTakenExtensions, sameNameWarnings,
 } from './business-standards';
 import { emailField } from '../../common/standards/email';
 import { normalisePersonName, splitOneBoxName, type SplitName } from '../../common/standards/person-name';
@@ -383,7 +383,7 @@ export class StaffBusinessesController {
       if (created.reason === 'registration-taken') {
         throw new ProblemException(
           ProblemType.conflict, 'The resource is not in a state that permits this',
-          HttpStatus.CONFLICT, created.detail,
+          HttpStatus.CONFLICT, created.detail, undefined, registrationTakenExtensions(created.holder),
         );
       }
       throw new ProblemException(
@@ -552,7 +552,7 @@ export class StaffBusinessesController {
       if (holder !== null) {
         throw new ProblemException(
           ProblemType.conflict, 'The resource is not in a state that permits this', HttpStatus.CONFLICT,
-          registrationTakenDetail(holder),
+          registrationTakenDetail(holder, 'staff'), undefined, registrationTakenExtensions(holder),
         );
       }
     }
@@ -588,7 +588,11 @@ export class StaffBusinessesController {
     // The columns this endpoint needs to answer with (owner name/email, application
     // count) live only in SELECT's own join, not in a plain `update ... returning`.
     const full = await this.db.query<BusinessRow>(`${SELECT} where b.id = $1`, [savedId]);
-    return onTheWire(full.rows[0]!);
+    // ED-08, as on the citizen's own edit: the same owner already has a
+    // business by this name -- shown, never refused.
+    const warnings = await sameNameWarnings(this.db,
+      { ownerApplicantId: before.owner_applicant_id, name: input.name, exceptBusinessId: businessId });
+    return { ...onTheWire(full.rows[0]!), warnings };
   }
 
   /**

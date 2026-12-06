@@ -734,7 +734,10 @@
             "status": "Paid",
             "submittedAt": "2026-01-01T00:00:00.000Z",
             "verifiedAt": "2026-01-01T00:00:00.000Z",
-            "officialReceiptNumber": "OR-2026-114772"
+            "officialReceiptNumber": "OR-2026-114772",
+            "paidOn": "2025-12-31",
+            "bankReference": "BPI 2026-0001 23",
+            "displayStatus": "Paid"
           }
         ],
         "orderOfPayment": {
@@ -754,6 +757,8 @@
         "permit": {
           "permitNumber": "FP-2026-000212",
           "issuedDate": "2026-07-20",
+          "issuedOn": "2026-07-20",
+          "issuedOnText": "July 20, 2026",
           "scope": "Perimeter fence, 42 linear metres, hollow block on RC footing",
           "conditions": [
             "Maintain a 1.5m setback from the property line.",
