@@ -81,7 +81,7 @@ describe('platform tokens', () => {
 describe('who may change things', () => {
   it('only an owner', () => {
     expect(mayWrite('platform-owner')).toBe(true);
-    // Support exists so someone can answer "is Castilla up?" without also being
+    // Support exists so someone can answer "is San Jose up?" without also being
     // able to suspend it.
     expect(mayWrite('platform-support')).toBe(false);
   });

@@ -58,7 +58,7 @@ function matches(prefixes: readonly string[], path: string): boolean {
  * The slug for this request.
  *
  * The header first, because that is what the portals send and it is explicit.
- * The Host header second, so a direct call to `castilla.api.ebpco.ph` or a
+ * The Host header second, so a direct call to `san-jose.api.ebpco.ph` or a
  * curl against the subdomain still resolves -- useful in operations and in
  * tests, and harmless because neither is trusted after sign-in.
  *
@@ -174,7 +174,7 @@ export function applyTenantResolution(
       tenant = await registry.bySlug(slug);
       if (tenant === null) {
         // Not a subdomain of the root domain, so try the whole hostname: an LGU
-        // on `permits.castilla.gov.ph` has no label this could have read, and
+        // on `permits.sanjose.gov.ph` has no label this could have read, and
         // `permits` is what slugFrom would have guessed.
         const host = request.headers.host;
         if (typeof host === 'string') tenant = await registry.byHost(host);

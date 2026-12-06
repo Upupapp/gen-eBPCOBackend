@@ -83,10 +83,10 @@ export class TenantRegistry {
    * The tenant that owns an exact hostname.
    *
    * For custom domains, where the subdomain rule cannot apply: the first label
-   * of `permits.castilla.gov.ph` is "permits", which names no municipality.
+   * of `permits.sanjose.gov.ph` is "permits", which names no municipality.
    *
    * Matched WHOLE and lower-cased. A suffix match would be the classic hole --
-   * `castilla.gov.ph.evil.com` ends with `castilla.gov.ph` and must not
+   * `sanjose.gov.ph.evil.com` ends with `sanjose.gov.ph` and must not
    * resolve to it.
    */
   async byHost(host: string): Promise<TenantRecord | null> {

@@ -23,7 +23,7 @@
  * ── Order ───────────────────────────────────────────────────────────────
  *
  *   npm run migrate                        # platform 001 creates public.tenants
- *   npm run adopt:tenant -- castilla 056212000 "Municipality of Castilla"
+ *   npm run adopt:tenant -- san-jose 041022000 "Municipality of San Jose"
  *
  * Everything happens in ONE transaction. PostgreSQL has transactional DDL, so a
  * failure halfway leaves the database exactly as it was.
@@ -202,7 +202,7 @@ async function adopt(db: SqlClient, slug: string, psgc: string, displayName: str
 function usage(): never {
   process.stderr.write(
     'usage: npm run adopt:tenant -- <slug> <psgc-code> <display name>\n' +
-    '  e.g. npm run adopt:tenant -- castilla 056212000 "Municipality of Castilla"\n',
+    '  e.g. npm run adopt:tenant -- san-jose 041022000 "Municipality of San Jose"\n',
   );
   process.exit(2);
 }

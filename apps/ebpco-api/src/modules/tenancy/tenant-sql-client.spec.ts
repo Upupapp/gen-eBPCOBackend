@@ -120,8 +120,8 @@ describe('tenant-scoped SQL client', () => {
 
 describe('schema names', () => {
   it('derives a schema from a slug, turning hyphens into underscores', () => {
-    expect(schemaFor('castilla')).toBe('lgu_castilla');
-    expect(schemaFor('sorsogon-city')).toBe('lgu_sorsogon_city');
+    expect(schemaFor('sanjose')).toBe('lgu_sanjose');
+    expect(schemaFor('san-jose')).toBe('lgu_san_jose');
   });
 
   it('refuses anything that is not a plain lgu_ identifier', () => {

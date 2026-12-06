@@ -3,7 +3,12 @@
  *
  * This is the starting state `adopt-existing-tenant` was written for and the
  * one thing the unit suite cannot produce: every table migrations 001-079
- * create, sitting in `public`, with a ledger to match.
+ * create, sitting in `public`, with a ledger to match. Only 001-079: a
+ * deployment from before tenancy never ran a later migration; those run per
+ * tenant after adoption (the live test's step 5). With rows typed the way the
+ * standards round (080-083) found them and the sample LGU's settings
+ * (live-test-fixture.ts), so what those migrations and the per-tenant place
+ * backfill do to an adopted tenant's data is checked on a real server.
  *
  * ── Safety ──────────────────────────────────────────────────────────────
  *
@@ -14,6 +19,7 @@
 import { loadMigrations, migrate } from '../src/persistence/migrator';
 import { PostgresClient } from '../src/persistence/postgres-client';
 import { platformScoped } from '../src/modules/tenancy/tenant-sql-client';
+import { PRE_TENANCY_LAST, seedStandardsRows } from './live-test-fixture';
 import { join } from 'node:path';
 
 const MIGRATIONS_DIR = join(__dirname, '../db/migrations');
@@ -65,7 +71,7 @@ async function main(): Promise<number> {
     // pgcrypto for gen_random_uuid(), which the migrations assume exists.
     await plain.exec('create extension if not exists pgcrypto');
 
-    const migrations = loadMigrations(MIGRATIONS_DIR);
+    const migrations = loadMigrations(MIGRATIONS_DIR).filter((migration) => migration.version <= PRE_TENANCY_LAST);
     const result = await migrate(plain, migrations);
     process.stdout.write(`  applied ${result.applied} tenant migration(s) into public\n`);
 
@@ -73,6 +79,9 @@ async function main(): Promise<number> {
       `select count(*)::int as n from pg_tables where schemaname = 'public'`,
     );
     process.stdout.write(`  public now holds ${tables.rows[0]?.n ?? 0} table(s)\n`);
+
+    await seedStandardsRows(plain);
+    process.stdout.write('  seeded the standards-round rows and the sample LGU\'s settings\n');
     return 0;
   } finally {
     await db.close();

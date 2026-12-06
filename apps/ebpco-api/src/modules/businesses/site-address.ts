@@ -150,10 +150,10 @@ export function namesSiteBarangay(input: SiteInput): boolean {
 
 /**
  * An application's site from what a client sent. A site barangay (one of the
- * LGU's, else 422 at `pointerPrefix`/siteBarangay) and street/purok text build
- * the location with `siteLocation`; a client that still sends only the
- * one-line location keeps it (trimmed), and its barangay is filled only when
- * the text names one for sure (`barangayOfLocation`).
+ * LGU's, else a 400 validation problem at `pointerPrefix`/siteBarangay) and
+ * street/purok text build the location with `siteLocation`; a client that
+ * still sends only the one-line location keeps it (trimmed), and its barangay
+ * is filled only when the text names one for sure (`barangayOfLocation`).
  */
 export function resolveSite(input: SiteInput, places: SitePlaces, pointerPrefix = ''): ResolvedSite {
   if (namesSiteBarangay(input)) {

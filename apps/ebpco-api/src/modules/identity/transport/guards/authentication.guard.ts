@@ -75,7 +75,7 @@ export class AuthenticationGuard implements CanActivate {
     // an authorisation decision, because a header is whatever the caller says.
     //
     // So once a token exists, it is the token that decides. A token minted for
-    // Castilla presented against Naga's subdomain is refused here, which is the
+    // San Jose presented against Naga's subdomain is refused here, which is the
     // single check standing between "subdomains" and "anyone may read any
     // municipality by editing a request header".
     const tenant = currentTenant();

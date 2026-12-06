@@ -1,4 +1,5 @@
 import type { SqlClient } from '../../../persistence/sql-client';
+import { plural } from '../../../common/standards/plural';
 import { barangayOfLocation, isTheLgu, matchBarangay } from '../../businesses/site-address';
 import { NationalList, nationalList } from '../../places/national-list';
 import { foldName } from '../domain/address';
@@ -131,9 +132,10 @@ export async function backfillLguPlaces(db: SqlClient, places: NationalList = na
 /** One line for the migrate script's output. */
 export function describeLguPlaceBackfill(result: LguPlaceBackfill): string {
   if (!result.configured) {
-    return `places: no LGU set up, skipped; ${result.siteBarangaysLeft} application(s) without a site barangay`;
+    return `places: no LGU set up, skipped; ${plural(result.siteBarangaysLeft, 'application')} without a site barangay`;
   }
-  return `places: ${result.siteBarangaysFilled} site barangay(s) filled, ${result.siteBarangaysLeft} left for an officer; `
-    + `${result.deliveryBarangaysRespelled} delivery barangay(s), ${result.businessCitiesRespelled} city and `
-    + `${result.businessProvincesRespelled} province spelling(s) fixed`;
+  return `places: ${plural(result.siteBarangaysFilled, 'site barangay')} filled, ${result.siteBarangaysLeft} left for `
+    + `an officer; ${plural(result.deliveryBarangaysRespelled, 'delivery barangay')}, `
+    + `${plural(result.businessCitiesRespelled, 'city', 'cities')} and `
+    + `${plural(result.businessProvincesRespelled, 'province')} respelled`;
 }

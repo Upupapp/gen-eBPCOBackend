@@ -360,7 +360,7 @@ const schema = z
     /**
      * Apex domains beneath which a tenant's own subdomain is a legitimate
      * browser origin. Comma-separated, no scheme: `ebpco.ph` admits
-     * `https://castilla.ebpco.ph` and `https://naga.ebpco.ph`.
+     * `https://san-jose.ebpco.ph` and `https://naga.ebpco.ph`.
      *
      * Needed because the CORS allowlist used to be two exact origins, and with
      * one portal deploy serving every municipality on its own subdomain there

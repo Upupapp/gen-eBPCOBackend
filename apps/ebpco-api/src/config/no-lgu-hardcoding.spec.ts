@@ -16,6 +16,9 @@ import { join, relative, sep } from 'node:path';
  *
  * - db/migrations: applied migrations are never edited, and 079 quotes the
  *   text it rewrites;
+ * - db/platform: the same rule for the platform's own migrations (a comment
+ *   is part of the checksum the migrator compares, so editing an example in
+ *   one would stop every deployment that applied it);
  * - src/modules/places/data/psgc.json: the national list names every place;
  * - scripts/sync-permit-vocabulary.ts and contract/permit-vocabulary.json:
  *   they point at that LGU's public portal app, the vocabulary's source.
@@ -39,6 +42,7 @@ const PORTAL_APP = new RegExp(`${LGU}-portal`, 'gi');
 /** Paths relative to the app root, with `/`. A trailing `/` allows a whole folder. */
 const ALLOWED = [
   'db/migrations/',
+  'db/platform/',
   'src/modules/places/data/psgc.json',
   'scripts/sync-permit-vocabulary.ts',
   'contract/permit-vocabulary.json',

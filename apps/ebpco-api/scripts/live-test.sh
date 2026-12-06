@@ -46,13 +46,16 @@ npx ts-node --transpile-only scripts/live-test-seed-pretenancy.ts
 say "2. npm run migrate  (platform ledger into public)"
 npx ts-node --transpile-only scripts/migrate.ts
 
-say "3. npm run adopt:tenant  (move public -> lgu_castilla)"
-npx ts-node --transpile-only scripts/adopt-existing-tenant.ts castilla 056212000 "Municipality of Castilla"
+say "3. npm run adopt:tenant  (move public -> lgu_san_jose)"
+npx ts-node --transpile-only scripts/adopt-existing-tenant.ts san-jose 041022000 "Municipality of San Jose"
 
 say "4. npm run provision:tenant  (build a SECOND tenant from nothing)"
 npx ts-node --transpile-only scripts/provision-tenant.ts naga 051724000 "City of Naga"
 
-say "5. migrate again — must be a no-op for both tenants"
+say "5. migrate again — applies 080+ to the adopted tenant (its data), then each tenant's place backfill"
+npx ts-node --transpile-only scripts/migrate.ts
+
+say "5b. migrate a third time — must be a no-op for both tenants"
 npx ts-node --transpile-only scripts/migrate.ts
 
 say "6. assertions"
