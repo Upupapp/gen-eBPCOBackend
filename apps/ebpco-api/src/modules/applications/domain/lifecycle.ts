@@ -33,6 +33,10 @@ export type LifecycleStatus = (typeof LIFECYCLE_STATUSES)[number];
 export const APPLICANT_STATUSES = [
   'Draft', 'Submitted', 'Under Review', 'Payment Verification',
   'Approved', 'Ready for Release', 'Rejected',
+  // Standards round (6 Dec 2026, EV-01): an application that lapsed is shown
+  // as Expired, not Rejected -- nobody rejected it, and a citizen reading
+  // "Rejected" goes to the counter to ask why.
+  'Expired',
 ] as const;
 
 export type ApplicantStatus = (typeof APPLICANT_STATUSES)[number];
@@ -323,7 +327,7 @@ const APPLICANT_PROJECTION: Readonly<Record<LifecycleStatus, ApplicantStatus>> =
   Completed: 'Ready for Release',
   Rejected: 'Rejected',
   Cancelled: 'Rejected',
-  Expired: 'Rejected',
+  Expired: 'Expired',
 };
 
 export const applicantStatusOf = (status: LifecycleStatus): ApplicantStatus =>

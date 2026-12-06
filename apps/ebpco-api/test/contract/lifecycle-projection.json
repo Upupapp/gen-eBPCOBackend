@@ -3,7 +3,7 @@
   "contractVersion": "0.1.0",
   "source": "Derived from the eBPCO Web Admin's status.model.ts (LIFECYCLE_TO_MOBILE_LABEL, coarseStatus) via tools/extract_admin_vocabulary.py, plus the two columns decided in TAB 01.",
   "columns": {
-    "applicantStatus": "One of the seven applicant-visible states. Wire field `applicantStatus`.",
+    "applicantStatus": "One of the eight applicant-visible states (Expired added 6 Dec 2026, EV-01). Wire field `applicantStatus`.",
     "coarseStatus": "The three-value projection the admin's board columns render. Not transmitted; derived identically by both tiers.",
     "requiresApplicantAction": "Whether the LGU is waiting on the applicant. Deliberately independent of applicantStatus: Revision Required and Assessed both project onto passive headlines ('Under Review', 'Payment Verification') that give the applicant no hint they are the one holding the application up. Wire field `requiresApplicantAction`.",
     "terminal": "No further processing will happen. Suppresses any pledge countdown.",
@@ -144,7 +144,7 @@
       "pledgeApplies": false
     },
     "Expired": {
-      "applicantStatus": "Rejected",
+      "applicantStatus": "Expired",
       "coarseStatus": "Rejected",
       "requiresApplicantAction": false,
       "terminal": true,
@@ -154,6 +154,7 @@
   "applicantStatuses": [
     "Approved",
     "Draft",
+    "Expired",
     "Payment Verification",
     "Ready for Release",
     "Rejected",

@@ -38,6 +38,15 @@
  * holds it exists. Then every tenant in turn, each in its own transaction, so a
  * tenant whose migration fails does not stop the others from being brought
  * current -- it is named in the output and the run exits non-zero.
+ *
+ * ── Then each tenant's own places ───────────────────────────────────────
+ *
+ * After a tenant's migrations, the part of the standards backfill that needs
+ * ITS barangay list (081 cannot: the list is the configured LGU's, in the
+ * national list beside the code) runs for that tenant: lgu-place-backfill.ts.
+ * It changes only what it can settle for sure and nothing on a second run, so
+ * it runs on every migrate, and a tenant whose LGU is set up later is filled
+ * then. Its counts are printed beside the tenant.
  */
 import { join } from 'node:path';
 
@@ -47,6 +56,7 @@ import { loadMigrations, migrate } from '../src/persistence/migrator';
 
 import { TenantRegistry } from '../src/modules/tenancy/tenant-registry';
 import { pinnedToSchema, platformScoped } from '../src/modules/tenancy/tenant-sql-client';
+import { backfillLguPlaces, describeLguPlaceBackfill } from '../src/modules/lgu-settings/application/lgu-place-backfill';
 import { PLATFORM_LEDGER } from '../src/persistence/persistence.module';
 
 const MIGRATIONS_DIR = join(__dirname, '../db/migrations');
@@ -123,6 +133,8 @@ async function main(): Promise<number> {
             ? `  ${tenant.slug}  already current at ${tenantMigrations.length}\n`
             : `  ${tenant.slug}  applied ${result.applied}\n`,
         );
+        const places = await backfillLguPlaces(pinnedToSchema(client, tenant.schema));
+        process.stdout.write(`  ${tenant.slug}  ${describeLguPlaceBackfill(places)}\n`);
       } catch (error) {
         // Named and counted, not rethrown. One tenant with a broken schema must
         // not leave every other tenant un-migrated behind it, because the deploy

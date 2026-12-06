@@ -286,6 +286,8 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     first_name: direct('statutory', PERMIT_RECORD),
     middle_name: direct('statutory', PERMIT_RECORD),
     last_name: direct('statutory', PERMIT_RECORD),
+    // Migration 080 (standards round): the suffix is part of the name.
+    suffix: direct('statutory', PERMIT_RECORD),
     // ── The address the office writes to (migration 036) ──────────────────
     //
     // A DIFFERENT purpose from the name beside it, and the register is where
@@ -319,6 +321,9 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     // never a place a third party's data could end up — classified `direct`
     // like the name beside them, not `content`.
     date_of_birth: direct('statutory', PERMIT_RECORD),
+    // Migration 080: a date of birth typed before it became a DATE that is
+    // not a real day, kept for an officer to correct. The same fact.
+    date_of_birth_as_typed: direct('statutory', PERMIT_RECORD),
     sex: direct('statutory', PERMIT_RECORD),
     civil_status: direct('statutory', PERMIT_RECORD),
     nationality: direct('statutory', PERMIT_RECORD),
@@ -367,6 +372,8 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     city: direct('statutory', PERMIT_RECORD),
     province: direct('statutory', PERMIT_RECORD),
     registration_number: direct('statutory', PERMIT_RECORD),
+    // Migration 080: the same number, letters and digits only (lookups and duplicate checks).
+    registration_number_key: direct('statutory', PERMIT_RECORD),
     date_registered: none('statutory'),
     status: none('statutory'),
     created_at: none('statutory'),
@@ -390,6 +397,10 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     permit_type: none('statutory'),
     application_action: none('statutory'),
     location: direct('statutory', PERMIT_RECORD),
+    // Migration 080: the site's barangay (from the LGU's list) and street/purok,
+    // the parts `location` is built from. The same fact as `location`.
+    site_barangay: direct('statutory', PERMIT_RECORD),
+    site_street: direct('statutory', PERMIT_RECORD),
     lifecycle_status: none('statutory'),
     classification: none('statutory'),
     charter_entry_id: structural,
@@ -740,6 +751,8 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     verified_at: none('statutory'),
     verified_by: linkable('statutory', ACCOUNTABILITY),
     official_receipt_number: none('statutory'),
+    // Migration 080: the same number, letters and digits only (the duplicate guard compares it).
+    official_receipt_number_key: none('statutory'),
     // Why a payment was undone, and who undid it. The reason is written by an
     // officer about a transaction, not about a person; `exception_by` names the
     // officer, so it is linkable the way every other actor column is.
@@ -785,6 +798,8 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
   generated_permits: {
     application_id: structural,
     permit_number: none('statutory'),
+    // Migration 080: the same number, letters and digits only (every lookup compares it).
+    permit_number_key: none('statutory'),
     issued_date: none('statutory'),
     scope: none('statutory'),
     conditions: none('statutory'),
@@ -1104,6 +1119,8 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     account_id: linkable('account-lifetime', RECORDS_BEFORE_EBPCO),
     permit_number: content('account-lifetime', RECORDS_BEFORE_EBPCO),
     date_issued: content('account-lifetime', RECORDS_BEFORE_EBPCO),
+    // Migration 080: a claimed issue date that was not a real day, kept as typed.
+    date_issued_as_typed: content('account-lifetime', RECORDS_BEFORE_EBPCO),
     or_number: content('account-lifetime', RECORDS_BEFORE_EBPCO),
     application_id: structural,
     status: none('account-lifetime'),
