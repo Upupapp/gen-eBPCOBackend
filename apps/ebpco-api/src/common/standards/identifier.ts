@@ -1,5 +1,5 @@
 /**
- * Identifiers typed by people (standards round, 6 Dec 2026; the Esperanza ID
+ * Identifiers typed by people (standards round, 6 Dec 2026; the shared ID
  * rule): DTI/SEC/CDA registration numbers, permit numbers, official receipt
  * numbers, ID numbers.
  *

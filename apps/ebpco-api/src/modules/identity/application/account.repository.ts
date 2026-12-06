@@ -1,4 +1,5 @@
 import { Account } from '../domain/account';
+import { CIVIL_STATUSES } from '../../../common/standards/fields';
 
 /**
  * Injection token. Declared beside the port rather than in the module that
@@ -89,7 +90,7 @@ export interface ApplicantProfile {
    */
   readonly dateOfBirth: string | null;
   readonly sex: 'Male' | 'Female' | 'Prefer not to say' | null;
-  readonly civilStatus: 'Single' | 'Married' | 'Widowed' | 'Separated' | 'Divorced' | null;
+  readonly civilStatus: (typeof CIVIL_STATUSES)[number] | null;
   readonly nationality: string | null;
   /**
    * Migration 067. Written when the profile is CREATED, never changed by a

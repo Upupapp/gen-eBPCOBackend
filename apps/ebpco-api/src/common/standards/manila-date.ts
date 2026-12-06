@@ -67,6 +67,18 @@ export const MANILA_TODAY_SQL = `(now() at time zone '${MANILA_TIME_ZONE}')::dat
 
 // ── Birth dates (ED-24): one rule on the server ──────────────────────────────
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'] as const;
+
+/**
+ * A day as papers print it (owner, EV-21): "2026-12-06" -> "December 6, 2026".
+ * Screens use "Dec 6, 2026" (client side).
+ */
+export function paperDate(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return `${MONTHS[(month ?? 1) - 1]} ${date}, ${year}`;
+}
+
 export const EARLIEST_BIRTH_DATE = '1900-01-01';
 
 export interface BirthDateRule {

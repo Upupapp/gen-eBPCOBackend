@@ -753,6 +753,12 @@ export const REGISTER: Readonly<Record<string, TableRegister>> = {
     official_receipt_number: none('statutory'),
     // Migration 080: the same number, letters and digits only (the duplicate guard compares it).
     official_receipt_number_key: none('statutory'),
+    // Migration 082 (owner decisions ED-25/ED-30): the day the citizen says
+    // they paid, and the bank's reference on a transfer -- which ties a person
+    // to an account at a named institution, like reference_number above.
+    paid_on: none('statutory'),
+    bank_reference: direct('statutory', 'RA 7160 local treasury accounting'),
+    bank_reference_key: direct('statutory', 'RA 7160 local treasury accounting'),
     // Why a payment was undone, and who undid it. The reason is written by an
     // officer about a transaction, not about a person; `exception_by` names the
     // officer, so it is linkable the way every other actor column is.

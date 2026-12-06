@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { CIVIL_STATUSES } from '../../../common/standards/fields';
 import { Account, Scope, requiresMfa, scopesFor } from '../domain/account';
 import { PasswordHasher } from '../domain/password-hasher';
 import { PasswordResetRepository, resetTokenDigest } from './password-reset.repository';
@@ -216,7 +217,7 @@ export class IdentityService {
     // as `RectificationService.rectify`'s options).
     dateOfBirth?: string | null | undefined;
     sex?: 'Male' | 'Female' | 'Prefer not to say' | null | undefined;
-    civilStatus?: 'Single' | 'Married' | 'Widowed' | 'Separated' | 'Divorced' | null | undefined;
+    civilStatus?: (typeof CIVIL_STATUSES)[number] | null | undefined;
     nationality?: string | null | undefined;
     // Migration 036. Same optionality reasoning as the four above — the
     // mobile client's registration request still sends none of these six.

@@ -149,6 +149,7 @@ export class StaffPaymentsController {
       applicant_name: string; applicant_name_sort: string; official_receipt_number: string | null; proof_document_id: string | null;
       business_name: string | null; applicant_has_photo: boolean;
       verified_at: Date | null; verified_by_name: string | null; rejected_at: Date | null;
+      paid_on: string | null; bank_reference: string | null;
     }>(
       `select p.id, p.application_id, p.reference_number, a.reference_number as application_reference,
               p.amount_centavos, p.method, p.status, p.submitted_at,
@@ -157,7 +158,7 @@ export class StaffPaymentsController {
               p.proof_document_id, b.name as business_name,
               (acc.photo_key is not null) as applicant_has_photo,
               p.verified_at, coalesce(nullif(trim(v.full_name), ''), v.email) as verified_by_name,
-              p.rejected_at
+              p.rejected_at, to_char(p.paid_on, 'YYYY-MM-DD') as paid_on, p.bank_reference
          from payments p
          join applications a on a.id = p.application_id
          join applicants ap on ap.id = a.applicant_id
@@ -192,6 +193,9 @@ export class StaffPaymentsController {
         status: row.status,
         // ED-34: a rejected proof reads Rejected, not Not Yet Available.
         displayStatus: paymentDisplayStatus(row.status, row.rejected_at),
+        // The day the citizen said they paid, and the bank's reference (owner, ED-25/ED-30).
+        paidOn: row.paid_on,
+        bankReference: row.bank_reference,
         submittedAt: new Date(row.submitted_at).toISOString(),
         officialReceiptNumber: row.official_receipt_number,
         proofDocumentId: row.proof_document_id,

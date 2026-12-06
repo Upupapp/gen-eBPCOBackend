@@ -33,6 +33,12 @@ function orNullText(value: string): string | null {
  * spelling ("filipino" -> "Filipino"); a value not on the list is kept as
  * typed (trimmed, all-lower re-cased), never refused.
  */
+/** Sex, as the sign-up forms offer it (owner, ED-16: "Prefer not to say" stays). */
+export const SEXES = ['Male', 'Female', 'Prefer not to say'] as const;
+
+/** Civil status, the shared standard's list and order (owner, ED-16: Live-in and Annulled added). */
+export const CIVIL_STATUSES = ['Single', 'Married', 'Live-in', 'Widowed', 'Separated', 'Annulled', 'Divorced'] as const;
+
 export const NATIONALITIES = [
   'American', 'Australian', 'Bangladeshi', 'British', 'Bruneian', 'Burmese', 'Cambodian', 'Canadian', 'Chinese',
   'Emirati', 'Filipino', 'French', 'German', 'Indian', 'Indonesian', 'Italian', 'Japanese', 'Jordanian', 'Kuwaiti',
@@ -54,7 +60,7 @@ export const nationalityField = z.string().max(100).transform(normaliseNationali
 
 /**
  * The name parts a staff form may send beside (or instead of) `fullName`
- * (the Esperanza staff rule). Sent together (first + last), they are
+ * (the shared staff rule). Sent together (first + last), they are
  * normalised and joined into the one stored name in the display format
  * ("Nina B. Ocampo Jr."); `fullName` alone works as before.
  */

@@ -1,6 +1,7 @@
 import {
   Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Put, Req, Res,
 } from '@nestjs/common';
+import { CIVIL_STATUSES, SEXES } from '../../../common/standards/fields';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 
@@ -41,7 +42,9 @@ import { birthDateProblem, manilaToday } from '../../../common/standards/manila-
 
 const credentials = z.object({
   grantType: z.literal('password'),
-  email: z.string().trim().email().max(320),
+  // Sign-in is by email only (owner, ED-36): a mobile number typed here is
+  // told so in words, not "Invalid email".
+  email: z.string().trim().email('Sign in with your email address.').max(320),
   // Bounded. scrypt's cost comes from its parameters rather than the input
   // length, but the body limit still allows a one-megabyte "password" that has
   // to be read, copied and hashed on every attempt — and an unbounded field on
@@ -79,8 +82,9 @@ const registration = z.object({
   // an UNKNOWN field, never an omitted optional one, so that keeps working
   // unchanged.
   dateOfBirth: signUpBirthDate.optional(),
-  sex: z.enum(['Male', 'Female', 'Prefer not to say']).optional(),
-  civilStatus: z.enum(['Single', 'Married', 'Widowed', 'Separated', 'Divorced']).optional(),
+  sex: z.enum(SEXES).optional(),
+  // Owner, ED-16: Live-in and Annulled added (the shared standard's list).
+  civilStatus: z.enum(CIVIL_STATUSES).optional(),
   nationality: nationalityField.optional(),
   // Migration 036, added here 2026-09-19. The web portal's registration form
   // has asked Step 2 for all six of these — house number/street, barangay,

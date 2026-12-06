@@ -1,3 +1,5 @@
+import { CIVIL_STATUSES, SEXES } from './fields';
+
 /**
  * One key -> label -> colour map per status family (standards round,
  * 6 Dec 2026, ED-33).
@@ -121,7 +123,8 @@ export const STATUS_MAP = {
     unsubmitted: e('Not Submitted', 'grey'),
     pending: e('Pending', 'blue'),
     verified: e('Verified', 'green'),
-    rejected: e('Rejected', 'red'),
+    // Owner, EV-09: one label for a refused ID, staff and citizen sides alike.
+    rejected: e('ID not accepted', 'red'),
   },
   /** access_requests.status. */
   accessRequest: {
@@ -168,6 +171,10 @@ export const CHOICE_LABELS = {
     'Authorized Representative': 'Picked up by a representative',
     'Courier Delivery': 'Delivered by courier',
   },
+  /** Owner, ED-16: the sign-up and profile lists, served so no client keeps its own. */
+  sex: Object.fromEntries(SEXES.map((value) => [value, value])) as Readonly<Record<(typeof SEXES)[number], string>>,
+  civilStatus: Object.fromEntries(CIVIL_STATUSES.map((value) => [value, value])) as
+    Readonly<Record<(typeof CIVIL_STATUSES)[number], string>>,
 } as const;
 
 /** The label and colour of one stored key; an unknown key reads as itself, grey. */

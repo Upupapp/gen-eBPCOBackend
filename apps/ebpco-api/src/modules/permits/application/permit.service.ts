@@ -1,6 +1,6 @@
 import { SqlClient } from '../../../persistence/sql-client';
 import { looksLikeEmail } from '../../../common/standards/email';
-import { manilaDate } from '../../../common/standards/manila-date';
+import { manilaDate, paperDate } from '../../../common/standards/manila-date';
 import { normaliseOneBoxName } from '../../../common/standards/person-name';
 import { AuditService } from '../../compliance/application/audit.service';
 import { Caller } from '../../applications/domain/application';
@@ -35,7 +35,7 @@ export interface PermitOwner {
 }
 
 export type GenerateResult =
-  | ({ readonly ok: true; readonly permitNumber: string; readonly issuedDate: string; readonly issuedOn: string } & PermitOwner)
+  | ({ readonly ok: true; readonly permitNumber: string; readonly issuedDate: string; readonly issuedOn: string; readonly issuedOnText: string } & PermitOwner)
   | {
       readonly ok: false;
       readonly reason: 'not-found' | 'not-approved' | 'not-paid' | 'already-generated' | 'invalid';
@@ -231,7 +231,10 @@ export class PermitService {
         afterState: { permitNumber, scope: scope.trim(), conditions, expiresOn, approvingOfficial, approvingOffice },
       }, tx);
 
-      return { ok: true, permitNumber, issuedDate: issuedDate.toISOString(), issuedOn: manilaDate(issuedDate), ...owner };
+      return {
+        ok: true, permitNumber, issuedDate: issuedDate.toISOString(), issuedOn: manilaDate(issuedDate),
+        issuedOnText: paperDate(manilaDate(issuedDate)), ...owner,
+      };
     });
   }
 

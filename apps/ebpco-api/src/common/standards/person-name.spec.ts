@@ -8,7 +8,7 @@ import {
 
 /**
  * The shared person-name fixture (synthetic names only), the same file the
- * Esperanza and Taytay repos test against. eBPCO keeps ALL-CAPS names as
+ * owner's other systems test against. eBPCO keeps ALL-CAPS names as
  * typed until the owner decides (ED-03), so the fixture's ALL-CAPS rows are
  * checked with `recaseAllCaps: true` for parity, and separately for eBPCO's
  * own default.

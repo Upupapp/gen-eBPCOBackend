@@ -1,4 +1,6 @@
 import { Body, Controller, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
+import { isRealDay, manilaToday } from '../../../common/standards/manila-date';
+import { cleanIdentifier } from '../../../common/standards/identifier';
 import { siteBarangayField, siteOf, sitePatchOf, sitePlacesFor } from '../../businesses/site-address';
 import { LguSettingsService } from '../../lgu-settings/application/lgu-settings.service';
 import { z } from 'zod';
@@ -127,10 +129,22 @@ const documentResubmitShape = z.object({
 const paymentShape = z.object({
   referenceNumber: z.string().min(1).max(80),
   method: z.enum(['Bank Transfer', 'Onsite', 'GCash']),
-  paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD'),
+  // The day the citizen paid, kept since the owner's ED-25 decision: a real
+  // day, not after today in Manila.
+  paidOn: z.string().superRefine((value, ctx) => {
+    if (!isRealDay(value)) ctx.addIssue({ code: 'custom', message: 'Enter the date paid as a real day (YYYY-MM-DD).' });
+    else if (value > manilaToday()) ctx.addIssue({ code: 'custom', message: 'The date paid cannot be in the future.' });
+  }),
   amountCentavos: z.number().int().min(1),
   proofDocumentId: z.string().uuid().nullable().optional(),
-}).strict();
+  // The bank's own reference number, on a bank transfer only (owner, ED-30). Optional.
+  bankReference: z.string().max(80).nullable().optional()
+    .transform((value) => (value === undefined || value === null ? null : cleanIdentifier(value))),
+}).strict().superRefine((value, ctx) => {
+  if (value.bankReference !== null && value.method !== 'Bank Transfer') {
+    ctx.addIssue({ code: 'custom', path: ['bankReference'], message: 'Only a bank transfer has a bank reference number.' });
+  }
+});
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
@@ -396,6 +410,7 @@ export class ApplicantWriteController {
         paidOn: input.paidOn,
         amountCentavos: input.amountCentavos,
         proofDocumentId: input.proofDocumentId ?? null,
+        bankReference: input.bankReference,
       },
     });
 

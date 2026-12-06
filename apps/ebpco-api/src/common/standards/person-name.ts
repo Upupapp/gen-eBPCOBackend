@@ -1,6 +1,6 @@
 /**
  * A person's name, one way everywhere (standards round, 6 Dec 2026; the
- * Esperanza name contract the owner accepted, copied for eBPCO).
+ * shared name contract the owner accepted for all his systems, copied here).
  *
  * Stored as four parts: first, middle (optional), last, suffix (optional:
  * Jr., Sr., II, III, IV, V). The server is the source of truth: every save
@@ -9,18 +9,18 @@
  *
  *   display   "Juan S. Dela Cruz Jr."        screens, greetings, notices
  *   sorted    "Dela Cruz, Juan S. Jr."       lists and exports (ordered by last, first, middle)
- *   official  "JUAN SANTOS DELA CRUZ JR."    papers (whether eBPCO permits print it waits for the owner)
+ *   official  "JUAN SANTOS DELA CRUZ JR."    papers (new permits print it: owner decision EV-11/ED-05, 6 Dec 2026)
  *
- * Capitalisation: a part typed all lower case becomes Title Case; mixed case is
- * kept exactly as typed ("de la Cruz" stays). ALL CAPS is kept as typed in
- * eBPCO until the owner decides about the imported register names (contract
- * "Waiting for the owner", ED-03): `RECASE_ALL_CAPS` is that one switch.
- * The shared fixture (person-names.json) is tested with it on, to prove the
- * rules match Esperanza's.
+ * Capitalisation: a part typed all lower case or ALL CAPS becomes Title Case
+ * ("DE LOS SANTOS" -> "De Los Santos", "NIÑO" -> "Niño"); mixed case is kept
+ * exactly as typed ("de la Cruz" stays). Roman numerals stay in capitals
+ * ("III"). The owner decided ALL CAPS is re-cased (ED-03, 6 Dec 2026);
+ * `RECASE_ALL_CAPS` is that switch, and the shared fixture
+ * (person-names.json) is the test.
  */
 
-/** Owner decision pending (ED-03): ALL-CAPS names are kept as typed until then. */
-export const RECASE_ALL_CAPS = false;
+/** Owner decision (ED-03, 6 Dec 2026): a part typed in ALL CAPS is written in normal case. */
+export const RECASE_ALL_CAPS = true;
 
 export const NAME_SUFFIXES = ['Jr.', 'Sr.', 'II', 'III', 'IV', 'V'] as const;
 export type NameSuffix = (typeof NAME_SUFFIXES)[number];
@@ -44,7 +44,7 @@ export interface SavedPersonName {
 }
 
 export interface NormaliseOptions {
-  /** Re-case a part typed in ALL CAPS. Off in eBPCO until the owner decides. */
+  /** Re-case a part typed in ALL CAPS (default `RECASE_ALL_CAPS`, on since the owner's ED-03 decision). */
   readonly recaseAllCaps?: boolean;
 }
 
@@ -53,10 +53,15 @@ export function collapseSpaces(value: string | null | undefined): string {
   return (value ?? '').replace(/\s+/gu, ' ').trim();
 }
 
-/** Title Case: lower everything, then upper the first letter of each word and the letter after "-" or "'". */
+/**
+ * Title Case: lower everything, then upper the first letter of each word and
+ * the letter after "-" or "'". A roman numeral word (II, III, IV, VI) stays in
+ * capitals. migration 083's standards_recase() is the same rule in SQL.
+ */
 function titleCase(value: string): string {
-  return value.toLocaleLowerCase('en').replace(/(^|[\s\-'’])(\p{L})/gu, (_, before: string, letter: string) =>
-    `${before}${letter.toLocaleUpperCase('en')}`);
+  return value.toLocaleLowerCase('en')
+    .replace(/(^|[\s\-'’])(\p{L})/gu, (_, before: string, letter: string) => `${before}${letter.toLocaleUpperCase('en')}`)
+    .replace(/(^|\s)(ii|iii|iv|vi)(?=\.?(\s|$))/giu, (_, before: string, numeral: string) => `${before}${numeral.toUpperCase()}`);
 }
 
 /**

@@ -27,9 +27,12 @@ export type PaymentMethod = 'Bank Transfer' | 'Onsite' | 'GCash';
 export interface PaymentProof {
   readonly referenceNumber: string;
   readonly method: PaymentMethod;
+  /** The day the citizen says they paid (YYYY-MM-DD), kept as `paid_on` (owner, ED-25). */
   readonly paidOn: string;
   readonly amountCentavos: number;
   readonly proofDocumentId: string | null;
+  /** The bank's reference number on a bank transfer (owner, ED-30); null otherwise. */
+  readonly bankReference?: string | null;
 }
 
 export type SubmitResult =
@@ -245,11 +248,13 @@ export class PaymentService {
     return this.db.transaction(async (tx) => {
       const inserted = await tx.query<{ id: string }>(
         `insert into payments (order_of_payment_id, application_id, reference_number, amount_centavos,
-                               method, status, proof_document_id, submitted_at, submitted_by)
-         values ($1,$2,$3,$4,$5,'Pending Verification',$6,$7,$8)
+                               method, status, proof_document_id, submitted_at, submitted_by,
+                               paid_on, bank_reference)
+         values ($1,$2,$3,$4,$5,'Pending Verification',$6,$7,$8,$9::date,$10)
          returning id`,
         [inForce.id, applicationId, proof.referenceNumber, amount, proof.method,
-         proof.proofDocumentId, this.clock(), caller.accountId],
+         proof.proofDocumentId, this.clock(), caller.accountId,
+         proof.paidOn, proof.bankReference ?? null],
       );
       const paymentId = inserted.rows[0]?.id ?? '';
 
