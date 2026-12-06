@@ -12,8 +12,8 @@
       "contentType": "application/json; charset=utf-8",
       "body": {
         "upload": {
-          "maxRequestBytes": 1048576,
-          "maxFileBytes": 784896,
+          "maxRequestBytes": 29360128,
+          "maxFileBytes": 20971520,
           "encoding": "base64-in-json"
         }
       }
@@ -222,6 +222,7 @@
         "email": "building-official@cabuyao.gov.ph",
         "emailVerifiedAt": null,
         "mobileVerifiedAt": null,
+        "hasPhoto": false,
         "fullName": null,
         "roles": [
           "building-official"
@@ -230,15 +231,12 @@
           "applications:read",
           "documents:read",
           "payments:read",
-          "staff:approve"
+          "staff:approve",
+          "staff:annotate"
         ],
         "level": "view-edit",
         "permitTypes": [
           "Certificate of Occupancy",
-          "Business Permit",
-          "Building Permit – New Construction",
-          "Building Permit – Renovation / Alteration",
-          "Building Permit – Addition / Extension",
           "Demolition Permit",
           "Architectural Permit",
           "Civil / Structural Permit",
@@ -252,9 +250,13 @@
           "Excavation Permit",
           "Sanitary Permit",
           "Zoning / Locational Clearance",
-          "FSEC for Building Permit (BFP)",
-          "FSIC for Occupancy Permit (BFP)"
-        ]
+          "Building Permit"
+        ],
+        "evaluationStages": [],
+        "teams": [
+          "building-official"
+        ],
+        "teamRole": "member"
       }
     },
     "me.applicant": {
@@ -271,6 +273,7 @@
         "email": "maria.santos@example.ph",
         "emailVerifiedAt": null,
         "mobileVerifiedAt": null,
+        "hasPhoto": false,
         "firstName": "Maria",
         "middleName": null,
         "lastName": "Santos",
@@ -286,7 +289,15 @@
         "dateOfBirth": null,
         "sex": null,
         "civilStatus": null,
-        "nationality": null
+        "nationality": null,
+        "registeredAs": null,
+        "verification": {
+          "status": "verified",
+          "submittedAt": null,
+          "decidedAt": null,
+          "note": null,
+          "idType": null
+        }
       }
     },
     "me.rectify": {
@@ -302,12 +313,13 @@
         "kind": "applicant",
         "email": "maria.santos@example.ph",
         "emailVerifiedAt": null,
-        "firstName": "Maria Cristina",
+        "hasPhoto": false,
+        "firstName": "Maria",
         "middleName": null,
         "lastName": "Santos",
         "suffix": null,
-        "name": "Maria Cristina Santos",
-        "nameSort": "Santos, Maria Cristina",
+        "name": "Maria Santos",
+        "nameSort": "Santos, Maria",
         "mobileNumber": null,
         "street": "12 Rizal Street",
         "barangay": "Poblacion Barangay I",
@@ -319,6 +331,14 @@
         "civilStatus": null,
         "nationality": null,
         "mobileVerifiedAt": null,
+        "registeredAs": null,
+        "verification": {
+          "status": "verified",
+          "submittedAt": null,
+          "decidedAt": null,
+          "note": null,
+          "idType": null
+        },
         "mobileVerificationCleared": false
       }
     },
@@ -334,6 +354,70 @@
         "items": [
           {
             "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000046",
+            "permitType": "Fencing Permit",
+            "permitTypeName": "Fencing Permit",
+            "serviceDomain": "Construction Permit",
+            "applicationAction": "New",
+            "lifecycleStatus": "Payment Submitted",
+            "classification": "Simple",
+            "businessName": "Aling Nena Sari-Sari Store",
+            "applyingAs": "business",
+            "propertyOwner": null,
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
+            "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
+            "siteBarangay": null,
+            "siteStreet": null,
+            "submittedAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+            "version": 6,
+            "openInstructionCount": 0,
+            "assessedAmountCentavos": 682000,
+            "paymentVerified": false,
+            "pledge": {
+              "classification": "Simple",
+              "pledgedWorkingDays": 7,
+              "dueDate": "2026-07-27",
+              "workingDaysElapsed": 99,
+              "workingDaysRemaining": -92,
+              "approximate": true,
+              "suspended": false,
+              "overdue": false
+            },
+            "completedAt": null,
+            "evaluationStage": "Initial",
+            "evaluationStages": [
+              "Initial",
+              "Zoning",
+              "Fire Safety",
+              "OBO",
+              "Final Approval"
+            ],
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
+            "responsibility": {
+              "step": "Verify the payment",
+              "holder": "Cashier",
+              "stage": null,
+              "awaitingApplicant": false,
+              "officers": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "name": "cashier@cabuyao.gov.ph",
+                  "lead": false
+                }
+              ],
+              "team": "cashier",
+              "assignee": null
+            },
+            "imported": null,
+            "receiveBy": "pickup",
+            "delivery": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
             "referenceNumber": "BP-2026-000045",
             "permitType": "Fencing Permit",
             "permitTypeName": "Fencing Permit",
@@ -342,7 +426,11 @@
             "lifecycleStatus": "Approved",
             "classification": "Simple",
             "businessName": "Aling Nena Sari-Sari Store",
-            "applicantName": "Maria Cristina Santos",
+            "applyingAs": "business",
+            "propertyOwner": null,
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
             "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
             "siteBarangay": null,
             "siteStreet": null,
@@ -351,17 +439,46 @@
             "version": 10,
             "openInstructionCount": 0,
             "assessedAmountCentavos": 682000,
-            "paymentVerified": false,
+            "paymentVerified": true,
             "pledge": {
               "classification": "Simple",
               "pledgedWorkingDays": 7,
               "dueDate": "2026-07-24",
-              "workingDaysElapsed": 43,
-              "workingDaysRemaining": -36,
+              "workingDaysElapsed": 100,
+              "workingDaysRemaining": -93,
               "approximate": true,
               "suspended": false,
               "overdue": false
-            }
+            },
+            "completedAt": null,
+            "evaluationStage": "Initial",
+            "evaluationStages": [
+              "Initial",
+              "Zoning",
+              "Fire Safety",
+              "OBO",
+              "Final Approval"
+            ],
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
+            "responsibility": {
+              "step": "Generate the permit",
+              "holder": "Building Official",
+              "stage": null,
+              "awaitingApplicant": false,
+              "officers": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "name": "building-official@cabuyao.gov.ph",
+                  "lead": false
+                }
+              ],
+              "team": "building-official",
+              "assignee": null
+            },
+            "imported": null,
+            "receiveBy": "pickup",
+            "delivery": null
           },
           {
             "id": "00000000-0000-4000-8000-000000000000",
@@ -373,7 +490,11 @@
             "lifecycleStatus": "Under Evaluation",
             "classification": "Simple",
             "businessName": "Aling Nena Sari-Sari Store",
-            "applicantName": "Maria Cristina Santos",
+            "applyingAs": "business",
+            "propertyOwner": null,
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
             "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
             "siteBarangay": null,
             "siteStreet": null,
@@ -387,43 +508,41 @@
               "classification": "Simple",
               "pledgedWorkingDays": 7,
               "dueDate": "2026-08-24",
-              "workingDaysElapsed": 23,
-              "workingDaysRemaining": -16,
+              "workingDaysElapsed": 80,
+              "workingDaysRemaining": -73,
               "approximate": true,
               "suspended": false,
               "overdue": false
-            }
-          },
-          {
-            "id": "00000000-0000-4000-8000-000000000000",
-            "referenceNumber": "BP-2026-000043",
-            "permitType": "Fencing Permit",
-            "permitTypeName": "Fencing Permit",
-            "serviceDomain": "Construction Permit",
-            "applicationAction": "New",
-            "lifecycleStatus": "Ready for Release",
-            "classification": "Simple",
-            "businessName": "Aling Nena Sari-Sari Store",
-            "applicantName": "Maria Cristina Santos",
-            "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
-            "siteBarangay": null,
-            "siteStreet": null,
-            "submittedAt": "2026-01-01T00:00:00.000Z",
-            "updatedAt": "2026-01-01T00:00:00.000Z",
-            "version": 12,
-            "openInstructionCount": 0,
-            "assessedAmountCentavos": 682000,
-            "paymentVerified": true,
-            "pledge": {
-              "classification": "Simple",
-              "pledgedWorkingDays": 7,
-              "dueDate": "2026-07-13",
-              "workingDaysElapsed": 52,
-              "workingDaysRemaining": -45,
-              "approximate": true,
-              "suspended": false,
-              "overdue": false
-            }
+            },
+            "completedAt": null,
+            "evaluationStage": null,
+            "evaluationStages": [
+              "Initial",
+              "Zoning",
+              "Fire Safety",
+              "OBO",
+              "Final Approval"
+            ],
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
+            "responsibility": {
+              "step": "Issue the Order of Payment",
+              "holder": "Assessor",
+              "stage": null,
+              "awaitingApplicant": false,
+              "officers": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "name": "assessor@cabuyao.gov.ph",
+                  "lead": false
+                }
+              ],
+              "team": "assessment",
+              "assignee": null
+            },
+            "imported": null,
+            "receiveBy": "pickup",
+            "delivery": null
           }
         ],
         "nextCursor": "MjAyNi0wMS0wMVQwMDowMDowMC4wMDBafDAwMDAwMDAw"
@@ -449,7 +568,11 @@
             "lifecycleStatus": "Submitted",
             "classification": "Simple",
             "businessName": null,
-            "applicantName": "Maria Cristina Santos",
+            "applyingAs": "residential",
+            "propertyOwner": null,
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
             "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
             "siteBarangay": null,
             "siteStreet": null,
@@ -463,12 +586,46 @@
               "classification": "Simple",
               "pledgedWorkingDays": 7,
               "dueDate": "2026-08-28",
-              "workingDaysElapsed": 19,
-              "workingDaysRemaining": -12,
+              "workingDaysElapsed": 76,
+              "workingDaysRemaining": -69,
               "approximate": true,
               "suspended": false,
               "overdue": false
-            }
+            },
+            "completedAt": null,
+            "evaluationStage": "Initial",
+            "evaluationStages": [
+              "Initial",
+              "Zoning",
+              "Fire Safety",
+              "OBO",
+              "Final Approval"
+            ],
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
+            "responsibility": {
+              "step": "Receive the application",
+              "holder": "Receiving Officer",
+              "stage": null,
+              "awaitingApplicant": false,
+              "officers": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "name": "receiving-officer@cabuyao.gov.ph",
+                  "lead": false
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "name": "records-officer@cabuyao.gov.ph",
+                  "lead": false
+                }
+              ],
+              "team": "receiving",
+              "assignee": null
+            },
+            "imported": null,
+            "receiveBy": "pickup",
+            "delivery": null
           }
         ],
         "nextCursor": null
@@ -483,24 +640,25 @@
       "status": 200,
       "contentType": "application/json; charset=utf-8",
       "body": {
-        "total": 5,
+        "total": 6,
         "byStatus": {
           "Approved": 1,
+          "Payment Submitted": 1,
           "Ready for Release": 1,
           "Submitted": 1,
           "Under Evaluation": 2
         },
-        "awaitingAction": 5,
+        "awaitingAction": 6,
         "overduePledge": 0,
-        "pledgeIndeterminate": 5,
+        "pledgeIndeterminate": 6,
         "trend": {
           "total": {
-            "recent": 1,
-            "previous": 2
+            "recent": 0,
+            "previous": 0
           },
           "pendingUnderReview": {
-            "recent": 1,
-            "previous": 2
+            "recent": 0,
+            "previous": 0
           },
           "paymentsAwaitingVerification": {
             "recent": 0,
@@ -536,7 +694,11 @@
           "lifecycleStatus": "Under Evaluation",
           "classification": "Simple",
           "businessName": "Aling Nena Sari-Sari Store",
-          "applicantName": "Maria Cristina Santos",
+          "applyingAs": "business",
+          "propertyOwner": null,
+          "applicantName": "Maria Santos",
+          "applicantNameSort": "Santos, Maria",
+          "applicantHasPhoto": false,
           "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
           "siteBarangay": null,
           "siteStreet": null,
@@ -550,15 +712,56 @@
             "classification": "Simple",
             "pledgedWorkingDays": 7,
             "dueDate": "2026-08-19",
-            "workingDaysElapsed": 25,
-            "workingDaysRemaining": -18,
+            "workingDaysElapsed": 82,
+            "workingDaysRemaining": -75,
             "approximate": true,
             "suspended": false,
             "overdue": false
-          }
+          },
+          "completedAt": null,
+          "evaluationStage": "Fire Safety",
+          "evaluationStages": [
+            "Initial",
+            "Zoning",
+            "Fire Safety",
+            "OBO",
+            "Final Approval"
+          ],
+          "renewsPermitNumber": null,
+          "priorPermitClaim": null,
+          "responsibility": {
+            "step": "Decide the Fire Safety evaluation",
+            "holder": "Fire Safety Evaluator",
+            "stage": "Fire Safety",
+            "awaitingApplicant": false,
+            "officers": [
+              {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "name": "evaluator@cabuyao.gov.ph",
+                "lead": false
+              }
+            ],
+            "team": "fire-safety",
+            "assignee": null
+          },
+          "imported": null,
+          "receiveBy": "pickup",
+          "delivery": null
         },
+        "delivery": null,
         "applicantEmail": "maria.santos@example.ph",
+        "applicantEmailVerifiedAt": null,
         "applicantMobile": null,
+        "applicantFirstName": "Maria",
+        "applicantMiddleName": null,
+        "applicantLastName": "Santos",
+        "applicantAddress": {
+          "street": "12 Rizal Street",
+          "barangay": "Poblacion Barangay I",
+          "city": "San Jose",
+          "province": "Batangas",
+          "postalCode": "4227"
+        },
         "form": {},
         "formValidatedAgainst": null,
         "business": {
@@ -587,6 +790,8 @@
             "reviewRemark": null,
             "expiresOn": null,
             "certifiedOn": null,
+            "issuedOn": null,
+            "issuingOffice": null,
             "uploadedAt": "2026-01-01T00:00:00.000Z",
             "reviewedAt": null
           },
@@ -603,6 +808,8 @@
             "reviewRemark": "Page 3 is cut off at the right margin -- the setback dimension cannot be read.",
             "expiresOn": null,
             "certifiedOn": null,
+            "issuedOn": null,
+            "issuingOffice": null,
             "uploadedAt": "2026-01-01T00:00:00.000Z",
             "reviewedAt": "2026-01-01T00:00:00.000Z"
           }
@@ -641,28 +848,62 @@
             "toStatus": "Submitted",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": "Maria Santos",
+            "actorPosition": "Applicant"
           },
           {
             "fromStatus": "Submitted",
             "toStatus": "Received",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Received",
             "toStatus": "Document Verification",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Document Verification",
             "toStatus": "Under Evaluation",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
+          }
+        ],
+        "checklist": [
+          {
+            "code": "lot-plan",
+            "label": "Lot plan",
+            "required": true,
+            "stage": null,
+            "hardCopies": 0,
+            "hardCopyNote": null
+          },
+          {
+            "code": "tax-clearance",
+            "label": "Real property tax clearance",
+            "required": true,
+            "stage": null,
+            "hardCopies": 0,
+            "hardCopyNote": null
+          },
+          {
+            "code": "site-photographs",
+            "label": "Site photographs",
+            "required": false,
+            "stage": null,
+            "hardCopies": 0,
+            "hardCopyNote": null
           }
         ]
       }
@@ -686,7 +927,11 @@
           "lifecycleStatus": "Ready for Release",
           "classification": "Simple",
           "businessName": "Aling Nena Sari-Sari Store",
-          "applicantName": "Maria Cristina Santos",
+          "applyingAs": "business",
+          "propertyOwner": null,
+          "applicantName": "Maria Santos",
+          "applicantNameSort": "Santos, Maria",
+          "applicantHasPhoto": false,
           "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
           "siteBarangay": null,
           "siteStreet": null,
@@ -700,15 +945,56 @@
             "classification": "Simple",
             "pledgedWorkingDays": 7,
             "dueDate": "2026-07-13",
-            "workingDaysElapsed": 52,
-            "workingDaysRemaining": -45,
+            "workingDaysElapsed": 109,
+            "workingDaysRemaining": -102,
             "approximate": true,
             "suspended": false,
             "overdue": false
-          }
+          },
+          "completedAt": null,
+          "evaluationStage": "Initial",
+          "evaluationStages": [
+            "Initial",
+            "Zoning",
+            "Fire Safety",
+            "OBO",
+            "Final Approval"
+          ],
+          "renewsPermitNumber": null,
+          "priorPermitClaim": null,
+          "responsibility": {
+            "step": "Release the permit to the applicant",
+            "holder": "Releasing Officer",
+            "stage": null,
+            "awaitingApplicant": false,
+            "officers": [
+              {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "name": "releasing-officer@cabuyao.gov.ph",
+                "lead": false
+              }
+            ],
+            "team": "releasing",
+            "assignee": null
+          },
+          "imported": null,
+          "receiveBy": "pickup",
+          "delivery": null
         },
+        "delivery": null,
         "applicantEmail": "maria.santos@example.ph",
+        "applicantEmailVerifiedAt": null,
         "applicantMobile": null,
+        "applicantFirstName": "Maria",
+        "applicantMiddleName": null,
+        "applicantLastName": "Santos",
+        "applicantAddress": {
+          "street": "12 Rizal Street",
+          "barangay": "Poblacion Barangay I",
+          "city": "San Jose",
+          "province": "Batangas",
+          "postalCode": "4227"
+        },
         "form": {},
         "formValidatedAgainst": null,
         "business": {
@@ -734,9 +1020,11 @@
             "status": "Paid",
             "submittedAt": "2026-01-01T00:00:00.000Z",
             "verifiedAt": "2026-01-01T00:00:00.000Z",
-            "officialReceiptNumber": "OR-2026-114772",
-            "paidOn": "2025-12-31",
-            "bankReference": "BPI 2026-0001 23",
+            "officialReceiptNumber": "OR-2026-114772",
+            "proofDocumentId": null,
+            "verifiedByName": "building-official@cabuyao.gov.ph",
+            "paidOn": null,
+            "bankReference": null,
             "displayStatus": "Paid"
           }
         ],
@@ -757,18 +1045,26 @@
         "permit": {
           "permitNumber": "FP-2026-000212",
           "issuedDate": "2026-07-20",
-          "issuedOn": "2026-07-20",
-          "issuedOnText": "July 20, 2026",
           "scope": "Perimeter fence, 42 linear metres, hollow block on RC footing",
           "conditions": [
             "Maintain a 1.5m setback from the property line.",
             "Notify the Office of the Building Official before backfilling."
-          ]
+          ],
+          "expiresOn": null,
+          "approvingOfficial": null,
+          "approvingOffice": null,
+          "ownerName": null,
+          "ownerAddress": null,
+          "ownerContact": null,
+          "issuedOn": "2026-07-20",
+          "issuedOnText": "July 20, 2026"
         },
         "release": {
           "status": "Ready for Release",
           "method": null,
           "claimantName": null,
+          "idPresented": null,
+          "authorizationReference": null,
           "releasedAt": null,
           "claimLocation": "Office of the Building Official, 2/F Cabuyao City Hall",
           "officeHours": "Monday to Friday, 8:00am - 5:00pm",
@@ -784,86 +1080,111 @@
             "toStatus": "Submitted",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": "Maria Santos",
+            "actorPosition": "Applicant"
           },
           {
             "fromStatus": "Submitted",
             "toStatus": "Received",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Received",
             "toStatus": "Document Verification",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Document Verification",
             "toStatus": "Under Evaluation",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Under Evaluation",
             "toStatus": "Assessed",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Assessed",
             "toStatus": "Payment Submitted",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Payment Submitted",
             "toStatus": "Payment Under Verification",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Payment Under Verification",
             "toStatus": "Payment Verified",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Payment Verified",
             "toStatus": "For Approval",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "For Approval",
             "toStatus": "Approved",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Approved",
             "toStatus": "Permit Generated",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           },
           {
             "fromStatus": "Permit Generated",
             "toStatus": "Ready for Release",
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "office": null,
-            "remarks": null
+            "remarks": null,
+            "actorName": null,
+            "actorPosition": null
           }
-        ]
+        ],
+        "checklist": []
       }
     },
     "staff.applications.transition.ok": {
@@ -1064,14 +1385,65 @@
           {
             "id": "00000000-0000-4000-8000-000000000000",
             "applicationId": "00000000-0000-4000-8000-000000000000",
-            "applicationReference": "BP-2026-000045",
+            "applicationReference": "BP-2026-000046",
             "referenceNumber": "BT-7741209",
-            "applicantName": "Maria Cristina Santos",
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
+            "businessName": "Aling Nena Sari-Sari Store",
             "amountCentavos": 682000,
             "method": "Bank Transfer",
             "status": "Pending Verification",
+            "displayStatus": "Pending Verification",
+            "paidOn": null,
+            "bankReference": null,
             "submittedAt": "2026-01-01T00:00:00.000Z",
-            "officialReceiptNumber": null
+            "officialReceiptNumber": null,
+            "proofDocumentId": null,
+            "verifiedAt": null,
+            "verifiedByName": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "applicationId": "00000000-0000-4000-8000-000000000000",
+            "applicationReference": "BP-2026-000045",
+            "referenceNumber": "BT-7741208",
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
+            "businessName": "Aling Nena Sari-Sari Store",
+            "amountCentavos": 682000,
+            "method": "Bank Transfer",
+            "status": "Paid",
+            "displayStatus": "Paid",
+            "paidOn": null,
+            "bankReference": null,
+            "submittedAt": "2026-01-01T00:00:00.000Z",
+            "officialReceiptNumber": "OR-2026-114770",
+            "proofDocumentId": null,
+            "verifiedAt": "2026-01-01T00:00:00.000Z",
+            "verifiedByName": "cashier@cabuyao.gov.ph"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "applicationId": "00000000-0000-4000-8000-000000000000",
+            "applicationReference": "BP-2026-000043",
+            "referenceNumber": "BT-9931882",
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
+            "businessName": "Aling Nena Sari-Sari Store",
+            "amountCentavos": 682000,
+            "method": "Bank Transfer",
+            "status": "Paid",
+            "displayStatus": "Paid",
+            "paidOn": null,
+            "bankReference": null,
+            "submittedAt": "2026-01-01T00:00:00.000Z",
+            "officialReceiptNumber": "OR-2026-114772",
+            "proofDocumentId": null,
+            "verifiedAt": "2026-01-01T00:00:00.000Z",
+            "verifiedByName": "building-official@cabuyao.gov.ph"
           }
         ]
       }
@@ -1082,13 +1454,14 @@
         "path": "/staff/applications/00000000-0000-4000-8000-000000000000/onsite-payment",
         "query": null
       },
-      "status": 422,
+      "status": 403,
       "contentType": "application/problem+json; charset=utf-8",
       "body": {
-        "type": "/problems/unprocessable-entity",
-        "title": "A precondition is unmet",
-        "status": 422,
-        "detail": "No Order of Payment has been issued for this application, so there is nothing to pay.",
+        "reason": "not-your-stage",
+        "type": "/problems/forbidden",
+        "title": "Not your stage",
+        "status": 403,
+        "detail": "BP-2026-000044 is at the \"Issue the Order of Payment\" step, which is the Assessment team's. You can view it; only that team can work on it now.",
         "instance": "/staff/applications/00000000-0000-4000-8000-000000000000/onsite-payment",
         "correlationId": "00000000-0000-4000-8000-000000000000"
       }
@@ -1103,7 +1476,8 @@
       "contentType": "application/json; charset=utf-8",
       "body": {
         "paymentId": "00000000-0000-4000-8000-000000000000",
-        "verified": true
+        "verified": true,
+        "lifecycleStatus": "For Approval"
       }
     },
     "staff.permit.create": {
@@ -1117,8 +1491,12 @@
       "body": {
         "permitNumber": "FP-2026-000001",
         "issuedDate": "2026-01-01T00:00:00.000Z",
-        "issuedOn": "2026-01-01",
-        "issuedOnText": "January 1, 2026"
+        "issuedOn": "2026-12-06",
+        "issuedOnText": "December 6, 2026",
+        "ownerName": "MARIA SANTOS",
+        "ownerAddress": "12 Rizal Street, Poblacion Barangay I, San Jose, Batangas",
+        "ownerContact": null,
+        "lifecycleStatus": "Permit Generated"
       }
     },
     "applicant.applications.permit.beforeRelease": {
@@ -1132,12 +1510,18 @@
       "body": {
         "permitNumber": "FP-2026-000001",
         "issuedDate": "2026-01-01T00:00:00.000Z",
-        "issuedOn": "2026-01-01",
-        "issuedOnText": "January 1, 2026",
+        "issuedOn": "2026-12-06",
+        "issuedOnText": "December 6, 2026",
         "scope": "Perimeter fence, 42 linear metres, hollow block on reinforced concrete footing",
         "conditions": [
           "Maintain a 1.5m setback from the property line."
         ],
+        "expiresOn": "2027-06-06",
+        "approvingOfficial": null,
+        "approvingOffice": "Office of the Building Official",
+        "ownerName": "MARIA SANTOS",
+        "ownerAddress": "12 Rizal Street, Poblacion Barangay I, San Jose, Batangas",
+        "ownerContact": null,
         "release": null
       }
     },
@@ -1150,7 +1534,8 @@
       "status": 200,
       "contentType": "application/json; charset=utf-8",
       "body": {
-        "prepared": true
+        "prepared": true,
+        "lifecycleStatus": "Ready for Release"
       }
     },
     "applicant.applications.list": {
@@ -1165,48 +1550,21 @@
         "data": [
           {
             "id": "00000000-0000-4000-8000-000000000000",
-            "referenceNumber": "BP-2026-000042",
-            "serviceDomain": "Construction Permit",
-            "permitType": "Fencing Permit",
-            "applicationAction": "New",
-            "businessId": null,
-            "businessName": null,
-            "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
-            "siteBarangay": null,
-            "siteStreet": null,
-            "lifecycleStatus": "Received",
-            "applicantStatus": "Submitted",
-            "requiresApplicantAction": false,
-            "dateSubmitted": "2026-01-01T00:00:00.000Z",
-            "updatedAt": "2026-01-01T00:00:00.000Z",
-            "openInstructionCount": 0,
-            "form": {},
-            "classification": "Simple",
-            "pledge": {
-              "pledgedWorkingDays": 7,
-              "dueDate": "2026-08-28",
-              "approximate": true,
-              "suspended": false,
-              "suspendedSince": null
-            },
-            "payment": {
-              "status": "Not Yet Available"
-            }
-          },
-          {
-            "id": "00000000-0000-4000-8000-000000000000",
             "referenceNumber": "BP-2026-000045",
             "serviceDomain": "Construction Permit",
             "permitType": "Fencing Permit",
             "applicationAction": "New",
             "businessId": "00000000-0000-4000-8000-000000000000",
             "businessName": "Aling Nena Sari-Sari Store",
+            "applyingAs": "business",
             "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
             "siteBarangay": null,
             "siteStreet": null,
-            "lifecycleStatus": "Approved",
-            "applicantStatus": "Approved",
-            "requiresApplicantAction": false,
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
+            "lifecycleStatus": "Ready for Release",
+            "applicantStatus": "Ready for Release",
+            "requiresApplicantAction": true,
             "dateSubmitted": "2026-01-01T00:00:00.000Z",
             "updatedAt": "2026-01-01T00:00:00.000Z",
             "openInstructionCount": 0,
@@ -1240,15 +1598,99 @@
           },
           {
             "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000046",
+            "serviceDomain": "Construction Permit",
+            "permitType": "Fencing Permit",
+            "applicationAction": "New",
+            "businessId": "00000000-0000-4000-8000-000000000000",
+            "businessName": "Aling Nena Sari-Sari Store",
+            "applyingAs": "business",
+            "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
+            "siteBarangay": null,
+            "siteStreet": null,
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
+            "lifecycleStatus": "For Approval",
+            "applicantStatus": "Payment Verification",
+            "requiresApplicantAction": false,
+            "dateSubmitted": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+            "openInstructionCount": 0,
+            "form": {},
+            "classification": "Simple",
+            "pledge": {
+              "pledgedWorkingDays": 7,
+              "dueDate": "2026-07-27",
+              "approximate": true,
+              "suspended": false,
+              "suspendedSince": null
+            },
+            "payment": {
+              "status": "Paid",
+              "orderOfPayment": {
+                "number": "OP-2026-000020",
+                "assessedAt": "2026-01-01T00:00:00.000Z",
+                "dueDate": null,
+                "feeScheduleVersion": "2026.1",
+                "fees": {
+                  "filing": 50000,
+                  "processing": 120000,
+                  "architectural": 0,
+                  "structural": 512000,
+                  "electrical": 0,
+                  "others": 0
+                },
+                "totalCentavos": 682000
+              }
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000042",
+            "serviceDomain": "Construction Permit",
+            "permitType": "Fencing Permit",
+            "applicationAction": "New",
+            "businessId": null,
+            "businessName": null,
+            "applyingAs": "residential",
+            "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
+            "siteBarangay": null,
+            "siteStreet": null,
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
+            "lifecycleStatus": "Received",
+            "applicantStatus": "Submitted",
+            "requiresApplicantAction": false,
+            "dateSubmitted": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+            "openInstructionCount": 0,
+            "form": {},
+            "classification": "Simple",
+            "pledge": {
+              "pledgedWorkingDays": 7,
+              "dueDate": "2026-08-28",
+              "approximate": true,
+              "suspended": false,
+              "suspendedSince": null
+            },
+            "payment": {
+              "status": "Not Yet Available"
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
             "referenceNumber": "BP-2026-000044",
             "serviceDomain": "Construction Permit",
             "permitType": "Fencing Permit",
             "applicationAction": "New",
             "businessId": "00000000-0000-4000-8000-000000000000",
             "businessName": "Aling Nena Sari-Sari Store",
+            "applyingAs": "business",
             "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
             "siteBarangay": null,
             "siteStreet": null,
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
             "lifecycleStatus": "Under Evaluation",
             "applicantStatus": "Under Review",
             "requiresApplicantAction": false,
@@ -1276,9 +1718,12 @@
             "applicationAction": "New",
             "businessId": "00000000-0000-4000-8000-000000000000",
             "businessName": "Aling Nena Sari-Sari Store",
+            "applyingAs": "business",
             "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
             "siteBarangay": null,
             "siteStreet": null,
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
             "lifecycleStatus": "Ready for Release",
             "applicantStatus": "Ready for Release",
             "requiresApplicantAction": true,
@@ -1321,9 +1766,12 @@
             "applicationAction": "New",
             "businessId": "00000000-0000-4000-8000-000000000000",
             "businessName": "Aling Nena Sari-Sari Store",
+            "applyingAs": "business",
             "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
             "siteBarangay": null,
             "siteStreet": null,
+            "renewsPermitNumber": null,
+            "priorPermitClaim": null,
             "lifecycleStatus": "Under Evaluation",
             "applicantStatus": "Under Review",
             "requiresApplicantAction": false,
@@ -1363,9 +1811,12 @@
         "applicationAction": "New",
         "businessId": "00000000-0000-4000-8000-000000000000",
         "businessName": "Aling Nena Sari-Sari Store",
+        "applyingAs": "business",
         "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
         "siteBarangay": null,
         "siteStreet": null,
+        "renewsPermitNumber": null,
+        "priorPermitClaim": null,
         "lifecycleStatus": "Under Evaluation",
         "applicantStatus": "Under Review",
         "requiresApplicantAction": false,
@@ -1428,17 +1879,76 @@
       "body": {
         "permitNumber": "FP-2026-000001",
         "issuedDate": "2026-01-01T00:00:00.000Z",
-        "issuedOn": "2026-01-01",
-        "issuedOnText": "January 1, 2026",
+        "issuedOn": "2026-12-06",
+        "issuedOnText": "December 6, 2026",
         "scope": "Perimeter fence, 42 linear metres, hollow block on reinforced concrete footing",
         "conditions": [
           "Maintain a 1.5m setback from the property line."
         ],
+        "expiresOn": "2027-06-06",
+        "approvingOfficial": null,
+        "approvingOffice": "Office of the Building Official",
+        "ownerName": "MARIA SANTOS",
+        "ownerAddress": "12 Rizal Street, Poblacion Barangay I, San Jose, Batangas",
+        "ownerContact": null,
         "release": {
           "status": "Ready for Release",
           "method": null,
-          "releasedAt": null
+          "releasedAt": null,
+          "claimLocation": "Office of the Building Official, 2/F Cabuyao City Hall",
+          "officeHours": "Monday to Friday, 8:00am - 5:00pm",
+          "bringWithYou": [
+            "One valid government ID.",
+            "The Official Receipt."
+          ]
         }
+      }
+    },
+    "applicant.applications.renewalCheck.valid": {
+      "request": {
+        "method": "GET",
+        "path": "/applications/renewal-check",
+        "query": "permitNumber=fp-2026-000212&permitType=Fencing%20Permit&businessId=00000000-0000-4000-8000-000000000000"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "valid": true,
+        "permit": {
+          "permitNumber": "FP-2026-000212",
+          "permitType": "Fencing Permit",
+          "businessName": "Aling Nena Sari-Sari Store",
+          "issuedDate": "2026-01-01T00:00:00.000Z",
+          "issuedOn": "2026-07-20"
+        }
+      }
+    },
+    "applicant.applications.renewalCheck.notFound": {
+      "request": {
+        "method": "GET",
+        "path": "/applications/renewal-check",
+        "query": "permitNumber=BP&permitType=Fencing%20Permit&businessId=00000000-0000-4000-8000-000000000000"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "valid": false,
+        "reason": "permit-not-found",
+        "message": "Permit number \"BP\" does not exist under your account. Check the number printed on your permit. If it was issued on paper before eBPCO, use the paper permit option instead."
+      }
+    },
+    "applicant.applications.renewalCheck.typeMismatch": {
+      "request": {
+        "method": "GET",
+        "path": "/applications/renewal-check",
+        "query": "permitNumber=FP-2026-000212&permitType=Building%20Permit&businessId=00000000-0000-4000-8000-000000000000"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "valid": false,
+        "reason": "permit-type-mismatch",
+        "message": "Permit number \"FP-2026-000212\" is a Fencing Permit, not a Building Permit. Check the number, or apply under the matching permit type."
       }
     },
     "applicant.applications.documents": {
@@ -1526,6 +2036,8 @@
             "label": "Lot plan",
             "description": "A survey plan signed by a licensed geodetic engineer.",
             "required": true,
+            "hardCopies": 0,
+            "hardCopyNote": null,
             "documentIds": [
               "00000000-0000-4000-8000-000000000000"
             ],
@@ -1536,6 +2048,8 @@
             "label": "Real property tax clearance",
             "description": "Issued by the Municipal Treasurer for the current year.",
             "required": true,
+            "hardCopies": 0,
+            "hardCopyNote": null,
             "documentIds": [],
             "status": "not-provided"
           },
@@ -1544,6 +2058,8 @@
             "label": "Site photographs",
             "description": "Two views of the site as it stands today.",
             "required": false,
+            "hardCopies": 0,
+            "hardCopyNote": null,
             "documentIds": [],
             "status": "not-provided"
           }
@@ -1575,7 +2091,14 @@
           "quarantined": false,
           "applicationId": "00000000-0000-4000-8000-000000000000",
           "applicationReference": "BP-2026-000041",
-          "reviewStatus": null
+          "reviewStatus": null,
+          "applications": [
+            {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "referenceNumber": "BP-2026-000041"
+            }
+          ],
+          "copies": 1
         },
         {
           "id": "00000000-0000-4000-8000-000000000000",
@@ -1591,7 +2114,9 @@
           "quarantined": false,
           "applicationId": null,
           "applicationReference": null,
-          "reviewStatus": null
+          "reviewStatus": null,
+          "applications": [],
+          "copies": 1
         },
         {
           "id": "00000000-0000-4000-8000-000000000000",
@@ -1607,7 +2132,14 @@
           "quarantined": false,
           "applicationId": "00000000-0000-4000-8000-000000000000",
           "applicationReference": "BP-2026-000041",
-          "reviewStatus": "Rejected"
+          "reviewStatus": "Rejected",
+          "applications": [
+            {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "referenceNumber": "BP-2026-000041"
+            }
+          ],
+          "copies": 1
         },
         {
           "id": "00000000-0000-4000-8000-000000000000",
@@ -1623,7 +2155,14 @@
           "quarantined": false,
           "applicationId": "00000000-0000-4000-8000-000000000000",
           "applicationReference": "BP-2026-000041",
-          "reviewStatus": null
+          "reviewStatus": null,
+          "applications": [
+            {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "referenceNumber": "BP-2026-000041"
+            }
+          ],
+          "copies": 1
         }
       ]
     },
@@ -1639,11 +2178,50 @@
         "data": [
           {
             "id": "00000000-0000-4000-8000-000000000000",
+            "type": "ready-for-release",
+            "category": "permitStatus",
+            "applicationId": "00000000-0000-4000-8000-000000000000",
+            "title": "Permit ready to claim",
+            "body": "Open the application to see where to claim it, when, and what to bring.",
+            "deepLink": "/applications/00000000-0000-4000-8000-000000000000/permit",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "readAt": null,
+            "resolvedAt": null,
+            "requiresAction": true
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "type": "permit-generated",
+            "category": "permitStatus",
+            "applicationId": "00000000-0000-4000-8000-000000000000",
+            "title": "Permit generated",
+            "body": "Your permit has been generated and is being prepared for release.",
+            "deepLink": "/applications/00000000-0000-4000-8000-000000000000/permit",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "readAt": null,
+            "resolvedAt": null,
+            "requiresAction": false
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "type": "payment-verified",
+            "category": "payments",
+            "applicationId": "00000000-0000-4000-8000-000000000000",
+            "title": "Payment verified",
+            "body": "Your payment has been confirmed. Your application is awaiting final approval.",
+            "deepLink": "/applications/00000000-0000-4000-8000-000000000000/pay",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "readAt": null,
+            "resolvedAt": null,
+            "requiresAction": false
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
             "type": "evaluation-stage-passed",
             "category": "applicationUpdates",
             "applicationId": "00000000-0000-4000-8000-000000000000",
             "title": "Evaluation stage passed",
-            "body": "An evaluation stage has been completed successfully.",
+            "body": "An evaluation stage has been completed successfully. Stage: Fire Safety.",
             "deepLink": "/applications/00000000-0000-4000-8000-000000000000",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "readAt": null,
@@ -1665,7 +2243,7 @@
           }
         ],
         "nextCursor": null,
-        "unresolvedCount": 0
+        "unresolvedCount": 1
       }
     },
     "applicant.notificationPreferences": {
@@ -1712,7 +2290,8 @@
             "province": "Laguna",
             "registrationNumber": "DTI-2024-004417",
             "dateRegistered": "2024-01-15",
-            "status": "Active"
+            "status": "Active",
+            "importedBeforeEbpco": false
           }
         ]
       }
@@ -1733,9 +2312,12 @@
         "applicationAction": "New",
         "businessId": null,
         "businessName": null,
+        "applyingAs": "residential",
         "location": "12 Rizal Street, Poblacion Uno, Cabuyao",
         "siteBarangay": null,
         "siteStreet": null,
+        "renewsPermitNumber": null,
+        "priorPermitClaim": null,
         "lifecycleStatus": "Submitted",
         "applicantStatus": "Submitted",
         "requiresApplicantAction": false,
@@ -1755,7 +2337,7 @@
         "classification": "Simple",
         "pledge": {
           "pledgedWorkingDays": 7,
-          "dueDate": "2026-09-25",
+          "dueDate": "2026-12-15",
           "approximate": true,
           "suspended": false,
           "suspendedSince": null
@@ -1935,6 +2517,13 @@
             "pledgeRuns": true
           },
           {
+            "status": "Out for Delivery",
+            "applicantStatus": "Ready for Release",
+            "terminal": false,
+            "awaitingApplicant": false,
+            "pledgeRuns": true
+          },
+          {
             "status": "Released",
             "applicantStatus": "Ready for Release",
             "terminal": false,
@@ -1964,7 +2553,7 @@
           },
           {
             "status": "Expired",
-            "applicantStatus": "Rejected",
+            "applicantStatus": "Expired",
             "terminal": true,
             "awaitingApplicant": false,
             "pledgeRuns": false
@@ -1975,7 +2564,8 @@
             "from": "Draft",
             "to": "Submitted",
             "actors": [
-              "applicant"
+              "applicant",
+              "staff"
             ],
             "requiresScope": "applications:write",
             "roles": [
@@ -1992,7 +2582,8 @@
             "from": "Draft",
             "to": "Cancelled",
             "actors": [
-              "applicant"
+              "applicant",
+              "staff"
             ],
             "requiresScope": "applications:write",
             "roles": [
@@ -2164,7 +2755,8 @@
               "super-admin"
             ],
             "preconditions": [
-              "all-instructions-resolved"
+              "all-instructions-resolved",
+              "returned-documents-replaced"
             ],
             "notifies": null
           },
@@ -2408,6 +3000,192 @@
             ],
             "preconditions": [],
             "notifies": null
+          },
+          {
+            "from": "Cancelled",
+            "to": "Submitted",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:approve",
+            "roles": [
+              "building-official",
+              "super-admin"
+            ],
+            "preconditions": [],
+            "notifies": null
+          },
+          {
+            "from": "Rejected",
+            "to": "Submitted",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:approve",
+            "roles": [
+              "building-official",
+              "super-admin"
+            ],
+            "preconditions": [],
+            "notifies": null
+          },
+          {
+            "from": "Expired",
+            "to": "Submitted",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:approve",
+            "roles": [
+              "building-official",
+              "super-admin"
+            ],
+            "preconditions": [],
+            "notifies": null
+          },
+          {
+            "from": "Payment Submitted",
+            "to": "Assessed",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:verify-payment",
+            "roles": [
+              "cashier",
+              "super-admin"
+            ],
+            "preconditions": [],
+            "notifies": null
+          },
+          {
+            "from": "Permit Generated",
+            "to": "Out for Delivery",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:release",
+            "roles": [
+              "releasing-officer",
+              "super-admin"
+            ],
+            "preconditions": [
+              "permit-generated",
+              "delivery-dispatched"
+            ],
+            "notifies": null
+          },
+          {
+            "from": "Ready for Release",
+            "to": "Out for Delivery",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:release",
+            "roles": [
+              "releasing-officer",
+              "super-admin"
+            ],
+            "preconditions": [
+              "permit-generated",
+              "delivery-dispatched"
+            ],
+            "notifies": null
+          },
+          {
+            "from": "Out for Delivery",
+            "to": "Completed",
+            "actors": [
+              "applicant"
+            ],
+            "requiresScope": "applications:write",
+            "roles": [
+              "records-officer",
+              "super-admin"
+            ],
+            "preconditions": [
+              "permit-released"
+            ],
+            "notifies": null
+          },
+          {
+            "from": "Out for Delivery",
+            "to": "Released",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:release",
+            "roles": [
+              "releasing-officer",
+              "super-admin"
+            ],
+            "preconditions": [
+              "permit-released"
+            ],
+            "notifies": "released"
+          },
+          {
+            "from": "Out for Delivery",
+            "to": "Ready for Release",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:release",
+            "roles": [
+              "releasing-officer",
+              "super-admin"
+            ],
+            "preconditions": [
+              "delivery-returned"
+            ],
+            "notifies": "ready-for-release"
+          },
+          {
+            "from": "Payment Verified",
+            "to": "Assessed",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:verify-payment",
+            "roles": [
+              "cashier",
+              "super-admin"
+            ],
+            "preconditions": [
+              "no-paid-payment"
+            ],
+            "notifies": null
+          },
+          {
+            "from": "For Approval",
+            "to": "Assessed",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:verify-payment",
+            "roles": [
+              "cashier",
+              "super-admin"
+            ],
+            "preconditions": [
+              "no-paid-payment"
+            ],
+            "notifies": null
+          },
+          {
+            "from": "Approved",
+            "to": "Assessed",
+            "actors": [
+              "staff"
+            ],
+            "requiresScope": "staff:verify-payment",
+            "roles": [
+              "cashier",
+              "super-admin"
+            ],
+            "preconditions": [
+              "no-paid-payment"
+            ],
+            "notifies": null
           }
         ]
       }
@@ -2430,6 +3208,126 @@
             "status": "In force",
             "entries": [
               {
+                "permitType": "Architectural Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Architectural Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Business Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Business Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Certificate of Occupancy",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Certificate of Occupancy",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Civil / Structural Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Civil / Structural Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Demolition Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Demolition Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Electrical Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Electrical Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Electronics Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Electronics Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Excavation Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Excavation Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "FSEC for Building Permit (BFP)",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "FSEC for Building Permit (BFP)",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "FSIC for Occupancy Permit (BFP)",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "FSIC for Occupancy Permit (BFP)",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
                 "permitType": "Fencing Permit",
                 "line": "filing",
                 "amountCentavos": 50000,
@@ -2445,6 +3343,90 @@
                 "permitType": "Fencing Permit",
                 "line": "structural",
                 "amountCentavos": 512000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Interior Design Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Interior Design Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Mechanical Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Mechanical Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Plumbing Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Plumbing Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Sanitary Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Sanitary Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Sign Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Sign Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Zoning / Locational Clearance",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Zoning / Locational Clearance",
+                "line": "processing",
+                "amountCentavos": 120000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Building Permit",
+                "line": "filing",
+                "amountCentavos": 50000,
+                "basis": "City Ordinance 2026-004 s.3"
+              },
+              {
+                "permitType": "Building Permit",
+                "line": "processing",
+                "amountCentavos": 120000,
                 "basis": "City Ordinance 2026-004 s.3"
               }
             ]
@@ -2469,6 +3451,12 @@
             "instructions": ""
           },
           {
+            "method": "GCash",
+            "label": "GCash",
+            "active": true,
+            "instructions": "Pay online with GCash. You are sent to the GCash checkout."
+          },
+          {
             "method": "Onsite",
             "label": "Onsite (cashier)",
             "active": true,
@@ -2487,6 +3475,11 @@
       "contentType": "application/json; charset=utf-8",
       "body": {
         "permitType": "Fencing",
+        "applicationAction": null,
+        "applicantKinds": [
+          "residential",
+          "business"
+        ],
         "documents": []
       }
     },
@@ -2500,6 +3493,12 @@
       "contentType": "application/json; charset=utf-8",
       "body": {
         "permitType": "Fencing",
+        "applicationAction": null,
+        "applyingAs": null,
+        "applicantKinds": [
+          "residential",
+          "business"
+        ],
         "documents": []
       }
     },
@@ -2527,11 +3526,16 @@
             "createdAt": "2026-01-01T00:00:00.000Z",
             "owner": {
               "applicantId": "00000000-0000-4000-8000-000000000000",
-              "name": "Maria Cristina Santos",
+              "accountId": "00000000-0000-4000-8000-000000000000",
+              "name": "Maria Santos",
+              "nameSort": "Santos, Maria",
               "email": "maria.santos@example.ph",
-              "mobileNumber": null
+              "mobileNumber": null,
+              "isRecordHolder": false,
+              "hasPhoto": false
             },
-            "applicationCount": 4
+            "applicationCount": 5,
+            "imported": null
           }
         ]
       }
@@ -2551,7 +3555,9 @@
             "referenceNumber": "BP-2026-000044",
             "permitType": "Fencing Permit",
             "lifecycleStatus": "Under Evaluation",
-            "applicantName": "Maria Cristina Santos",
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
             "businessId": "00000000-0000-4000-8000-000000000000",
             "businessName": "Aling Nena Sari-Sari Store",
             "submittedAt": "2026-01-01T00:00:00.000Z",
@@ -2593,15 +3599,42 @@
               }
             ],
             "nextStage": null,
+            "evaluationStages": [
+              "Initial",
+              "Zoning",
+              "Fire Safety",
+              "OBO",
+              "Final Approval"
+            ],
             "requiredDocumentCount": 0,
-            "attachedDocumentCount": 0
+            "attachedDocumentCount": 0,
+            "responsibility": {
+              "step": "Issue the Order of Payment",
+              "holder": "Assessor",
+              "stage": null,
+              "awaitingApplicant": false,
+              "officers": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "name": "assessor@cabuyao.gov.ph",
+                  "lead": false
+                }
+              ],
+              "team": "assessment",
+              "assignee": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "name": "assessor@cabuyao.gov.ph"
+              }
+            }
           },
           {
             "applicationId": "00000000-0000-4000-8000-000000000000",
             "referenceNumber": "BP-2026-000041",
             "permitType": "Fencing Permit",
             "lifecycleStatus": "Under Evaluation",
-            "applicantName": "Maria Cristina Santos",
+            "applicantName": "Maria Santos",
+            "applicantNameSort": "Santos, Maria",
+            "applicantHasPhoto": false,
             "businessId": "00000000-0000-4000-8000-000000000000",
             "businessName": "Aling Nena Sari-Sari Store",
             "submittedAt": "2026-01-01T00:00:00.000Z",
@@ -2629,8 +3662,33 @@
               }
             ],
             "nextStage": "OBO",
+            "evaluationStages": [
+              "Initial",
+              "Zoning",
+              "Fire Safety",
+              "OBO",
+              "Final Approval"
+            ],
             "requiredDocumentCount": 2,
-            "attachedDocumentCount": 3
+            "attachedDocumentCount": 3,
+            "responsibility": {
+              "step": "Decide the OBO evaluation",
+              "holder": "Technical Evaluator",
+              "stage": "OBO",
+              "awaitingApplicant": false,
+              "officers": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "name": "evaluator@cabuyao.gov.ph",
+                  "lead": false
+                }
+              ],
+              "team": "technical",
+              "assignee": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "name": "evaluator@cabuyao.gov.ph"
+              }
+            }
           }
         ],
         "nextCursor": null
@@ -2649,6 +3707,7 @@
           {
             "id": "00000000-0000-4000-8000-000000000000",
             "email": "assessor@cabuyao.gov.ph",
+            "fullName": null,
             "roles": [
               "assessor"
             ],
@@ -2656,11 +3715,13 @@
             "mfaRequired": true,
             "mfaEnrolled": false,
             "createdAt": "2026-01-01T00:00:00.000Z",
-            "lastSignInAt": null
+            "lastSignInAt": null,
+            "teamRole": "member"
           },
           {
             "id": "00000000-0000-4000-8000-000000000000",
             "email": "building-official@cabuyao.gov.ph",
+            "fullName": null,
             "roles": [
               "building-official"
             ],
@@ -2668,11 +3729,13 @@
             "mfaRequired": true,
             "mfaEnrolled": false,
             "createdAt": "2026-01-01T00:00:00.000Z",
-            "lastSignInAt": null
+            "lastSignInAt": null,
+            "teamRole": "member"
           },
           {
             "id": "00000000-0000-4000-8000-000000000000",
             "email": "cashier@cabuyao.gov.ph",
+            "fullName": null,
             "roles": [
               "cashier"
             ],
@@ -2680,11 +3743,13 @@
             "mfaRequired": true,
             "mfaEnrolled": false,
             "createdAt": "2026-01-01T00:00:00.000Z",
-            "lastSignInAt": null
+            "lastSignInAt": null,
+            "teamRole": "member"
           },
           {
             "id": "00000000-0000-4000-8000-000000000000",
             "email": "evaluator@cabuyao.gov.ph",
+            "fullName": null,
             "roles": [
               "evaluator"
             ],
@@ -2692,11 +3757,13 @@
             "mfaRequired": false,
             "mfaEnrolled": false,
             "createdAt": "2026-01-01T00:00:00.000Z",
-            "lastSignInAt": null
+            "lastSignInAt": null,
+            "teamRole": "member"
           },
           {
             "id": "00000000-0000-4000-8000-000000000000",
             "email": "receiving-officer@cabuyao.gov.ph",
+            "fullName": null,
             "roles": [
               "receiving-officer"
             ],
@@ -2704,11 +3771,13 @@
             "mfaRequired": false,
             "mfaEnrolled": false,
             "createdAt": "2026-01-01T00:00:00.000Z",
-            "lastSignInAt": null
+            "lastSignInAt": null,
+            "teamRole": "member"
           },
           {
             "id": "00000000-0000-4000-8000-000000000000",
             "email": "records-officer@cabuyao.gov.ph",
+            "fullName": null,
             "roles": [
               "records-officer"
             ],
@@ -2716,11 +3785,13 @@
             "mfaRequired": false,
             "mfaEnrolled": false,
             "createdAt": "2026-01-01T00:00:00.000Z",
-            "lastSignInAt": null
+            "lastSignInAt": null,
+            "teamRole": "member"
           },
           {
             "id": "00000000-0000-4000-8000-000000000000",
             "email": "releasing-officer@cabuyao.gov.ph",
+            "fullName": null,
             "roles": [
               "releasing-officer"
             ],
@@ -2728,7 +3799,8 @@
             "mfaRequired": true,
             "mfaEnrolled": false,
             "createdAt": "2026-01-01T00:00:00.000Z",
-            "lastSignInAt": null
+            "lastSignInAt": null,
+            "teamRole": "member"
           }
         ]
       }
@@ -2744,7 +3816,7 @@
       "body": {
         "entries": [
           {
-            "sequence": 8,
+            "sequence": 20,
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "action": "application.submitted",
             "outcome": "allowed",
@@ -2752,10 +3824,25 @@
             "subjectId": "00000000-0000-4000-8000-000000000000",
             "actorAccountId": "00000000-0000-4000-8000-000000000000",
             "actorRole": null,
+            "actorName": "Maria Santos",
+            "actorPosition": "Applicant",
             "sourceAddress": "127.0.0.1"
           },
           {
-            "sequence": 7,
+            "sequence": 19,
+            "occurredAt": "2026-01-01T00:00:00.000Z",
+            "action": "application.transitioned",
+            "outcome": "allowed",
+            "subjectType": "application",
+            "subjectId": "00000000-0000-4000-8000-000000000000",
+            "actorAccountId": "00000000-0000-4000-8000-000000000000",
+            "actorRole": "staff",
+            "actorName": "releasing-officer@cabuyao.gov.ph",
+            "actorPosition": "Releasing Officer",
+            "sourceAddress": "127.0.0.1"
+          },
+          {
+            "sequence": 18,
             "occurredAt": "2026-01-01T00:00:00.000Z",
             "action": "permit.release-prepared",
             "outcome": "allowed",
@@ -2763,43 +3850,405 @@
             "subjectId": "00000000-0000-4000-8000-000000000000",
             "actorAccountId": "00000000-0000-4000-8000-000000000000",
             "actorRole": null,
+            "actorName": "releasing-officer@cabuyao.gov.ph",
+            "actorPosition": "Releasing Officer",
             "sourceAddress": "127.0.0.1"
           },
           {
-            "sequence": 6,
+            "sequence": 17,
             "occurredAt": "2026-01-01T00:00:00.000Z",
-            "action": "permit.generated",
+            "action": "application.assigned",
             "outcome": "allowed",
             "subjectType": "application",
-            "subjectId": "00000000-0000-4000-8000-000000000000",
-            "actorAccountId": "00000000-0000-4000-8000-000000000000",
-            "actorRole": null,
-            "sourceAddress": "127.0.0.1"
-          },
-          {
-            "sequence": 5,
-            "occurredAt": "2026-01-01T00:00:00.000Z",
-            "action": "authorisation.refused",
-            "outcome": "denied",
-            "subjectType": "account",
             "subjectId": "00000000-0000-4000-8000-000000000000",
             "actorAccountId": "00000000-0000-4000-8000-000000000000",
             "actorRole": "staff",
+            "actorName": "releasing-officer@cabuyao.gov.ph",
+            "actorPosition": "Releasing Officer",
             "sourceAddress": "127.0.0.1"
           },
           {
-            "sequence": 4,
+            "sequence": 16,
             "occurredAt": "2026-01-01T00:00:00.000Z",
-            "action": "evaluation.recorded",
+            "action": "application.transitioned",
             "outcome": "allowed",
             "subjectType": "application",
             "subjectId": "00000000-0000-4000-8000-000000000000",
             "actorAccountId": "00000000-0000-4000-8000-000000000000",
-            "actorRole": null,
+            "actorRole": "staff",
+            "actorName": "building-official@cabuyao.gov.ph",
+            "actorPosition": "Building Official",
             "sourceAddress": "127.0.0.1"
           }
         ],
-        "nextCursor": 4
+        "nextCursor": 16
+      }
+    },
+    "staff.citizens.list": {
+      "request": {
+        "method": "GET",
+        "path": "/staff/citizens",
+        "query": "pageSize=5"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "rows": [
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "firstName": "Juan",
+            "middleName": null,
+            "lastName": "Dela Cruz",
+            "suffix": null,
+            "name": "Juan Dela Cruz",
+            "nameSort": "Dela Cruz, Juan",
+            "email": "juan.delacruz@example.ph",
+            "emailVerified": false,
+            "mobileVerified": false,
+            "status": "active",
+            "hasPhoto": false,
+            "erasedAt": null,
+            "registeredAt": "2026-01-01T00:00:00.000Z",
+            "businessCount": 0,
+            "applicationCount": 0,
+            "accountVerification": "unsubmitted",
+            "verificationSubmittedAt": null,
+            "registeredAs": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "firstName": "Maria",
+            "middleName": null,
+            "lastName": "Santos",
+            "suffix": null,
+            "name": "Maria Santos",
+            "nameSort": "Santos, Maria",
+            "email": "maria.santos@example.ph",
+            "emailVerified": false,
+            "mobileVerified": false,
+            "status": "active",
+            "hasPhoto": false,
+            "erasedAt": null,
+            "registeredAt": "2026-01-01T00:00:00.000Z",
+            "businessCount": 1,
+            "applicationCount": 7,
+            "accountVerification": "verified",
+            "verificationSubmittedAt": null,
+            "registeredAs": null
+          }
+        ],
+        "page": 1,
+        "pageSize": 5,
+        "total": 2
+      }
+    },
+    "staff.citizens.metrics": {
+      "request": {
+        "method": "GET",
+        "path": "/staff/citizens/metrics",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "total": 2,
+        "active": 2,
+        "disabled": 0,
+        "emailVerified": 0,
+        "mobileVerified": 0,
+        "newLast30Days": 2,
+        "pendingVerification": 0
+      }
+    },
+    "staff.citizens.detail": {
+      "request": {
+        "method": "GET",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "firstName": "Maria",
+        "middleName": null,
+        "lastName": "Santos",
+        "suffix": null,
+        "name": "Maria Santos",
+        "nameSort": "Santos, Maria",
+        "email": "maria.santos@example.ph",
+        "emailVerified": false,
+        "mobileVerified": false,
+        "status": "active",
+        "hasPhoto": false,
+        "erasedAt": null,
+        "registeredAt": "2026-01-01T00:00:00.000Z",
+        "businessCount": 1,
+        "applicationCount": 7,
+        "accountVerification": "verified",
+        "verificationSubmittedAt": null,
+        "registeredAs": null,
+        "mobileNumber": null,
+        "disabledAt": null,
+        "disabledReason": null,
+        "street": "12 Rizal Street",
+        "barangay": "Poblacion Barangay I",
+        "city": "San Jose",
+        "province": "Batangas",
+        "postalCode": "4227",
+        "dateOfBirth": null,
+        "sex": null,
+        "civilStatus": null,
+        "nationality": null,
+        "businesses": [
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "name": "Aling Nena Sari-Sari Store",
+            "status": "Active"
+          }
+        ],
+        "applications": [
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "E-BPCO-2026-000001",
+            "permitType": "Fencing Permit",
+            "lifecycleStatus": "Submitted",
+            "submittedAt": "2026-01-01T00:00:00.000Z"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000046",
+            "permitType": "Fencing Permit",
+            "lifecycleStatus": "For Approval",
+            "submittedAt": "2026-01-01T00:00:00.000Z"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000045",
+            "permitType": "Fencing Permit",
+            "lifecycleStatus": "Ready for Release",
+            "submittedAt": "2026-01-01T00:00:00.000Z"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000044",
+            "permitType": "Fencing Permit",
+            "lifecycleStatus": "Under Evaluation",
+            "submittedAt": "2026-01-01T00:00:00.000Z"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000043",
+            "permitType": "Fencing Permit",
+            "lifecycleStatus": "Ready for Release",
+            "submittedAt": "2026-01-01T00:00:00.000Z"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000042",
+            "permitType": "Fencing Permit",
+            "lifecycleStatus": "Received",
+            "submittedAt": "2026-01-01T00:00:00.000Z"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "referenceNumber": "BP-2026-000041",
+            "permitType": "Fencing Permit",
+            "lifecycleStatus": "Under Evaluation",
+            "submittedAt": "2026-01-01T00:00:00.000Z"
+          }
+        ],
+        "sessions": [],
+        "auditEntries": [
+          {
+            "sequence": 3,
+            "occurredAt": "2026-01-01T00:00:00.000Z",
+            "action": "profile.rectified",
+            "outcome": "allowed",
+            "actorAccountId": "00000000-0000-4000-8000-000000000000",
+            "actorRole": null
+          }
+        ],
+        "verification": {
+          "status": "verified",
+          "submittedAt": null,
+          "decidedAt": null,
+          "note": null,
+          "idType": null,
+          "idNumber": null,
+          "hasFront": false,
+          "hasBack": false,
+          "decidedBy": null
+        }
+      }
+    },
+    "staff.citizens.sessions": {
+      "request": {
+        "method": "GET",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000/sessions",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "data": []
+      }
+    },
+    "problem.citizens.staffAccountId": {
+      "request": {
+        "method": "GET",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000",
+        "query": null
+      },
+      "status": 404,
+      "contentType": "application/problem+json; charset=utf-8",
+      "body": {
+        "type": "/problems/not-found",
+        "title": "No such resource",
+        "status": 404,
+        "detail": "No such citizen account.",
+        "instance": "/staff/citizens/00000000-0000-4000-8000-000000000000",
+        "correlationId": "00000000-0000-4000-8000-000000000000"
+      }
+    },
+    "problem.citizens.forbidden": {
+      "request": {
+        "method": "GET",
+        "path": "/staff/citizens",
+        "query": null
+      },
+      "status": 403,
+      "contentType": "application/problem+json; charset=utf-8",
+      "body": {
+        "type": "/problems/forbidden",
+        "title": "Not permitted",
+        "status": 403,
+        "detail": "This route serves LGU staff.",
+        "instance": "/staff/citizens",
+        "correlationId": "00000000-0000-4000-8000-000000000000"
+      }
+    },
+    "staff.citizens.rectify": {
+      "request": {
+        "method": "POST",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000/rectification",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "rectified": true,
+        "mobileVerificationCleared": false
+      }
+    },
+    "staff.citizens.passwordResetLink": {
+      "request": {
+        "method": "POST",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000/password-reset-link",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "delivery": "not-sent",
+        "detail": "The LGU has no message provider configured yet, so no link has been sent."
+      }
+    },
+    "staff.citizens.sessions.revoke": {
+      "request": {
+        "method": "DELETE",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000/sessions",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "revoked": 0
+      }
+    },
+    "staff.citizens.disable": {
+      "request": {
+        "method": "POST",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000/disable",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "status": "disabled",
+        "reason": "records dispute pending Municipal Engineer review"
+      }
+    },
+    "staff.citizens.enable": {
+      "request": {
+        "method": "POST",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000/enable",
+        "query": null
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "status": "active",
+        "reason": "dispute resolved in the citizen’s favour"
+      }
+    },
+    "problem.citizens.missingReason": {
+      "request": {
+        "method": "POST",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000/disable",
+        "query": null
+      },
+      "status": 400,
+      "contentType": "application/problem+json; charset=utf-8",
+      "body": {
+        "type": "/problems/validation-failed",
+        "title": "The request did not validate",
+        "status": 400,
+        "instance": "/staff/citizens/00000000-0000-4000-8000-000000000000/disable",
+        "correlationId": "00000000-0000-4000-8000-000000000000",
+        "errors": [
+          {
+            "pointer": "/reason",
+            "message": "Required"
+          }
+        ]
+      }
+    },
+    "staff.citizens.erase": {
+      "request": {
+        "method": "POST",
+        "path": "/staff/citizens/00000000-0000-4000-8000-000000000000/erasure",
+        "query": null
+      },
+      "status": 202,
+      "contentType": "application/json; charset=utf-8",
+      "body": {
+        "acceptedAt": "2026-01-01T00:00:00.000Z",
+        "erasedCategories": [
+          "Your sign-in details: email address, mobile number and password",
+          "Your notifications and their delivery history",
+          "Your registered devices and push tokens",
+          "Your active sessions, so you are signed out everywhere",
+          "Any pending password-reset tickets",
+          "The links to any GCash checkout you started (the payment records stay, as below)"
+        ],
+        "retainedCategories": [
+          {
+            "category": "Your permit applications, the permits issued, and the name and address on them",
+            "basis": "PD 1096 (National Building Code) and the LGU records schedule. A permit is the evidence that a structure was lawfully authorised, and it has to outlast your account.",
+            "until": null
+          },
+          {
+            "category": "Payments, Orders of Payment and Official Receipt numbers",
+            "basis": "RA 7160 local treasury accounting and COA audit requirements.",
+            "until": null
+          },
+          {
+            "category": "The tamper-evident audit trail of actions taken on your applications",
+            "basis": "NPC Circular 16-01 accountability. Each entry is hash-linked to the one before it; removing one would break the chain, and a broken chain cannot be told apart from a forged one. This includes an entry recording that your erasure request was carried out.",
+            "until": null
+          }
+        ]
       }
     },
     "staff.notifications": {
@@ -2843,10 +4292,10 @@
             "permitType": "Fencing Permit",
             "classification": "Simple",
             "pledgedWorkingDays": 7,
-            "total": 6,
+            "total": 7,
             "withinPledge": 0,
             "beyondPledge": 0,
-            "indeterminate": 6,
+            "indeterminate": 7,
             "complianceRate": null
           }
         ],
@@ -2873,15 +4322,15 @@
         "path": "/ready",
         "query": null
       },
-      "status": 200,
+      "status": 503,
       "contentType": "application/json; charset=utf-8",
       "body": {
-        "status": "ready",
+        "status": "unavailable",
         "checks": [
           {
             "name": "database",
-            "status": "up",
-            "detail": null
+            "status": "down",
+            "detail": "2 migration(s) not applied — this build expects a schema the database does not have: 1 tenancy, 2 custom_domains"
           },
           {
             "name": "objectStore",
@@ -2976,7 +4425,8 @@
           "Your notifications and their delivery history",
           "Your registered devices and push tokens",
           "Your active sessions, so you are signed out everywhere",
-          "Any pending password-reset tickets"
+          "Any pending password-reset tickets",
+          "The links to any GCash checkout you started (the payment records stay, as below)"
         ],
         "retainedCategories": [
           {
