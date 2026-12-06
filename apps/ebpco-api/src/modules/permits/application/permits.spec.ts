@@ -374,10 +374,11 @@ const ownerOn = async (on: SqlClient, id: string): Promise<OwnerRow | undefined>
 
 describe('the owner a permit names, kept as issued (design review, 4 Nov 2026)', () => {
   const ISSUED: OwnerRow = {
-    owner_name: 'Maria Reyes Santos',
-    // "Barangay X" on papers (standards round, 6 Dec 2026, migration 080).
+    // The official name, "Barangay X" and the 0917 phone shape on a NEW permit
+    // (owner decisions, 6 Dec 2026, migrations 080/082).
+    owner_name: 'MARIA REYES SANTOS',
     owner_address: '12 Rizal St., Barangay Sabang, San Jose, Batangas',
-    owner_contact: '09171234567',
+    owner_contact: '0917 123 4567',
   };
 
   it('keeps the name, address and mobile number of the day it was generated, whatever the profile says later', async () => {
@@ -406,7 +407,7 @@ describe('the owner a permit names, kept as issued (design review, 4 Nov 2026)',
 
     await permits.generate({ applicationId: id, officer: official, scope: SCOPE, conditions: [] });
 
-    expect(await ownerOn(db, id)).toEqual({ owner_name: 'Maria Santos', owner_address: null, owner_contact: null });
+    expect(await ownerOn(db, id)).toEqual({ owner_name: 'MARIA SANTOS', owner_address: null, owner_contact: null });
     const audit = await db.query<{ after_state: unknown }>(
       `select after_state from audit_events where action = 'permit.generated' and subject_id = $1`, [id]);
     expect(JSON.stringify(audit.rows[0]?.after_state)).not.toContain('Santos');

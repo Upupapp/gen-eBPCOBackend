@@ -1267,7 +1267,8 @@ describe('what an issued permit says about itself (TC-04, 2026-10-03)', () => {
         where id = $1`, [applicantId]);
     await db.query(`update accounts set mobile_number = '09171234567' where id = $1`, [APPLICANT_ACCOUNT]);
     const id = await file('FP-OWNER-1', 'Approved');
-    const owner = { ownerName: 'Maria Santos', ownerAddress: '12 Rizal St., Sabang, San Jose, Batangas', ownerContact: '09171234567' };
+    // A NEW permit: the official name and the 0917 phone shape (owner decisions, 6 Dec 2026).
+    const owner = { ownerName: 'MARIA SANTOS', ownerAddress: '12 Rizal St., Barangay Sabang, San Jose, Batangas', ownerContact: '0917 123 4567' };
 
     const response = await post(`/staff/applications/${id}/permit`, await staffToken('building-official'), { scope: SCOPE });
     expect(response.statusCode).toBe(201);

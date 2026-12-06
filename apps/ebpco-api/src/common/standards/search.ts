@@ -67,6 +67,15 @@ export function personSearchCondition(
       return `(${options.join(' or ')})`;
     });
     alternatives.push(`(${perWord.join(' and ')})`);
+  } else if (alternatives.length === 0) {
+    // No word to match ("%", "_", "-"): the text itself, literally -- a
+    // search is never widened to everyone because it held only punctuation.
+    const name = foldSql(`concat_ws(' ', ${columns.nameParts.join(', ')})`);
+    const term = bind(`%${escapeLike(text.toLowerCase())}%`);
+    const others = [...(columns.otherText ?? []), ...(columns.email !== undefined ? [columns.email] : [])];
+    const options = [`${name} like ${term} escape '\\'`,
+      ...others.map((other) => `${foldSql(`coalesce(${other}, '')`)} like ${term} escape '\\'`)];
+    alternatives.push(`(${options.join(' or ')})`);
   }
   return alternatives.length === 0 ? null : `(${alternatives.join(' or ')})`;
 }

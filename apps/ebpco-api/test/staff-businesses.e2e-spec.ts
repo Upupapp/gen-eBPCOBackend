@@ -112,7 +112,7 @@ beforeAll(async () => {
 
   const jose = await applicantWithBusiness({
     first: 'Jose', last: 'Rizal', email: 'jose@example.ph', mobile: null,
-    business: 'Rizal Hardware', category: 'Wholesale', registration: 'BN-2024-0002',
+    business: 'Rizal Hardware', category: 'Construction', registration: 'BN-2024-0002',
     status: 'Inactive',
   });
   joseBusiness = jose.businessId;
@@ -261,7 +261,7 @@ describe('what a row carries', () => {
     const maria = response.json<{ data: { owner: Record<string, unknown> }[] }>().data
       .find((business) => business.owner['accountId'] === mariaAccount);
     expect(Object.keys(maria!.owner).sort()).toEqual([
-      'accountId', 'applicantId', 'email', 'hasPhoto', 'isRecordHolder', 'mobileNumber', 'name',
+      'accountId', 'applicantId', 'email', 'hasPhoto', 'isRecordHolder', 'mobileNumber', 'name', 'nameSort',
     ]);
   });
 
@@ -392,7 +392,13 @@ describe('registering a business at the counter', () => {
   });
 
   it('reuses the SAME applicant record for a returning owner rather than splitting their businesses', async () => {
-    const first = await register(WALK_IN, recordsOfficerToken, randomUUID());
+    // Its own registration number: a number already on record is a 409 now
+    // (standards round, ED-29), and WALK_IN's was registered above.
+    const first = await register({
+      owner: WALK_IN.owner,
+      business: { ...WALK_IN.business, registrationNumber: 'BN-2026-9003' },
+    }, recordsOfficerToken, randomUUID());
+    expect(first.statusCode).toBe(201);
     const firstBody = first.json<{ applicantId: string }>();
 
     const second = await register({

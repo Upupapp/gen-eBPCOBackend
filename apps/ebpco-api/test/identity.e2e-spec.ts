@@ -124,6 +124,10 @@ const PUBLIC_ROUTES = new Set([
   // only what the paper already shows (number, type, business, whether it was
   // released) and reads nothing else of the application.
   'GET /public/permits/:permitNumber',
+  // The status key -> label -> colour map (standards round, 6 Dec 2026). Public
+  // BECAUSE it holds no data about anyone -- only how a status reads -- and the
+  // sign-in screens show statuses before there is a token.
+  'GET /public/status-map',
   // The GCash test checkout (070-073): the page the applicant is sent to, and
   // its Paid / Failed buttons. Public BECAUSE the checkout link is opened in a
   // browser tab that carries no bearer token; what stands in for sign-in is

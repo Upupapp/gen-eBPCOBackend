@@ -428,7 +428,7 @@ describe('data exports', () => {
     await runner().runIfDue(dataExportExpiryJob(new DataExportService(db, store, () => now)));
 
     expect(objects.size).toBe(0);
-    expect((await jobRow('data-export-expiry')).last_detail).toContain('1 export(s) expired');
+    expect((await jobRow('data-export-expiry')).last_detail).toContain('1 export expired');
   });
 });
 

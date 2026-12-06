@@ -542,6 +542,39 @@ describe('paying', () => {
     // Unmoved — the illegal-transition refusal was swallowed, not surfaced.
     expect(row.rows[0]!.lifecycle_status).toBe('Under Evaluation');
   });
+
+  it('keeps the date paid and the bank reference, and refuses a future day (owner, ED-25/ED-30)', async () => {
+    const applicationId = await filed();
+    await db.query(
+      `insert into orders_of_payment (id, application_id, number, filing_centavos, processing_centavos,
+                                      architectural_centavos, structural_centavos, electrical_centavos,
+                                      others_centavos, total_centavos, fee_schedule_version, assessed_by)
+       values ($1,$2,'OP-1',50000,120000,0,512000,0,0,682000,'2026.1',$3)`,
+      [randomUUID(), applicationId, MARIA],
+    );
+    const proof = { referenceNumber: 'BT-77', method: 'Bank Transfer', amountCentavos: 682_000 };
+
+    const future = await post(`/applications/${applicationId}/payments`, maria, { ...proof, paidOn: '2999-01-01' });
+    expect(future.statusCode).toBe(400);
+    expect(JSON.stringify(future.json())).toContain('The date paid cannot be in the future.');
+    const notADay = await post(`/applications/${applicationId}/payments`, maria, { ...proof, paidOn: '2026-02-30' });
+    expect(notADay.statusCode).toBe(400);
+    const onsite = await post(`/applications/${applicationId}/payments`, maria,
+      { ...proof, method: 'Onsite', paidOn: '2026-08-20', bankReference: 'BPI 123' });
+    expect(onsite.statusCode).toBe(400);
+
+    const response = await post(`/applications/${applicationId}/payments`, maria,
+      { ...proof, paidOn: '2026-08-20', bankReference: '  bpi 2026-0001 23 ' });
+    expect(response.statusCode).toBe(201);
+    const stored = await db.query<{ paid_on: string; bank_reference: string; bank_reference_key: string }>(
+      `select to_char(paid_on, 'YYYY-MM-DD') as paid_on, bank_reference, bank_reference_key
+         from payments where application_id = $1`, [applicationId]);
+    expect(stored.rows[0]).toMatchObject({ paid_on: '2026-08-20', bank_reference_key: 'BPI2026000123' });
+
+    const rows = (await get(`/applications/${applicationId}/payments`, maria))
+      .json<ReadonlyArray<{ paidOn: string | null; bankReference: string | null }>>();
+    expect(rows[0]).toMatchObject({ paidOn: '2026-08-20', bankReference: stored.rows[0]!.bank_reference });
+  });
 });
 
 describe('withdrawing', () => {

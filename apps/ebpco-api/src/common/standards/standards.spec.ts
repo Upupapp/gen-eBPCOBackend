@@ -13,7 +13,7 @@ import { nationalityField, optionalMiddleName, optionalSuffix, requiredNamePart,
 import { cleanIdentifier, identifierKey } from './identifier';
 import {
   addDays, ageOn, birthDateProblem, endOfManilaDay, isRealDay, manilaDate, manilaDateOf, manilaToday, manilaYear,
-  startOfManilaDay,
+  paperDate, startOfManilaDay,
 } from './manila-date';
 import {
   formatPhMobile, mobileSearchDigits, normaliseLandline, normalisePhMobile, optionalPhMobileField, phMobileField,
@@ -136,6 +136,11 @@ describe('the Manila day (ED-22, ED-24, EV-04)', () => {
     expect(startOfManilaDay('2026-12-06').toISOString()).toBe('2026-12-05T16:00:00.000Z');
     expect(endOfManilaDay('2026-12-06').toISOString()).toBe('2026-12-06T15:59:59.999Z');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+  });
+
+  it('writes a day as papers print it (owner, EV-21)', () => {
+    expect(paperDate('2026-12-06')).toBe('December 6, 2026');
+    expect(paperDate('2027-01-01')).toBe('January 1, 2027');
   });
 
   it('knows a real day', () => {
@@ -339,5 +344,12 @@ describe('one status map per family (ED-33, ED-34, ED-17, EV-01)', () => {
   it('has one pick-up / delivery key list with labels', () => {
     expect(RECEIVE_BY).toEqual(['pickup', 'delivery']);
     expect(Object.keys(CHOICE_LABELS.receiveBy)).toEqual([...RECEIVE_BY]);
+  });
+
+  it('serves the owner lists and labels (ED-16, EV-09)', () => {
+    expect(Object.keys(CHOICE_LABELS.civilStatus))
+      .toEqual(['Single', 'Married', 'Live-in', 'Widowed', 'Separated', 'Annulled', 'Divorced']);
+    expect(Object.keys(CHOICE_LABELS.sex)).toEqual(['Male', 'Female', 'Prefer not to say']);
+    expect(statusEntry('verification', 'rejected')).toEqual({ label: 'ID not accepted', colour: 'red' });
   });
 });

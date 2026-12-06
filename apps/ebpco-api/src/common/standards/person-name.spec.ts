@@ -8,10 +8,8 @@ import {
 
 /**
  * The shared person-name fixture (synthetic names only), the same file the
- * owner's other systems test against. eBPCO keeps ALL-CAPS names as
- * typed until the owner decides (ED-03), so the fixture's ALL-CAPS rows are
- * checked with `recaseAllCaps: true` for parity, and separately for eBPCO's
- * own default.
+ * owner's other systems test against, with eBPCO's own defaults (the
+ * owner decided ALL CAPS is re-cased, ED-03).
  */
 interface Parts { first: string; middle: string | null; last: string; suffix: string | null }
 interface Case { in: Parts; saved: Parts; display: string; sorted: string; official: string }
@@ -22,7 +20,7 @@ const fixture = JSON.parse(
 
 describe('the shared person-name fixture', () => {
   it.each(fixture.cases.map((c) => [c.display, c] as const))('%s', (_display, c) => {
-    const saved = normalisePersonName(c.in, { recaseAllCaps: true });
+    const saved = normalisePersonName(c.in);
     expect(saved).toEqual(c.saved);
     expect(displayName(saved)).toBe(c.display);
     expect(sortedName(saved)).toBe(c.sorted);
@@ -30,15 +28,22 @@ describe('the shared person-name fixture', () => {
   });
 });
 
-describe("eBPCO's default while the owner decides on ALL-CAPS names (ED-03)", () => {
-  it('is off', () => {
-    expect(RECASE_ALL_CAPS).toBe(false);
+describe("eBPCO's default: ALL CAPS is written in normal case (owner decision ED-03)", () => {
+  it('is on', () => {
+    expect(RECASE_ALL_CAPS).toBe(true);
   });
 
-  it('keeps an ALL-CAPS part as typed, but tidies its spaces', () => {
-    expect(normaliseNamePart('  DE LOS   SANTOS ')).toBe('DE LOS SANTOS');
+  it('re-cases an ALL-CAPS part on every save, n-tilde safe, roman numerals kept', () => {
+    expect(normaliseNamePart('  DE LOS   SANTOS ')).toBe('De Los Santos');
+    expect(normaliseNamePart('PEÑA')).toBe('Peña');
+    expect(normaliseNamePart('SANTOS III')).toBe('Santos III');
     expect(normalisePersonName({ first: 'MA. LUISA', middle: 'GARCIA', last: 'DE LOS SANTOS', suffix: 'III' }))
-      .toEqual({ first: 'MA. LUISA', middle: 'GARCIA', last: 'DE LOS SANTOS', suffix: 'III' });
+      .toEqual({ first: 'Ma. Luisa', middle: 'Garcia', last: 'De Los Santos', suffix: 'III' });
+    expect(normaliseOneBoxName('JUAN SANTOS DELA CRUZ JR.')).toBe('Juan Santos Dela Cruz Jr.');
+  });
+
+  it('can still keep ALL CAPS when asked', () => {
+    expect(normaliseNamePart('DELA CRUZ', { recaseAllCaps: false })).toBe('DELA CRUZ');
   });
 
   it('title-cases a part typed all lower, n-tilde safe', () => {

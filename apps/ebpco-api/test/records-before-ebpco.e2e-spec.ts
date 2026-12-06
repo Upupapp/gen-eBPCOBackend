@@ -179,7 +179,9 @@ describe('importing a register', () => {
     const owner = await db.query(
       "select owner_name, owner_address, owner_contact from generated_permits where permit_number = 'BP-2019-0412'");
     expect(owner.rows[0]).toEqual({
-      owner_name: 'Ma. Elena Santos Dela Cruz', owner_address: 'Poblacion Barangay I, San Jose, Batangas', owner_contact: null,
+      // Written now, so in the new permit form: official name, and the barangay
+      // as the national list spells it (it already says "Barangay"; owner decisions, 6 Dec 2026).
+      owner_name: 'MA. ELENA SANTOS DELA CRUZ', owner_address: 'Poblacion Barangay I, San Jose, Batangas', owner_contact: null,
     });
 
     // A number in eBPCO's own pattern moves that series past it.

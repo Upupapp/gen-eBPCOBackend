@@ -21,6 +21,7 @@ const MIGRATIONS_DIR = join(__dirname, '../../db/migrations');
 const ALL = loadMigrations(MIGRATIONS_DIR);
 const BEFORE = ALL.filter((migration) => migration.version <= 79);
 const BACKFILL_SQL = readFileSync(join(MIGRATIONS_DIR, '081_standards_backfill.sql'), 'utf8');
+const RECASE_SQL = readFileSync(join(MIGRATIONS_DIR, '083_recase_all_caps_names.sql'), 'utf8');
 
 const OFFICER = randomUUID();
 const SURE = randomUUID();     // an account whose values can be fixed for sure
@@ -33,6 +34,8 @@ const STREET = randomUUID();   // location whose only barangay word is in a stre
 const PART = randomUUID();     // location with a bare barangay part
 const AMOUNT = randomUUID();   // imported amount with two decimals
 const ODD_AMOUNT = randomUUID(); // imported amount with three decimals
+const DOUBT_ACCOUNT = randomUUID();
+const DOUBT = randomUUID();    // a name in capitals that is not surely a name
 
 let db: SqlClient;
 
@@ -64,8 +67,9 @@ beforeAll(async () => {
     `insert into accounts (id, kind, email, email_normalised, password_hash, mobile_number) values
        ($1, 'staff', 'officer@lgu.test', 'officer@lgu.test', 'scrypt$1$1$1$a$b', null),
        ($2, 'applicant', ' Juan.DelaCruz@Example.PH ', 'juan.delacruz@example.ph', 'scrypt$1$1$1$a$b', '+63 917 123 4567'),
-       ($3, 'applicant', 'someone@example.ph', 'another@example.ph', 'scrypt$1$1$1$a$b', 'call the office')`,
-    [OFFICER, SURE, UNSURE]);
+       ($3, 'applicant', 'someone@example.ph', 'another@example.ph', 'scrypt$1$1$1$a$b', 'call the office'),
+       ($4, 'applicant', 'doubt@example.ph', 'doubt@example.ph', 'scrypt$1$1$1$a$b', null)`,
+    [OFFICER, SURE, UNSURE, DOUBT_ACCOUNT]);
 
   await db.query(
     `insert into applicants (id, account_id, first_name, middle_name, last_name, date_of_birth) values
@@ -75,6 +79,10 @@ beforeAll(async () => {
     `insert into applicants (id, account_id, first_name, last_name, date_of_birth, record_holder, holder_facts) values
        ($1, $2, 'PEDRO', 'SANTOS', '1985-05-17', true, $3)`,
     [HOLDER, UNSURE, JSON.stringify({ suffix: 'sr', mobile: '0917-765-4321', email: 'Pedro@Example.PH' })]);
+  await db.query(
+    `insert into applicants (id, account_id, first_name, middle_name, last_name) values
+       ($1, $2, 'JOSÉ MA.', 'B', 'DELA CRUZ/REYES')`,
+    [DOUBT, DOUBT_ACCOUNT]);
 
   await db.query(
     `insert into businesses (id, owner_applicant_id, name, category, street, barangay, city, province,
@@ -165,12 +173,12 @@ async function runPlaceBackfill(): Promise<void> {
 }
 
 describe('081: the backfills', () => {
-  it('tidies names and moves a suffix to its own column, keeping ALL-CAPS as typed', async () => {
+  it('tidies names and moves a suffix to its own column', async () => {
     const { rows } = await db.query<{ id: string; first_name: string; middle_name: string | null; last_name: string; suffix: string | null }>(
       'select id, first_name, middle_name, last_name, suffix from applicants');
     const byId = new Map(rows.map((row) => [row.id, row]));
     expect(byId.get(JUAN)).toMatchObject({ first_name: 'Juan', middle_name: 'Santos', last_name: 'Dela Cruz', suffix: 'Jr.' });
-    expect(byId.get(HOLDER)).toMatchObject({ first_name: 'PEDRO', last_name: 'SANTOS', suffix: 'Sr.' });
+    expect(byId.get(HOLDER)).toMatchObject({ suffix: 'Sr.' });
   });
 
   it('stores mobiles as 09XXXXXXXXX where sure, and leaves the rest as typed', async () => {
@@ -228,10 +236,11 @@ describe('081: the backfills', () => {
     const counts = await db.query<{ n: number }>(
       `select (select count(*) from applicants)::int + (select count(*) from businesses)::int
             + (select count(*) from applications)::int + (select count(*) from accounts)::int as n`);
-    expect(counts.rows[0]?.n).toBe(2 + 1 + 5 + 3);
+    expect(counts.rows[0]?.n).toBe(3 + 1 + 5 + 4);
 
     const before = await snapshot();
     await db.transaction(async (tx) => { await tx.exec(BACKFILL_SQL); });
+    await db.transaction(async (tx) => { await tx.exec(RECASE_SQL); });
     expect(await snapshot()).toBe(before);
   });
 });
@@ -272,5 +281,88 @@ describe('the tenant\'s own places (lgu-place-backfill.ts, after 081)', () => {
       configured: true, siteBarangaysFilled: 0, siteBarangaysLeft: 1,
       deliveryBarangaysRespelled: 0, businessCitiesRespelled: 0, businessProvincesRespelled: 0,
     });
+  });
+});
+
+describe('082: the owner decisions, schema side', () => {
+  it('prints the official name and the 0917 phone shape on a NEW permit only', async () => {
+    const { rows } = await db.query<{ owner_name: string; owner_contact: string | null }>(
+      'select owner_name, owner_contact from permit_owner($1)', [MARKED]);
+    expect(rows[0]).toEqual({ owner_name: 'JUAN SANTOS DELA CRUZ JR.', owner_contact: '0917 123 4567' });
+  });
+
+  it('writes "Barangay X" once, also for a barangay the national list spells with the word', async () => {
+    const address = async (barangay: string): Promise<string | undefined> => {
+      await db.query(
+        `update applicants set street = '5 Mabini St.', barangay = $2, city = 'San Jose', province = 'Batangas'
+          where id = $1`, [JUAN, barangay]);
+      return (await db.query<{ owner_address: string }>(
+        'select owner_address from permit_owner($1)', [MARKED])).rows[0]?.owner_address;
+    };
+    try {
+      expect(await address('Lumil')).toBe('5 Mabini St., Barangay Lumil, San Jose, Batangas');
+      expect(await address('Barangay 1 (Pob.)')).toBe('5 Mabini St., Barangay 1 (Pob.), San Jose, Batangas');
+      expect(await address('Poblacion Barangay I')).toBe('5 Mabini St., Poblacion Barangay I, San Jose, Batangas');
+      expect(await address('Bgy. 10 - Cabugao')).toBe('5 Mabini St., Bgy. 10 - Cabugao, San Jose, Batangas');
+    } finally {
+      await db.query(
+        'update applicants set street = null, barangay = null, city = null, province = null where id = $1', [JUAN]);
+    }
+  });
+
+  it('accepts Live-in and Annulled as civil status', async () => {
+    await db.query(`update applicants set civil_status = 'Live-in' where id = $1`, [JUAN]);
+    await db.query(`update applicants set civil_status = 'Annulled' where id = $1`, [JUAN]);
+    await expect(db.query(`update applicants set civil_status = 'Complicated' where id = $1`, [JUAN])).rejects.toThrow();
+  });
+
+  it('keys a bank reference however it was spaced', async () => {
+    const { rows } = await db.query<{ key: string }>(
+      `select nullif(upper(regexp_replace('bpi 2026-0001 23', '[^A-Za-z0-9]', '', 'g')), '') as key`);
+    expect(rows[0]?.key).toBe('BPI2026000123');
+    const column = await db.query<{ n: number }>(
+      `select count(*)::int as n from information_schema.columns
+        where table_name = 'payments' and column_name in ('paid_on', 'bank_reference', 'bank_reference_key')`);
+    expect(column.rows[0]?.n).toBe(3);
+  });
+});
+
+describe('083: names in capitals written in normal case (owner, ED-03)', () => {
+  it('re-cases a name surely in capitals, keeping roman numerals, n-tilde safe', async () => {
+    const { rows } = await db.query<{ id: string; first_name: string; middle_name: string | null; last_name: string }>(
+      'select id, first_name, middle_name, last_name from applicants');
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(HOLDER)).toMatchObject({ first_name: 'Pedro', last_name: 'Santos' });
+  });
+
+  it('leaves a part that is not surely a name, and a single initial, as they are', async () => {
+    const { rows } = await db.query<{ first_name: string; middle_name: string | null; last_name: string }>(
+      'select first_name, middle_name, last_name from applicants where id = $1', [DOUBT]);
+    expect(rows[0]).toEqual({ first_name: 'José Ma.', middle_name: 'B', last_name: 'DELA CRUZ/REYES' });
+  });
+
+  it('writes Ñ and roman numerals the way the API normaliser does, and rewrites nothing on a second run', async () => {
+    await db.transaction(async (tx) => {
+      await tx.query(`update applicants set first_name = 'NIÑO', last_name = 'PEÑA III' where id = $1`, [HOLDER]);
+      await tx.exec(RECASE_SQL);
+    });
+    const { rows } = await db.query<{ first_name: string; last_name: string }>(
+      'select first_name, last_name from applicants where id = $1', [HOLDER]);
+    expect(rows[0]).toEqual({ first_name: 'Niño', last_name: 'Peña III' });
+
+    // A part that re-cases to itself ("III" alone) is not even rewritten:
+    // rows written by a transaction carry its id (xmin).
+    const rewrittenBy = async (sql: string): Promise<number | undefined> => db.transaction(async (tx) => {
+      await tx.exec(sql);
+      return (await tx.query<{ n: number }>(
+        'select count(*)::int as n from applicants where xmin::text = pg_current_xact_id()::text')).rows[0]?.n;
+    });
+    await db.query(`update applicants set middle_name = 'III' where id = $1`, [HOLDER]);
+    try {
+      expect(await rewrittenBy(`update applicants set middle_name = middle_name where id = '${HOLDER}'`)).toBe(1);
+      expect(await rewrittenBy(RECASE_SQL)).toBe(0);
+    } finally {
+      await db.query('update applicants set middle_name = null where id = $1', [HOLDER]);
+    }
   });
 });
