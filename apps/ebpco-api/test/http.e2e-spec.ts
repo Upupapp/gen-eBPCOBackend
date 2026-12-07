@@ -6,6 +6,7 @@ import { createApp } from '../src/bootstrap';
 import { PgliteClient } from '../src/persistence/pglite-client';
 import { SqlClient } from '../src/persistence/sql-client';
 import { loadMigrations, migrate } from '../src/persistence/migrator';
+import { PLATFORM_LEDGER, PLATFORM_MIGRATIONS_DIR } from '../src/persistence/persistence.module';
 import { AppConfig, loadConfig } from '../src/config/app-config';
 import { StructuredLogger } from '../src/common/logging/logger';
 import { seedLguSettings } from './support/lgu-settings';
@@ -44,6 +45,10 @@ async function build(env: NodeJS.ProcessEnv = baseEnv()): Promise<{
   // Real PostgreSQL, in-process. The end-to-end tests exercise the actual SQL
   // and the actual constraints rather than a stand-in written to agree.
   const db = await PgliteClient.create();
+  // The platform's own migrations too, as scripts/migrate.ts applies them on a
+  // deploy: readiness compares db/platform with its ledger (since 3b41832), and
+  // an empty ledger reads as a schema behind this build, so /ready answered 503.
+  await migrate(db, loadMigrations(PLATFORM_MIGRATIONS_DIR), undefined, PLATFORM_LEDGER);
   await migrate(db, loadMigrations(MIGRATIONS_DIR));
   // The LGU these tests' addresses and wording are in (docs/LGU-SETTINGS.md).
   await seedLguSettings(db);
