@@ -179,6 +179,12 @@ const PUBLIC_ROUTES = new Set([
   'GET /lgu/seal',
   'GET /lgu/photo',
   'GET /lgu/forms/:key',
+
+  // The municipalities a citizen can choose from (municipalities.controller.ts):
+  // the question asked BEFORE a tenant is known, so it cannot sit behind one.
+  // Safe because it lists only active tenants' public names and addresses;
+  // plans, terms and volumes stay behind /platform/*.
+  'GET /municipalities',
 ]);
 
 describe('deny by default', () => {
